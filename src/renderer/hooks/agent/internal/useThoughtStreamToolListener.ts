@@ -48,7 +48,9 @@ interface ToolEventState {
 	input?: unknown;
 }
 
-export function useThoughtStreamToolListener(): void {
+export function useThoughtStreamToolListener(
+	flushThought?: (sessionId: string, tabId: string) => void
+): void {
 	const ownedGate = useOwnedSessionGate();
 
 	useEffect(() => {
@@ -77,6 +79,7 @@ export function useThoughtStreamToolListener(): void {
 				// - which is what lets the feed interleave them.
 				const tabId = parsed.tabId ?? parsed.actualSessionId;
 
+				flushThought?.(parsed.baseSessionId, tabId);
 				const state = (toolEvent.state ?? undefined) as ToolEventState | undefined;
 				useThoughtStreamStore.getState().appendToolActivity(parsed.baseSessionId, tabId, {
 					toolName: toolEvent.toolName,
@@ -97,5 +100,5 @@ export function useThoughtStreamToolListener(): void {
 		return () => {
 			unsubscribe?.();
 		};
-	}, [ownedGate]);
+	}, [flushThought, ownedGate]);
 }

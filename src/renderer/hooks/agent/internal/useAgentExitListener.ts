@@ -41,6 +41,7 @@ import {
 	runExitSynopsis,
 	shouldRunSynopsisOnExit,
 	turnDidMeaningfulWork,
+	collectSynopsisEvidence,
 	type SynopsisData,
 	type RunExitSynopsisDeps,
 } from './helpers/exitSynopsis';
@@ -72,6 +73,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 	const debounceTimersRef = useRef<
 		Map<string, { timer: ReturnType<typeof setTimeout>; data: SynopsisData; anyWork: boolean }>
 	>(new Map());
+	const inFlightSynopses = useRef(new Map<string, Promise<void>>());
 	const ownedGate = useOwnedSessionGate();
 	const sideEffectGate = useOwnedSideEffectGate();
 
@@ -87,8 +89,38 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 			rightPanelRef: deps.rightPanelRef,
 			getAutorunSynopsisPrompt,
 			updateLastSynopsisTime: (sId, tId, time) => {
-				updateAiTab(sId, tId, (tab) => ({ ...tab, lastSynopsisTime: time }));
+				updateAiTab(sId, tId, (tab) => ({
+					...tab,
+					lastSynopsisTime: Math.max(time, tab.lastSynopsisTime ?? 0),
+				}));
 			},
+		};
+
+		const runSynopsis = (data: SynopsisData): void => {
+			if (!data.recentConversation || !data.tabId) {
+				void runExitSynopsis(data, runSynopsisDeps);
+				return;
+			}
+			const key = `${data.sessionId}:${data.tabId}`;
+			const inFlight = inFlightSynopses.current;
+			const run = (inFlight.get(key) ?? Promise.resolve()).then(async () => {
+				const tab = getSessions()
+					.find((session) => session.id === data.sessionId)
+					?.aiTabs.find((item) => item.id === data.tabId);
+				const recentConversation = tab
+					? collectSynopsisEvidence(
+							tab.logs.filter((log) => log.timestamp <= (data.evidenceThrough ?? Infinity)),
+							tab.lastSynopsisTime
+						)
+					: data.recentConversation;
+				if (recentConversation)
+					await runExitSynopsis({ ...data, recentConversation }, runSynopsisDeps);
+			});
+			inFlight.set(key, run);
+			const clear = () => {
+				if (inFlight.get(key) === run) inFlight.delete(key);
+			};
+			void run.then(clear, clear);
 		};
 
 		/**
@@ -107,7 +139,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 			const debounceSec = useSettingsStore.getState().synopsisDebounceSeconds || 0;
 
 			if (debounceSec <= 0) {
-				if (didWork) void runExitSynopsis(data, runSynopsisDeps);
+				if (didWork) runSynopsis(data);
 				return;
 			}
 
@@ -122,7 +154,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 			const timer = setTimeout(() => {
 				const entry = timers.get(key);
 				timers.delete(key);
-				if (entry?.anyWork) void runExitSynopsis(entry.data, runSynopsisDeps);
+				if (entry?.anyWork) runSynopsis(entry.data);
 			}, debounceSec * 1000);
 			// Always carry the latest turn's data so the synopsis resumes the most
 			// recent agent session and reports the freshest duration.
@@ -361,7 +393,8 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						synopsisDidWork = turnDidMeaningfulWork(
 							logs,
 							!!currentSession.pendingAICommandForSynopsis,
-							thinkingLogsRecorded(completedTab?.showThinking)
+							currentSession.toolType === 'codex' ||
+								thinkingLogsRecorded(completedTab?.showThinking)
 						);
 						// Desktop document/spec-mode Auto Run synopsizes each task from this
 						// exit path: the synopsis is set up here and dispatched via
@@ -373,8 +406,16 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						// precedence as every other spawn this run makes: run override wins
 						// over the session default. Effort is intentionally not threaded:
 						// SynopsisData.sessionConfig has no effort field.
-						const runModelOverride =
-							deps.getBatchStateRef.current?.(actualSessionId)?.runModelOverride;
+						const batchState = deps.getBatchStateRef.current?.(actualSessionId);
+						const runModelOverride = batchState?.runModelOverride;
+						const boundedSynopsis =
+							!batchState?.isRunning &&
+							!currentSession.pendingAICommandForSynopsis &&
+							!!completedTab;
+						const recentConversation = boundedSynopsis
+							? collectSynopsisEvidence(logs, completedTab?.lastSynopsisTime)
+							: undefined;
+						if (boundedSynopsis && !recentConversation) synopsisDidWork = false;
 						synopsisData = {
 							sessionId: actualSessionId,
 							cwd: currentSession.cwd,
@@ -385,7 +426,11 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 							projectName,
 							tabName,
 							tabId: completedTab?.id,
+							recentConversation,
+							evidenceThrough: recentConversation ? Date.now() : undefined,
 							lastSynopsisTime: completedTab?.lastSynopsisTime,
+							messageId:
+								lastUserLog?.activityMessageId ?? lastUserLog?.queuedItemId ?? lastUserLog?.id,
 							taskDuration: duration,
 							toolType: currentSession.toolType,
 							sessionConfig: {
@@ -947,7 +992,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 			const timers = debounceTimersRef.current;
 			for (const entry of timers.values()) {
 				clearTimeout(entry.timer);
-				if (entry.anyWork) void runExitSynopsis(entry.data, runSynopsisDeps);
+				if (entry.anyWork) runSynopsis(entry.data);
 			}
 			timers.clear();
 		};

@@ -26,6 +26,9 @@ import {
 import type { ClaudeTokenMode } from '../../shared/claudeTokenMode';
 
 export interface SpawnGroupChatAgentConfig {
+	activity?: import('../../shared/agent-run').MessageRunActivity;
+	activityTabId?: string;
+	activityAgentName?: string;
 	/** Stable session id for the process manager */
 	sessionId: string;
 	/** Agent id (e.g. 'claude-code', 'codex') - used as `toolType` */
@@ -251,6 +254,9 @@ export async function spawnGroupChatAgent(
 	beginGroupChatTurn(sessionId);
 
 	const spawnResult = processManager.spawn({
+		activity: config.activity,
+		tabId: config.activityTabId,
+		activityAgentName: config.activityAgentName,
 		sessionId,
 		toolType: agentId,
 		cwd: spawnCwd,

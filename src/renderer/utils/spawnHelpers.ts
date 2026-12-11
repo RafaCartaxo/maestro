@@ -29,7 +29,11 @@ export async function prepareMaestroSystemPrompt(opts: {
 		sessionSshRemoteConfig?: { enabled: boolean } | null;
 	};
 	activeTabId?: string;
+	resumeAgentSessionId?: string | null;
 }): Promise<string | undefined> {
+	// Codex receives Maestro's instructions only on the first turn. Avoid the
+	// template and git/history lookups when the main process would discard them.
+	if (opts.session.toolType === 'codex' && opts.resumeAgentSessionId) return undefined;
 	const result = await window.maestro.prompts.get('maestro-system-prompt');
 	if (!result.success || !result.content) return undefined;
 

@@ -119,6 +119,9 @@ export interface UseAgentExecutionReturn {
 		prompt: string,
 		toolType?: ToolType,
 		sessionConfig?: {
+			activity?: import('../../../shared/agent-run').MessageRunActivity;
+			activityTabId?: string;
+			freshConversation?: boolean;
 			customPath?: string;
 			customArgs?: string;
 			customEnvVars?: Record<string, string>;
@@ -143,6 +146,9 @@ export interface UseAgentExecutionReturn {
 				prompt: string,
 				toolType?: ToolType,
 				sessionConfig?: {
+					activity?: import('../../../shared/agent-run').MessageRunActivity;
+					activityTabId?: string;
+					freshConversation?: boolean;
 					customPath?: string;
 					customArgs?: string;
 					customEnvVars?: Record<string, string>;
@@ -780,6 +786,9 @@ export function useAgentExecution(deps: UseAgentExecutionDeps): UseAgentExecutio
 			prompt: string,
 			toolType: ToolType = 'claude-code',
 			sessionConfig?: {
+				activity?: import('../../../shared/agent-run').MessageRunActivity;
+				activityTabId?: string;
+				freshConversation?: boolean;
 				customPath?: string;
 				customArgs?: string;
 				customEnvVars?: Record<string, string>;
@@ -827,9 +836,10 @@ export function useAgentExecution(deps: UseAgentExecutionDeps): UseAgentExecutio
 				const downgradeShrinksWindow =
 					(tabContextWindow ?? FALLBACK_CONTEXT_WINDOW) >
 					(cheapContextWindow ?? FALLBACK_CONTEXT_WINDOW);
-				const synopsisModel = downgradeShrinksWindow
-					? sessionConfig?.customModel
-					: (cheapSynopsis.model ?? sessionConfig?.customModel);
+				const synopsisModel =
+					!sessionConfig?.freshConversation && downgradeShrinksWindow
+						? sessionConfig?.customModel
+						: (cheapSynopsis.model ?? sessionConfig?.customModel);
 
 				// Use a unique target ID for background synopsis
 				const targetSessionId = `${sessionId}-synopsis-${Date.now()}`;
@@ -975,7 +985,11 @@ export function useAgentExecution(deps: UseAgentExecutionDeps): UseAgentExecutio
 							// same reason.
 							args: filterYoloArgs(agent.args || [], agent),
 							prompt,
-							agentSessionId: resumeAgentSessionId, // This triggers the agent's resume mechanism
+							activity: sessionConfig?.activity,
+							tabId: sessionConfig?.activityTabId,
+							...(sessionConfig?.freshConversation
+								? { readOnlyMode: true, permissionMode: 'readonly' as const }
+								: { agentSessionId: resumeAgentSessionId }),
 							// Per-session config overrides (if set)
 							sessionCustomPath: sessionConfig?.customPath,
 							sessionCustomArgs: sessionConfig?.customArgs,

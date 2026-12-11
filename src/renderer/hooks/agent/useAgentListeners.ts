@@ -96,14 +96,14 @@ export function useAgentListeners(deps: UseAgentListenersDeps): void {
 		activeHiddenToolRef,
 	});
 	useAgentThinkingListener();
-	useThoughtStreamCaptureListener();
+	const flushThoughtBeforeTool = useThoughtStreamCaptureListener();
 	useAgentSshRemoteListener();
 	useAgentClaudeModeResolvedListener();
-	useAgentToolExecutionListener();
+	useAgentToolExecutionListener(deps.batchedUpdater.flushNow);
 	// Second subscriber to the same tool stream. The transcript listener above
 	// writes into a tab's logs and so can only serve tab-shaped spawns; this one
 	// feeds the Thought Stream's action feed for Auto Run batch spawns too.
-	useThoughtStreamToolListener();
+	useThoughtStreamToolListener(flushThoughtBeforeTool);
 
 	// Coordinator-level cleanup: clear the shared ref Map on unmount so any
 	// orphan tool entries are released for GC.

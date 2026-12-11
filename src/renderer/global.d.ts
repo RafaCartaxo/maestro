@@ -90,6 +90,8 @@ interface ProcessConfig {
 	/** Who asked for this turn: a human ('user') or Auto Run ('auto'). Stamped into
 	 *  the spawned process env as MAESTRO_QUERY_SOURCE. Cue runs never come through
 	 *  this IPC path - they spawn in the main process and mark themselves 'cue'. */
+	activity?: import('../shared/agent-run').MessageRunActivity;
+	tabId?: string;
 	querySource?: 'user' | 'auto';
 	// Claude token-source selection. Normally resolved server-side from the
 	// persisted session by sessionId, but spawns using a synthetic sessionId
@@ -4402,6 +4404,8 @@ interface MaestroAPI {
 	tabNaming: {
 		generateTabName: (config: {
 			userMessage: string;
+			messageId?: string;
+			tabId?: string;
 			agentType: string;
 			cwd: string;
 			sessionSshRemoteConfig?: {

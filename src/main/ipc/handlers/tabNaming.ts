@@ -123,6 +123,8 @@ export function registerTabNamingHandlers(deps: TabNamingHandlerDependencies): v
 			async function generateTabNameHandler(
 				config: {
 					userMessage: string;
+					messageId?: string;
+					tabId?: string;
 					agentType: string;
 					cwd: string;
 					sessionSshRemoteConfig?: {
@@ -630,6 +632,11 @@ export function registerTabNamingHandlers(deps: TabNamingHandlerDependencies): v
 								command,
 								args: finalArgs,
 								prompt: fullPrompt,
+								tabId: config.tabId,
+								activityModel: (utilityAgentId && utilityModelId) || cheapNaming.model,
+								...(config.messageId && {
+									activity: { messageId: config.messageId, kind: 'tab-naming' },
+								}),
 								// Global shell env vars (Settings -> Shell Configuration) are the
 								// lowest env layer the chat applies; without them a subscription
 								// auth carried via CLAUDE_CONFIG_DIR / ANTHROPIC_API_KEY never

@@ -62,6 +62,8 @@ export type { Campaign, CampaignStatus } from '../../shared/campaign';
 export interface ListAgentRunsOptions {
 	status?: AgentRunStatus;
 	campaignId?: string;
+	messageId?: string;
+	tabId?: string;
 	limit?: number;
 	offset?: number;
 }
@@ -375,12 +377,22 @@ export function readAgentRuns(): AgentRun[] {
 		(raw) => validateAgentRunFile(raw).runs,
 		validateAgentRun
 	);
-	if (archived.length === 0) return live;
 
 	// The live file wins on id collision: an archived run that was later
 	// reopened (failed -> running) has a fresher copy in the live file.
 	const seen = new Set(live.map((run) => run.id));
-	return [...live, ...archived.filter((run) => !seen.has(run.id))];
+	return [...live, ...archived.filter((run) => !seen.has(run.id))].map((run) => {
+		// Revision 5 captured Codex stdout lifetime totals as execution usage.
+		if (
+			run.provider === 'codex' &&
+			run.metadata?.messageId &&
+			run.metadata.usageSource !== 'codex-rollout'
+		) {
+			const { usage: _unverified, ...rest } = run;
+			return rest;
+		}
+		return run;
+	});
 }
 
 export function writeAgentRuns(runs: AgentRun[]): void {
@@ -436,6 +448,8 @@ export function listAgentRuns(options: ListAgentRunsOptions = {}): AgentRun[] {
 		...(campaign?.tasks.flatMap((task) => (task.runId ? [task.runId] : [])) ?? []),
 	]);
 	const filteredRuns = readAgentRuns()
+		.filter((run) => !options.tabId || options.tabId === run.tabId)
+		.filter((run) => !options.messageId || options.messageId === run.metadata?.messageId)
 		.filter((run) => (options.status ? run.status === options.status : true))
 		.filter((run) =>
 			options.campaignId ? runMatchesCampaign(run, options.campaignId, campaignRunIds) : true

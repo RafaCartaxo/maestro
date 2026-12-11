@@ -23,12 +23,45 @@ import { createMockSession } from '../../../helpers/mockSession';
 import { createMockAITab } from '../../../helpers/mockTab';
 import { resetStore } from '../../../helpers/resetStores';
 
+import { collapseAiResponseLogs } from '../../../../renderer/components/TerminalOutput/utils/collapseAiResponseLogs';
+import { buildHiddenProgressLogId } from '../../../../renderer/utils/hiddenProgress';
+
 const ONE_M = 1_000_000;
 const FALLBACK = 200_000;
 
 describe('useBatchedSessionUpdates keeps AI diagnostics separate from answers', () => {
 	beforeEach(() => {
 		resetStore(useSessionStore);
+	});
+
+	it('replaces transient progress with a separate answer block in one update', () => {
+		const reply = { id: 'reply', source: 'stdout' as const, timestamp: Date.now(), text: 'First' };
+		const tool = { id: 'tool', source: 'tool' as const, timestamp: Date.now(), text: 'Read' };
+		const progress = {
+			id: buildHiddenProgressLogId('t1'),
+			source: 'system' as const,
+			timestamp: Date.now(),
+			text: 'Working',
+		};
+		useSessionStore.setState({
+			sessions: [
+				createMockSession({
+					id: 's1',
+					aiTabs: [
+						createMockAITab({ id: 't1', showThinking: 'on', logs: [reply, tool, progress] }),
+					],
+				}),
+			],
+		});
+		const { result } = renderHook(() => useBatchedSessionUpdates(10_000));
+
+		act(() => result.current.appendLog('s1', 't1', true, 'Second'));
+		expect(useSessionStore.getState().sessions[0].aiTabs[0].logs).toEqual([reply, tool, progress]);
+
+		act(() => result.current.flushNow());
+		const logs = useSessionStore.getState().sessions[0].aiTabs[0].logs;
+		expect(logs).toHaveLength(2);
+		expect(collapseAiResponseLogs(logs).map((log) => log.text)).toEqual(['First', 'Second']);
 	});
 
 	it.each([

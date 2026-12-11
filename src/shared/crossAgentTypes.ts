@@ -91,6 +91,7 @@ export interface CrossAgentRequest {
 	sourceAgentName?: string;
 	/** The AI tab within the source agent that owns the conversation. */
 	sourceTabId: string;
+	messageId?: string;
 	/** The agent (session) being consulted. */
 	targetSessionId: string;
 	/**

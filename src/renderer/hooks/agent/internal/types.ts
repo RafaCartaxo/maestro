@@ -56,6 +56,9 @@ export interface UseAgentListenersDeps {
 				prompt: string,
 				toolType?: ToolType,
 				sessionConfig?: {
+					activity?: import('../../../../shared/agent-run').MessageRunActivity;
+					activityTabId?: string;
+					freshConversation?: boolean;
 					customPath?: string;
 					customArgs?: string;
 					customEnvVars?: Record<string, string>;

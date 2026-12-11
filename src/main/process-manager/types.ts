@@ -42,6 +42,14 @@ export interface ProcessConfig {
 	sshRemoteHost?: string;
 	querySource?: 'user' | 'auto';
 	tabId?: string;
+	activityInput?: {
+		promptCharacters: number;
+		systemPromptCharacters: number;
+		systemPromptDelivery?: 'embedded' | 'separate' | 'session-history';
+	};
+	activityModel?: string;
+	activityAgentName?: string;
+	activity?: import('../../shared/agent-run').MessageRunActivity;
 	projectPath?: string;
 	/**
 	 * Identity key for the omp model->context-window catalog (see

@@ -55,7 +55,14 @@ export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): voi
 		'agentRun:list',
 		async (
 			_event,
-			options?: { status?: AgentRunStatus; campaign?: string; limit?: number; offset?: number }
+			options?: {
+				status?: AgentRunStatus;
+				campaign?: string;
+				limit?: number;
+				offset?: number;
+				tabId?: string;
+				messageId?: string;
+			}
 		) => {
 			try {
 				const { campaign, ...storeOptions } = options ?? {};

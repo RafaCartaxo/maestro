@@ -38,6 +38,7 @@ import { TurnSettingPills } from '../../ui/TurnSettingPills';
 import { CrossAgentResponseHeader } from '../../CrossAgentResponseHeader';
 import { isHiddenProgressEntry } from '../utils/collapseAiResponseLogs';
 import { SessionRecoveryCardConnector } from './SessionRecoveryCardConnector';
+import { MessageActivity } from './MessageActivity';
 import { ToolBadge } from './ToolBadge';
 import { codexDirectivesLiveForSource } from '../../../services/codexFollowup';
 
@@ -85,6 +86,7 @@ function LogTimestamp({ timestamp }: { timestamp: number }): React.ReactElement 
 export const LogItem = memo(
 	({
 		log,
+		messageRuns,
 		index,
 		isTerminal,
 		isAIMode,
@@ -1199,6 +1201,9 @@ export const LogItem = memo(
 							</span>
 						)}
 					</div>
+					{isAIMode && isUserMessage && messageRuns?.length ? (
+						<MessageActivity runs={messageRuns} />
+					) : null}
 				</div>
 			</div>
 		);
@@ -1208,6 +1213,7 @@ export const LogItem = memo(
 		// IMPORTANT: Include ALL props that affect visual rendering
 		return (
 			prevProps.log.id === nextProps.log.id &&
+			prevProps.messageRuns === nextProps.messageRuns &&
 			prevProps.log.text === nextProps.log.text &&
 			prevProps.log.delivered === nextProps.log.delivered &&
 			prevProps.log.readOnly === nextProps.log.readOnly &&

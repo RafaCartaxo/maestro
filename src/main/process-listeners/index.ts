@@ -34,11 +34,9 @@ export function setupProcessListeners(
 	processManager: ProcessManager,
 	deps: ProcessListenerDependencies
 ): void {
-	// Simple forwarding listeners (slash-commands, thinking-chunk, tool-execution, stderr, command-exit)
-	setupForwardingListeners(processManager, deps);
-
 	// Data output listener (with group chat buffering and web broadcast)
 	const { flushPendingData } = setupDataListener(processManager, deps);
+	setupForwardingListeners(processManager, deps, flushPendingData);
 
 	// Re-arms the Group Chat router's per-turn silence budgets on any proof of life.
 	setupGroupChatLivenessListener(processManager);

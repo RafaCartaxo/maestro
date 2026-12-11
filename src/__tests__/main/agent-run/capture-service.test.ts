@@ -147,6 +147,33 @@ describe('AgentRunCaptureService.captureSpawn', () => {
 		});
 	});
 
+	it('retains the originating message and final usage on a background execution', async () => {
+		const created = service.captureSpawn({
+			sessionId: 'agent-synopsis-1',
+			tabId: 'tab-1',
+			toolType: 'codex',
+			cwd: '/repo',
+			metadata: { messageId: 'message-1', activityKind: 'synopsis' },
+		});
+		const usage = { inputTokens: 120, outputTokens: 7, cacheReadTokens: 96 };
+
+		const settled = await service.captureExit({
+			sessionId: 'agent-synopsis-1',
+			exitCode: 0,
+			usage,
+			model: 'provider-reported-model',
+		});
+
+		expect(settled).toMatchObject({
+			id: created?.id,
+			tabId: 'tab-1',
+			status: 'completed',
+			model: 'provider-reported-model',
+			metadata: { messageId: 'message-1', activityKind: 'synopsis' },
+			usage,
+		});
+	});
+
 	it('mints a unique run id per spawn even across different sessions', () => {
 		store.clock.t = 1000;
 		const a = service.captureSpawn({ sessionId: 'sess-a', toolType: 'codex', cwd: '/r' });

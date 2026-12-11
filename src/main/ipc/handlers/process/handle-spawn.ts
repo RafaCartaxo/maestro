@@ -28,7 +28,7 @@ import {
 import { QUERY_USER_ENV_VAR } from '../../../../shared/webLogin';
 import { getActingUser } from '../../../web-server/auth/acting-user';
 import { noteTurnActor } from '../../../web-server/auth/turn-attribution';
-import { REGEX_AI_SUFFIX } from '../../../constants';
+import { REGEX_AI_SUFFIX, REGEX_SYNOPSIS_SESSION } from '../../../constants';
 import { addBreadcrumb, captureException } from '../../../utils/sentry';
 import { isWebContentsAvailable } from '../../../utils/safe-send';
 import {
@@ -227,6 +227,13 @@ export async function handleProcessSpawn(
 		sessionCustomEnvVars: config.sessionCustomEnvVars,
 	});
 	finalArgs = configResolution.args;
+	if (
+		!config.agentSessionId &&
+		REGEX_SYNOPSIS_SESSION.test(config.sessionId) &&
+		agent?.noToolsArgs?.length
+	) {
+		finalArgs = [...finalArgs, ...agent.noToolsArgs];
+	}
 
 	if (configResolution.modelSource === 'session' && config.sessionCustomModel) {
 		logger.debug(`Using session-level model for ${config.toolType}`, LOG_CONTEXT, {
@@ -957,7 +964,13 @@ export async function handleProcessSpawn(
 	// spawn resumes. Two writers on one session fail the turn on Codex and
 	// interleave the transcript on Claude, so wait it out (see the helper).
 	if (agentSessionId) {
-		const gate = await awaitSynopsisWriters(processManager, agentSessionId);
+		const interactive =
+			config.activity?.kind === 'reply' || config.activity?.kind === 'continuation';
+		const gate = await awaitSynopsisWriters(
+			processManager,
+			agentSessionId,
+			interactive ? { waitMs: 1_000 } : undefined
+		);
 		if (gate.waitedFor.length > 0) {
 			logger.info('Spawn waited for a synopsis writing the same provider session', LOG_CONTEXT, {
 				sessionId: config.sessionId,
@@ -971,6 +984,23 @@ export async function handleProcessSpawn(
 
 	const result = processManager.spawn({
 		...config,
+		...(config.activity && {
+			activityModel: config.sessionCustomModel ?? config.modelId,
+			activityInput: {
+				promptCharacters: config.prompt?.length ?? 0,
+				systemPromptCharacters:
+					agent?.capabilities?.supportsAppendSystemPrompt || !isResume
+						? (config.appendSystemPrompt?.length ?? 0)
+						: 0,
+				...((config.appendSystemPrompt || (config.toolType === 'codex' && isResume)) && {
+					systemPromptDelivery: agent?.capabilities?.supportsAppendSystemPrompt
+						? 'separate'
+						: isResume
+							? 'session-history'
+							: 'embedded',
+				}),
+			},
+		}),
 		command: commandToSpawn,
 		args: argsToSpawn,
 		// When using SSH, use user's home directory as local cwd
@@ -1163,6 +1193,7 @@ export async function handleProcessSpawn(
 					querySource: originalConfig.querySource,
 					shellEnvVars: originalGlobalShellEnvVars,
 					tabId: originalConfig.tabId,
+					activity: originalConfig.activity,
 				};
 			},
 		});

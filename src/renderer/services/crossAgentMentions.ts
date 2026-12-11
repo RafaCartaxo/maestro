@@ -172,23 +172,30 @@ export function dispatchCrossAgentMentions(
 	message: string,
 	sourceSession: Session,
 	sourceTabId: string,
-	images?: string[]
+	images?: string[],
+	messageId?: string
 ): CrossAgentMentionDispatch {
 	const targets = resolveConsultTargets(plan.targetSessionIds);
 	if (plan.routing === 'handoff') {
-		armMentionHandoff(sourceSession.id, sourceTabId, { targets, message });
+		armMentionHandoff(sourceSession.id, sourceTabId, { targets, message, messageId });
 		return { consultTargets: [], handoffTargets: targets };
 	}
 
 	// Hold BEFORE sending, so a consult that settles almost at once (a target
 	// that no longer exists) still finds the hold waiting to record it.
 	if (plan.routing === 'parallel') {
-		holdTurnForConsults(sourceSession.id, sourceTabId, targets);
+		holdTurnForConsults(sourceSession.id, sourceTabId, targets, undefined, messageId);
 	} else if (plan.routing === 'consult-first') {
-		holdTurnForConsults(sourceSession.id, sourceTabId, targets, {
-			message,
-			...(images && images.length > 0 && { images: [...images] }),
-		});
+		holdTurnForConsults(
+			sourceSession.id,
+			sourceTabId,
+			targets,
+			{
+				message,
+				...(images && images.length > 0 && { images: [...images] }),
+			},
+			messageId
+		);
 	}
 
 	const sourceTab = sourceSession.aiTabs.find((t) => t.id === sourceTabId);
@@ -199,6 +206,7 @@ export function dispatchCrossAgentMentions(
 			sourceAgentName: sourceSession.name,
 			sourceTabId,
 			targetSessionId,
+			messageId,
 			userPrompt: message,
 			sourceLogs,
 			// The source agent's working directory: the consulted agent is told it
@@ -222,9 +230,10 @@ export function dispatchCrossAgentMentionsForMessage(
 	message: string,
 	sourceSession: Session,
 	sourceTabId: string,
-	images?: string[]
+	images?: string[],
+	messageId?: string
 ): CrossAgentMentionDispatch {
 	const plan = planCrossAgentMentions(message, sourceSession.id);
 	if (!plan) return NO_MENTION_DISPATCH;
-	return dispatchCrossAgentMentions(plan, message, sourceSession, sourceTabId, images);
+	return dispatchCrossAgentMentions(plan, message, sourceSession, sourceTabId, images, messageId);
 }

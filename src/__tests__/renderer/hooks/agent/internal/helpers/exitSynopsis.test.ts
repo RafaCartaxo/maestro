@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
 	buildSynopsisPrompt,
+	collectSynopsisEvidence,
 	runExitSynopsis,
 	shouldRunSynopsisOnExit,
 	turnDidMeaningfulWork,
@@ -26,6 +27,27 @@ vi.mock('../../../../../../renderer/utils/logger', () => ({
 		error: vi.fn(),
 	},
 }));
+
+describe('interactive History evidence', () => {
+	it('passes recent visible work with a bounded size for a fresh synopsis', () => {
+		const evidence = collectSynopsisEvidence(
+			[
+				{ source: 'user', text: 'already summarized', timestamp: 10 },
+				{ source: 'user', text: 'latest request', timestamp: 11 },
+				{ source: 'thinking', text: 'hidden reasoning', timestamp: 12 },
+				{ source: 'ai', text: 'start ' + 'x'.repeat(20_000) + ' result', timestamp: 13 },
+			],
+			10
+		);
+		const prompt = buildSynopsisPrompt({ recentConversation: evidence }, () => 'Summarize');
+
+		expect(evidence.length).toBeLessThanOrEqual(12_000);
+		expect(prompt).toContain('latest request');
+		expect(prompt).toContain('result');
+		expect(prompt).not.toContain('already summarized');
+		expect(prompt).not.toContain('hidden reasoning');
+	});
+});
 
 function makeDeps(): RunExitSynopsisDeps & {
 	spawn: ReturnType<typeof vi.fn>;

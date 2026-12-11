@@ -60,5 +60,6 @@ export interface SpawnProcessConfig {
 	appendSystemPrompt?: string; // System prompt to pass via --append-system-prompt or embed in prompt
 	// Stats tracking options
 	querySource?: 'user' | 'auto'; // Whether this query is user-initiated or from Auto Run
+	activity?: import('../../../../shared/agent-run').MessageRunActivity;
 	tabId?: string; // Tab ID for multi-tab tracking
 }

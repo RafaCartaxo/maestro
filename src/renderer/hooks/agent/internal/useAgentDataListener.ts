@@ -5,7 +5,6 @@
  *  - Routes terminal output through `batchedUpdater.appendLog(_, null, false)`.
  *  - Routes AI output through `batchedUpdater.appendLog(_, tabId, true)`,
  *    plus `markDelivered` + `updateCycleBytes` on every chunk.
- *  - Removes the hidden-progress placeholder log on first visible chunk.
  *  - Clears any lingering `session.agentError` (and its matching error log)
  *    when fresh data arrives - the agent is visibly recovered.
  *  - Marks the target tab unread when it isn't the active tab / the user
@@ -17,11 +16,10 @@
  */
 
 import { useEffect } from 'react';
-import { updateAiTab, updateSessionWith, useSessionStore } from '../../../stores/sessionStore';
+import { updateSessionWith, useSessionStore } from '../../../stores/sessionStore';
 import { REGEX_AI_TAB } from '../../../utils/sessionIdParser';
 import { getActiveTab, getWriteModeTab } from '../../../utils/tabHelpers';
 import { logger } from '../../../utils/logger';
-import { removeHiddenProgressLog } from './helpers/exitTabCleanup';
 import { removeMatchingAgentErrorLog } from './helpers/agentErrorLogMatch';
 import { useOwnedSessionGate } from './useOwnedSessionGate';
 import type { SessionState } from '../../../types';
@@ -94,20 +92,6 @@ export function useAgentDataListener(deps: UseAgentDataListenerDeps): void {
 
 			deps.activeHiddenToolRef.current?.delete(`${actualSessionId}:${targetTabId}`);
 
-			const targetTab = session?.aiTabs?.find((t) => t.id === targetTabId);
-
-			// Only rewrite the sessions array when the target tab still carries a
-			// hidden-progress placeholder to strip. That holds on the first visible
-			// chunk of a turn; for the thousands of chunks that follow it doesn't, so
-			// we skip the full prev.map() allocation and store notification entirely
-			// instead of mapping every session just to return `prev` unchanged.
-			if (targetTab && removeHiddenProgressLog(targetTab.logs, targetTabId) !== targetTab.logs) {
-				updateAiTab(actualSessionId, targetTabId, (tab) => ({
-					...tab,
-					logs: removeHiddenProgressLog(tab.logs, targetTabId!),
-				}));
-			}
-
 			deps.batchedUpdater.appendLog(actualSessionId, targetTabId, true, data);
 			deps.batchedUpdater.markDelivered(actualSessionId, targetTabId);
 			deps.batchedUpdater.updateCycleBytes(actualSessionId, data.length);
@@ -143,6 +127,7 @@ export function useAgentDataListener(deps: UseAgentDataListenerDeps): void {
 				});
 			}
 
+			const targetTab = session?.aiTabs?.find((tab) => tab.id === targetTabId);
 			if (session && targetTab) {
 				const isTargetTabActive = targetTab.id === session.activeTabId;
 				const isThisSessionActive = session.id === getActiveSessionId();

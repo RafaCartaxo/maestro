@@ -265,6 +265,7 @@ export class ProcessManager extends EventEmitter {
 		// service only records a running run for a process that actually started
 		// (symmetric with the 'exit' seam; no orphan on spawn failure). Guarded:
 		// a capture listener throwing must never break spawning.
+		if (!result.success) return result;
 		try {
 			this.emit('spawn', config);
 		} catch {

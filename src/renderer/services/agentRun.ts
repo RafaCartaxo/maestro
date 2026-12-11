@@ -5,6 +5,8 @@ import { createIpcMethod } from './ipcWrapper';
 export interface AgentRunListOptions {
 	status?: AgentRunStatus;
 	campaign?: string;
+	messageId?: string;
+	tabId?: string;
 	limit?: number;
 	// ISC-7.2: offset threads through the opaque pass-through (service -> preload
 	// -> IPC `...storeOptions` -> store `listAgentRuns`, which already accepts offset)

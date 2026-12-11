@@ -211,12 +211,14 @@ export function buildConsultHoldItem(opts: {
 	targets: ConsultHoldTarget[];
 	/** The unanswered message, for a consult that runs FIRST. */
 	deferred?: ConsultHold['deferred'];
+	messageId?: string;
 }): QueuedItem {
 	const { session, tab, targets, deferred } = opts;
 	return {
 		id: generateId(),
 		timestamp: Date.now(),
 		tabId: tab.id,
+		...(opts.messageId && { activityMessageId: opts.messageId }),
 		type: 'message',
 		text: consultHoldWaitingText(targets, !!deferred),
 		tabName: getTabDisplayName(tab, session.agentSessionId),
@@ -361,13 +363,14 @@ export function holdTurnForConsults(
 	sessionId: string,
 	tabId: string,
 	targets: ConsultHoldTarget[],
-	deferred?: ConsultHold['deferred']
+	deferred?: ConsultHold['deferred'],
+	messageId?: string
 ): void {
 	if (targets.length === 0) return;
 	updateSessionWith(sessionId, (session) => {
 		const tab = session.aiTabs.find((t) => t.id === tabId);
 		if (!tab) return session;
-		const hold = buildConsultHoldItem({ session, tab, targets, deferred });
+		const hold = buildConsultHoldItem({ session, tab, targets, deferred, messageId });
 		return { ...session, executionQueue: [hold, ...(session.executionQueue ?? [])] };
 	});
 }

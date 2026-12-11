@@ -224,6 +224,8 @@ export interface LogEntry {
 	timestamp: number;
 	source: 'stdout' | 'stderr' | 'system' | 'user' | 'ai' | 'error' | 'thinking' | 'tool';
 	text: string;
+	// Start a new response block after a transient tool row was removed.
+	responseBlockStart?: true;
 	interactive?: boolean;
 	options?: string[];
 	images?: string[];
@@ -241,6 +243,7 @@ export interface LogEntry {
 	// applyQueuedItemDispatchFailure) instead of matching on text, which would
 	// also delete an identical message the user really did send earlier.
 	queuedItemId?: string;
+	activityMessageId?: string;
 	// For user messages - tracks if message was sent in read-only mode
 	readOnly?: boolean;
 	// For user messages - tracks if message was sent via forced parallel execution
@@ -468,6 +471,7 @@ export interface ConsultHold {
 
 /** A hand-off waiting for its turn to end (see `AITab.pendingMentionHandoff`). */
 export interface MentionHandoff {
+	messageId?: string;
 	/** The agents the turn's final answer goes to. */
 	targets: ConsultHoldTarget[];
 	/** The user's message, verbatim, relayed alongside the answer. */
@@ -525,6 +529,7 @@ export interface QueuedItem {
 	// transcript. Carries a consult's replies verbatim without repeating them in
 	// the user bubble, where they are already shown as the consult's own reply.
 	agentContext?: string;
+	activityMessageId?: string;
 	// Model/effort captured when the user queued this item. Both the spawn and
 	// the transcript pills read it, so a queued turn runs under - and is labeled
 	// with - the configuration it was queued with, not whatever is selected by

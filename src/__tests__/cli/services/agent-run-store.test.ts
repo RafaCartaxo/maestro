@@ -110,6 +110,21 @@ describe('agent-run-store', () => {
 		mockFs.dirs.add(mockFs.configDir);
 	});
 
+	it('queries one chat message across its primary and background runs', () => {
+		writeAgentRuns([
+			run({ id: 'main', tabId: 'tab', metadata: { messageId: 'message' } }),
+			run({ id: 'synopsis', tabId: 'tab', metadata: { messageId: 'message' } }),
+			run({ id: 'other', tabId: 'tab', metadata: { messageId: 'other-message' } }),
+			run({ id: 'other-tab', tabId: 'other', metadata: { messageId: 'message' } }),
+		]);
+
+		expect(
+			listAgentRuns({ tabId: 'tab', messageId: 'message' })
+				.map((entry) => entry.id)
+				.sort()
+		).toEqual(['main', 'synopsis']);
+	});
+
 	it('returns empty arrays when store files are missing', () => {
 		expect(readAgentRuns()).toEqual([]);
 		expect(readAgentRunEvents()).toEqual([]);

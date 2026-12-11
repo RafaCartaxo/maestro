@@ -635,6 +635,58 @@ function parseSessionContent(
  *
  * Provides access to Codex CLI's local session storage at ~/.codex/sessions/
  */
+export function readCodexExecutionUsage(lines: string[], start: number, end: number) {
+	const usage = new CodexTokenCounts();
+	let turnId: string | undefined;
+	let completed = false;
+	let model: string | undefined;
+	for (const line of lines) {
+		if (!/"(?:task_started|task_complete|token_count|turn_context)"/.test(line)) continue;
+		let entry;
+		try {
+			entry = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		const time = Date.parse(entry.timestamp);
+		if (!Number.isFinite(time) || time < start || time > end) continue;
+		const payload = entry.payload;
+		if (entry.type === 'event_msg' && payload?.type === 'task_started') {
+			// Ambiguous overlap. Never attribute another writer's calls to this execution.
+			if (turnId || typeof payload.turn_id !== 'string') return null;
+			turnId = payload.turn_id;
+		} else if (turnId && entry.type === 'event_msg' && payload?.type === 'task_complete') {
+			if (payload.turn_id !== turnId || completed) return null;
+			completed = true;
+		} else if (
+			turnId &&
+			!completed &&
+			entry.type === 'turn_context' &&
+			payload?.turn_id === turnId
+		) {
+			if (typeof payload.model === 'string') model = payload.model;
+		} else if (
+			turnId &&
+			!completed &&
+			entry.type === 'event_msg' &&
+			payload?.type === 'token_count'
+		) {
+			if (!payload.info) continue;
+			if (!payload.info.last_token_usage) return null;
+			usage.addTokenCountEvent(payload.info);
+		}
+	}
+	if (!completed || usage.isEmpty) return null;
+	return {
+		model,
+		usage: {
+			inputTokens: usage.inputTokens,
+			cacheReadTokens: usage.cachedTokens,
+			outputTokens: usage.outputTokens,
+		},
+	};
+}
+
 export class CodexSessionStorage extends BaseSessionStorage {
 	readonly agentId: ToolType = 'codex';
 
@@ -642,25 +694,42 @@ export class CodexSessionStorage extends BaseSessionStorage {
 	private readonly rolloutModels = new Map<string, string>();
 	private readonly rolloutCosts = new Map<string, Promise<CodexCostCursor>>();
 
-	/** Read a bounded tail so the live gauge never has to load an entire rollout. */
-	async readRecentUsage(sessionId: string, accountDir?: string): Promise<CodexRecentUsage | null> {
+	private async findUsageRollout(sessionId: string, accountDir?: string): Promise<string | null> {
 		if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sessionId)) return null;
 		const key = JSON.stringify([accountDir, sessionId]);
-		let file = this.usageRollouts.get(key);
-		if (!file) {
-			const match = (await this.findAllSessionFiles(accountDir)).find(
-				({ filename }) =>
-					filename === `${sessionId}.jsonl` || filename.endsWith(`-${sessionId}.jsonl`)
-			);
-			if (!match) return null;
-			file = match.filePath;
-			if (this.usageRollouts.size >= 64) {
-				this.usageRollouts.clear();
-				this.rolloutModels.clear();
-				this.rolloutCosts.clear();
-			}
-			this.usageRollouts.set(key, file);
+		const cached = this.usageRollouts.get(key);
+		if (cached) return cached;
+		const match = (await this.findAllSessionFiles(accountDir)).find(
+			({ filename }) =>
+				filename === `${sessionId}.jsonl` || filename.endsWith(`-${sessionId}.jsonl`)
+		);
+		if (!match) return null;
+		if (this.usageRollouts.size >= 64) {
+			this.usageRollouts.clear();
+			this.rolloutModels.clear();
+			this.rolloutCosts.clear();
 		}
+		this.usageRollouts.set(key, match.filePath);
+		return match.filePath;
+	}
+
+	/** Codex exec can report lifetime totals on stdout. Read one complete rollout turn. */
+	async readExecutionUsage(sessionId: string, start: number, end: number, accountDir?: string) {
+		const file = await this.findUsageRollout(sessionId, accountDir);
+		if (!file) return null;
+		try {
+			const newestFirst = await readJsonlTail(file, 2 * 1024 * 1024);
+			return readCodexExecutionUsage(newestFirst.reverse(), start, end);
+		} catch {
+			return null;
+		}
+	}
+
+	/** Read a bounded tail so the live gauge never has to load an entire rollout. */
+	async readRecentUsage(sessionId: string, accountDir?: string): Promise<CodexRecentUsage | null> {
+		const file = await this.findUsageRollout(sessionId, accountDir);
+		if (!file) return null;
+		const key = JSON.stringify([accountDir, sessionId]);
 		try {
 			let reading: CodexRecentUsage | undefined;
 			let model: string | undefined;

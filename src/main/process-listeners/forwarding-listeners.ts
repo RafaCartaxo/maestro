@@ -34,7 +34,8 @@ export function setupForwardingListeners(
 	deps: Pick<
 		ProcessListenerDependencies,
 		'safeSend' | 'getWebServer' | 'patterns' | 'emitPluginEvent'
-	>
+	>,
+	flushPendingData?: (sessionId: string) => void
 ): void {
 	const { safeSend, getWebServer, patterns, emitPluginEvent } = deps;
 	const { REGEX_AI_SUFFIX, REGEX_AI_TAB_ID } = patterns;
@@ -100,6 +101,8 @@ export function setupForwardingListeners(
 
 	// Handle tool execution events (OpenCode, Codex)
 	processManager.on('tool-execution', (sessionId: string, toolEvent: ToolExecution) => {
+		flushPendingData?.(sessionId);
+		flushThinking(sessionId);
 		safeSend('process:tool-execution', sessionId, toolEvent);
 
 		// Metadata-only mirror for subscribed plugins: tool NAME and timing only.

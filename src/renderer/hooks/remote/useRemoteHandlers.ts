@@ -393,12 +393,13 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 					reportDelivery(false, 'no-target-tab-for-mention');
 					return;
 				}
-				dispatchCrossAgentMentions(mentionPlan, command, session, writeTabId, images);
+				const messageId = generateId();
+				dispatchCrossAgentMentions(mentionPlan, command, session, writeTabId, images, messageId);
 				// The bubble below lands in this tab, so name it from the message just as
 				// the composer does for a leading mention (it names before planning).
-				requestTabAutoNameForMessage(session, writeTabId, command, 'remote');
+				requestTabAutoNameForMessage(session, writeTabId, command, 'remote', messageId);
 				const mentionOnlyEntry: LogEntry = {
-					id: generateId(),
+					id: messageId,
 					timestamp: Date.now(),
 					source: 'user',
 					text: command,
@@ -568,6 +569,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				const appendSystemPrompt = await prepareMaestroSystemPrompt({
 					session,
 					activeTabId: targetTab?.id,
+					resumeAgentSessionId: tabAgentSessionId,
 				});
 
 				const remoteImages = images && images.length > 0 ? images : undefined;
@@ -603,13 +605,14 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				// skips `command` items): its text is a command name, not a request.
 				// Runs after the awaits above, and the helper reads the live tab, so a
 				// tab closed or named in the meantime is left alone.
+				const messageId = generateId();
 				if (targetTab && !commandMetadata) {
-					requestTabAutoNameForMessage(session, targetTab.id, command, 'remote');
+					requestTabAutoNameForMessage(session, targetTab.id, command, 'remote', messageId);
 				}
 
 				// Add user message to target tab's logs and set state to busy
 				const userLogEntry: LogEntry = {
-					id: generateId(),
+					id: messageId,
 					timestamp: Date.now(),
 					source: 'user',
 					text: promptToSend,
@@ -708,6 +711,8 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 					// Spawn agent with the prompt
 					await window.maestro.process.spawn({
 						sessionId: targetSessionId,
+						tabId: writeTabId,
+						activity: { messageId, kind: 'reply', userTextCharacters: command.length },
 						toolType: session.toolType,
 						cwd: session.cwd,
 						command: commandToUse,
@@ -745,7 +750,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				// Trailing mention: this agent answers AND the mentioned agent is
 				// consulted alongside it, or handed the answer when it ends.
 				if (mentionPlan && writeTabId) {
-					dispatchCrossAgentMentions(mentionPlan, command, session, writeTabId, images);
+					dispatchCrossAgentMentions(mentionPlan, command, session, writeTabId, images, messageId);
 				}
 			} catch (error: unknown) {
 				// A remote command that lands while the agent is mid-turn is refused

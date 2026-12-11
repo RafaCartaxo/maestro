@@ -269,6 +269,8 @@ agentRun
 agentRun
 	.command('list')
 	.description('List recent agent runs')
+	.option('--tab <id>', 'Filter by originating AI tab')
+	.option('--message <id>', 'Filter by originating chat message')
 	.option('--status <status>', 'Filter by run status')
 	.option('--campaign <id>', 'Filter by campaign id')
 	.option('--limit <n>', 'Maximum number of runs to show')

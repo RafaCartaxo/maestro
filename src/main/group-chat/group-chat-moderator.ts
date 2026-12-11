@@ -14,39 +14,14 @@ import { appendToLog, readLog } from './group-chat-log';
 import { getPrompt } from '../prompt-manager';
 import { powerManager } from '../power-manager';
 import { logger } from '../utils/logger';
+import type { ProcessConfig } from '../process-manager/types';
 
 /**
  * Interface for the process manager dependency.
  * This allows for easy mocking in tests.
  */
 export interface IProcessManager {
-	spawn(config: {
-		sessionId: string;
-		toolType: string;
-		cwd: string;
-		command: string;
-		args: string[];
-		readOnlyMode?: boolean;
-		prompt?: string;
-		customEnvVars?: Record<string, string>;
-		/** Global shell env vars from Settings → Shell Configuration (merged by envBuilder). */
-		shellEnvVars?: Record<string, string>;
-		contextWindow?: number;
-		promptArgs?: (prompt: string) => string[];
-		noPromptSeparator?: boolean;
-		/** Shell to use for spawning (Windows: PowerShell preferred over cmd.exe) */
-		shell?: string;
-		/** Whether to run the command in a shell */
-		runInShell?: boolean;
-		/** Send prompt via stdin in JSON format (for stream-json agents on Windows) */
-		sendPromptViaStdin?: boolean;
-		/** Send prompt via stdin as raw text (for non-stream-json agents on Windows) */
-		sendPromptViaStdinRaw?: boolean;
-		/** Script to send via stdin for SSH execution (bypasses shell escaping) */
-		sshStdinScript?: string;
-		/** Human-readable remote agent invocation (shown in Process Details for SSH spawns) */
-		sshRemoteCommand?: string;
-	}): { pid: number; success: boolean };
+	spawn(config: ProcessConfig & { readOnlyMode?: boolean }): { pid: number; success: boolean };
 
 	write(sessionId: string, data: string): boolean;
 

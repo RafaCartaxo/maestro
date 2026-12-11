@@ -46,6 +46,8 @@ export interface AgentRunAppendEventOptions {
 export interface AgentRunListOptions {
 	status?: string;
 	campaign?: string;
+	tab?: string;
+	message?: string;
 	limit?: string;
 	json?: boolean;
 }
@@ -196,6 +198,8 @@ export function agentRunList(options: AgentRunListOptions): void {
 		const status = parseAgentRunStatus(options.status);
 		const limit = parseLimit(options.limit);
 		const runs = listAgentRuns({
+			tabId: options.tab,
+			messageId: options.message,
 			...(status !== undefined ? { status } : {}),
 			...(options.campaign !== undefined ? { campaignId: options.campaign } : {}),
 			...(limit !== undefined ? { limit } : {}),

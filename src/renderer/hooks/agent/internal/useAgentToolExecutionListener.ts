@@ -22,7 +22,7 @@ import { REGEX_AI_TAB } from '../../../utils/sessionIdParser';
 import { useOwnedSessionGate } from './useOwnedSessionGate';
 import type { LogEntry } from '../../../types';
 
-export function useAgentToolExecutionListener(): void {
+export function useAgentToolExecutionListener(flushOutput?: () => void): void {
 	const ownedGate = useOwnedSessionGate();
 	useEffect(() => {
 		const setSessions = useSessionStore.getState().setSessions;
@@ -56,6 +56,7 @@ export function useAgentToolExecutionListener(): void {
 					? `tool-${toolEvent.toolCallId}`
 					: `tool-${Date.now()}-${toolEvent.toolName}`;
 
+				flushOutput?.();
 				setSessions((prev) =>
 					prev.map((s) => {
 						if (s.id !== actualSessionId) return s;
@@ -157,5 +158,5 @@ export function useAgentToolExecutionListener(): void {
 		return () => {
 			unsubscribe?.();
 		};
-	}, [ownedGate]);
+	}, [flushOutput, ownedGate]);
 }

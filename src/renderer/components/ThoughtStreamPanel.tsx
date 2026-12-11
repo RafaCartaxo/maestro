@@ -26,7 +26,8 @@
  * shortcuts go dead while the user reads a wedged run's reasoning.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLiveBlockEnter } from '../hooks/ui/useLiveBlockEnter';
 import {
 	AlertTriangle,
 	Brain,
@@ -171,7 +172,7 @@ function ToolActivityRow({
 				: theme.colors.textDim;
 
 	return (
-		<div data-testid="thought-stream-tool-row">
+		<div data-testid="thought-stream-tool-row" data-live-block-id={activity.id}>
 			{/* Metadata line: when it happened and how it ended. It sits ABOVE the
 			    content rather than beside it, matching the thought rows, because a
 			    timestamp gutter costs the same left third of the panel on every row
@@ -488,6 +489,10 @@ export function ThoughtStreamPanel({ theme }: ThoughtStreamPanelProps) {
 	// between the reasoning they interrupted. Displayed newest-first (the live
 	// row sits at the top; older rows scroll down into history).
 	const feed: ActivityFeedItem[] = useMemo(() => buildActivityFeed(timeline), [timeline]);
+	const feedBlockIds = useMemo(
+		() => feed.map((item) => (item.kind === 'tool' ? item.activity.id : item.block.id)),
+		[feed]
+	);
 
 	// Header counts. Tool calls and reasoning are counted separately because
 	// they answer different questions: "is it still thinking" vs "is it actually
@@ -605,14 +610,22 @@ export function ThoughtStreamPanel({ theme }: ThoughtStreamPanelProps) {
 		focusTrap: 'none',
 	});
 
+	useLiveBlockEnter(
+		scrollRef,
+		panelSessionId && rightPanelOpen && !searching
+			? `${panelSessionId}:${showToolActivity}`
+			: undefined,
+		feedBlockIds
+	);
+
 	// Auto-tail: when pinned to the top and not searching, follow new thoughts
 	// (newest block is at the top).
-	useEffect(() => {
-		if (searching) return;
+	useLayoutEffect(() => {
+		if (!rightPanelOpen || searching) return;
 		if (!stickToTopRef.current) return;
 		const el = scrollRef.current;
 		if (el) el.scrollTop = 0;
-	}, [visibleFeed, searching]);
+	}, [visibleFeed, rightPanelOpen, searching]);
 
 	if (!panelSessionId) return null;
 
@@ -959,7 +972,7 @@ export function ThoughtStreamPanel({ theme }: ThoughtStreamPanelProps) {
 									query={searching ? query : ''}
 								/>
 							) : (
-								<div key={item.block.id}>
+								<div key={item.block.id} data-live-block-id={item.block.id}>
 									<div
 										className="text-2xs font-mono mb-1 select-none"
 										style={{ color: theme.colors.textDim }}

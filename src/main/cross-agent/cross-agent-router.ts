@@ -659,6 +659,15 @@ export async function startCrossAgentRequest(
 
 	try {
 		const spawnResult = await spawnGroupChatAgent({
+			...(request.messageId && {
+				activity: {
+					messageId: request.messageId,
+					kind: 'consult',
+					userTextCharacters: request.userPrompt.length,
+				},
+				activityTabId: request.sourceTabId,
+				activityAgentName: target.name,
+			}),
 			sessionId,
 			agentId: target.toolType,
 			agent,

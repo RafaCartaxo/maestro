@@ -202,7 +202,8 @@ export interface UseInputProcessingDeps {
 		message: string,
 		sourceSession: Session,
 		sourceTabId: string,
-		images?: string[]
+		images?: string[],
+		messageId?: string
 	) => CrossAgentMentionDispatch | void;
 }
 
@@ -753,9 +754,16 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 			// tab was busy got queued and the tab stayed permanently unnamed - the retry
 			// never fires because there is no second send. (The drain and remote
 			// dispatch now name too, so this is no longer the only entry point.)
+			const messageId = generateId();
 			const activeTabForNaming = resolveTargetTab(activeSession);
 			if (currentMode === 'ai' && activeTabForNaming) {
-				requestTabAutoNameForMessage(activeSession, activeTabForNaming.id, effectiveInputValue);
+				requestTabAutoNameForMessage(
+					activeSession,
+					activeTabForNaming.id,
+					effectiveInputValue,
+					'auto',
+					messageId
+				);
 			}
 
 			// Cross-agent @mentions (Phase 03). RESOLVE ONLY - nothing is consulted
@@ -811,7 +819,7 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 					) {
 						const activeTab = resolveTargetTab(liveMentionSession);
 						const mentionQueuedItem: QueuedItem = {
-							id: generateId(),
+							id: messageId,
 							timestamp: Date.now(),
 							tabId: activeTab?.id || activeSession.activeTabId,
 							type: 'message',
@@ -859,10 +867,11 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 						effectiveInputValue,
 						activeSession,
 						mentionSourceTabId,
-						effectiveImages
+						effectiveImages,
+						messageId
 					);
 					const mentionOnlyEntry = {
-						id: generateId(),
+						id: messageId,
 						timestamp: Date.now(),
 						source: 'user',
 						text: effectiveInputValue,
@@ -1062,7 +1071,7 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 
 				if (shouldQueue) {
 					const queuedItem: QueuedItem = {
-						id: generateId(),
+						id: messageId,
 						timestamp: Date.now(),
 						tabId: liveTab?.id || liveSession.activeTabId,
 						type: 'message',
@@ -1135,7 +1144,8 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 						effectiveInputValue,
 						activeSession,
 						mentionSourceTabId,
-						effectiveImages
+						effectiveImages,
+						messageId
 					)) ||
 				undefined;
 
@@ -1150,7 +1160,7 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 			const isReadOnlyEntry = activeTabForEntry?.readOnlyMode === true || isAutoRunReadOnly;
 
 			const newEntry = {
-				id: generateId(),
+				id: messageId,
 				timestamp: Date.now(),
 				source: 'user',
 				text: effectiveInputValue,
@@ -1439,14 +1449,13 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 			// The one QueuedItem shape for this send. Used twice: as the Agent
 			// Resilience snapshot taken before the spawn, and as the item put back on the
 			// queue if the spawn collides with a live turn. Both must describe the same
-			// message - the raw text the user typed (no nudge, which processQueuedItem
-			// does not add either), its images, and the turn settings frozen at send.
+			// message, its images, and the turn settings frozen at send.
 			const buildComposerQueuedItem = (
 				tabId: string,
 				tab: AITab | undefined,
 				session: Session
 			): QueuedItem => ({
-				id: generateId(),
+				id: messageId,
 				timestamp: Date.now(),
 				tabId,
 				type: 'message',
@@ -1522,34 +1531,57 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 						let effectivePrompt =
 							hasImages && hasNoText ? DEFAULT_IMAGE_ONLY_PROMPT : capturedInputValue;
 
+						const additions: Record<string, number> = {};
+						if (capturedInputValue !== effectiveInputValue) {
+							additions['Nudge'] = capturedInputValue.length - effectiveInputValue.length;
+						}
+						if (effectivePrompt !== capturedInputValue) {
+							additions['Image-only instructions'] = effectivePrompt.length;
+						}
+
 						// Prefix new session message if present (only for the first message in a new session)
+						const beforeSessionMessage = effectivePrompt.length;
 						effectivePrompt = prependNewSessionMessageOnFirstTurn(
 							effectivePrompt,
 							freshSession.newSessionMessage,
 							tabAgentSessionId
 						);
 
+						if (effectivePrompt.length > beforeSessionMessage) {
+							additions['New session message'] = effectivePrompt.length - beforeSessionMessage;
+						}
+
 						// For read-only mode, append instruction to return plan in response instead of writing files
 						if (isReadOnly) {
+							const beforeReadOnly = effectivePrompt.length;
 							effectivePrompt +=
 								'\n\n---\n\nIMPORTANT: You are in read-only/plan mode. Do NOT write a plan file. Instead, return your plan directly to the user in beautiful markdown formatting.';
+							additions['Read-only instructions'] = effectivePrompt.length - beforeReadOnly;
 						}
 
 						// Check for pending merged context that needs to be injected
 						// (merge, Send to Agent, session-not-found recovery)
 						if (freshActiveTab) {
+							const beforeMerge = effectivePrompt.length;
 							effectivePrompt = takePendingMergedContext(
 								resolvedSessionId,
 								freshActiveTab.id,
 								effectivePrompt
 							);
+							if (effectivePrompt.length > beforeMerge) {
+								additions['Transferred context'] = effectivePrompt.length - beforeMerge;
+							}
 						}
 
 						// A mid-message @mention is being answered by the consulted agent
 						// in parallel (work without finishing, wait for the reply its
 						// consult hold will deliver), or is handed this turn's answer when
 						// it ends (write an answer that stands alone). Tell this turn which.
+						const beforeMention = effectivePrompt.length;
 						effectivePrompt = withMentionTurnNotes(effectivePrompt, mentionDispatch);
+						if (effectivePrompt.length > beforeMention) {
+							additions['Consultation instructions'] = effectivePrompt.length - beforeMention;
+						}
 
 						// Prepare Maestro system prompt. Always send it; the main-process handler
 						// decides how to deliver it based on agent capabilities:
@@ -1560,6 +1592,7 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 						const appendSystemPrompt = await prepareMaestroSystemPrompt({
 							session: freshSession,
 							activeTabId: targetTabId,
+							resumeAgentSessionId: tabAgentSessionId,
 						});
 
 						// Agent Resilience: snapshot the prompt BEFORE spawning. This path does
@@ -1577,6 +1610,13 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 						// argument builders (resumeArgs, readOnlyArgs, etc.) to construct the final args
 						await window.maestro.process.spawn({
 							sessionId: targetSessionId,
+							tabId: freshActiveTab.id,
+							activity: {
+								messageId,
+								kind: 'reply',
+								userTextCharacters: effectiveInputValue.length,
+								additions,
+							},
 							toolType: freshSession.toolType,
 							cwd: freshSession.cwd,
 							command: commandToUse,

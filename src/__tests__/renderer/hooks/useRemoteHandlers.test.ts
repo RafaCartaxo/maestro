@@ -549,7 +549,8 @@ describe('useRemoteHandlers', () => {
 				'@Reviewer look at this',
 				expect.objectContaining({ id: 'session-1' }),
 				'tab-1',
-				undefined
+				undefined,
+				expect.any(String)
 			);
 			expect(window.maestro.process.spawn).not.toHaveBeenCalled();
 			// Delivery is acked: the consult IS the dispatch.
@@ -633,7 +634,8 @@ describe('useRemoteHandlers', () => {
 				'fix it, then ask @Reviewer',
 				expect.objectContaining({ id: 'session-1' }),
 				'tab-1',
-				undefined
+				undefined,
+				expect.any(String)
 			);
 		});
 
@@ -668,7 +670,8 @@ describe('useRemoteHandlers', () => {
 					expect.objectContaining({ id: 'session-1' }),
 					'tab-1',
 					'explain this code',
-					'remote'
+					'remote',
+					expect.any(String)
 				);
 			});
 
@@ -689,7 +692,8 @@ describe('useRemoteHandlers', () => {
 					expect.objectContaining({ id: 'session-1' }),
 					'tab-1',
 					'@Reviewer look at this',
-					'remote'
+					'remote',
+					expect.any(String)
 				);
 			});
 

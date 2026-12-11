@@ -143,6 +143,7 @@ export function releaseMentionHandoff(
 			sourceTabId: tabId,
 			targetSessionId: target.targetSessionId,
 			userPrompt: handoff.message,
+			messageId: handoff.messageId,
 			sourceLogs: turn.priorLogs,
 			sourceCwd: session.cwd,
 			handoffAnswer: turn.answer,

@@ -17,6 +17,7 @@ import { useRef, useCallback, useEffect, useMemo } from 'react';
 import type { Session, SessionState, UsageStats, LogEntry } from '../../types';
 import { useSessionStore } from '../../stores/sessionStore';
 import { canAppendToLogEntry } from '../../utils/logEntries';
+import { buildHiddenProgressLogId } from '../../utils/hiddenProgress';
 import { isAiTabHidden } from '../../utils/unifiedTabOrderUtils';
 
 // Default flush interval in milliseconds. 200ms is the sweet spot we landed on:
@@ -270,13 +271,27 @@ export function useBatchedSessionUpdates(
 								// exit-time clear lives in useAgentListeners → cleanupExitedTabLogs.
 								// Sticky mode opts out of BOTH clear points.
 								const hasStdout = logChannels.some((log) => !log.isStderr);
+								const hiddenProgressId = buildHiddenProgressLogId(tab.id);
 								const updatedLogs = tab.logs.filter((log) => {
+									// Replace progress and add visible output in the same commit.
+									if (hasStdout && log.id === hiddenProgressId) return false;
 									if (hasStdout && (log.source === 'thinking' || log.source === 'tool')) {
 										return tab.showThinking === 'sticky';
 									}
 									return true;
 								});
+								// A transient tool row can disappear on stdout, but the answer that
+								// follows still starts a distinct block.
+								const previousTail = updatedLogs[updatedLogs.length - 1];
+								const followsRemovedTool =
+									hasStdout &&
+									tab.showThinking !== 'sticky' &&
+									tab.logs.length !== updatedLogs.length &&
+									tab.logs
+										.slice(previousTail ? tab.logs.lastIndexOf(previousTail) + 1 : 0)
+										.some((log) => log.source === 'tool');
 								for (const logData of logChannels) {
+									const responseBlockStart = !logData.isStderr && followsRemovedTool;
 									const lastLog = updatedLogs[updatedLogs.length - 1];
 
 									// Determine the source based on stderr flag
@@ -293,6 +308,7 @@ export function useBatchedSessionUpdates(
 									// equal logSource while NOT being stdout/stderr, but logSource is always
 									// one of those two. It never fired for the bug it was meant to catch.)
 									const shouldGroup =
+										!responseBlockStart &&
 										canAppendToLogEntry(lastLog, logSource) &&
 										logData.timestamp - lastLog.timestamp < 500;
 
@@ -322,6 +338,7 @@ export function useBatchedSessionUpdates(
 											timestamp: logData.timestamp,
 											source: logSource,
 											text: logData.data,
+											...(responseBlockStart ? { responseBlockStart: true as const } : {}),
 											...(shouldTagInteractive ? { renderStyle: 'text-stream' } : {}),
 											...turnSettings,
 										};

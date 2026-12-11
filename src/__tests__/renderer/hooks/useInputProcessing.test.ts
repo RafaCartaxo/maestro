@@ -2621,6 +2621,8 @@ describe('useInputProcessing', () => {
 			// Should call generateTabName
 			expect(mockGenerateTabName).toHaveBeenCalledTimes(1);
 			expect(mockGenerateTabName).toHaveBeenCalledWith({
+				messageId: expect.any(String),
+				tabId: 'tab-1',
 				userMessage: 'Help me implement a new feature',
 				agentType: 'claude-code',
 				cwd: '/test/project',
@@ -2992,7 +2994,8 @@ describe('useInputProcessing', () => {
 				session.activeTabId,
 				// The message's images ride along: a consult-first hold carries them
 				// into the turn that eventually answers it.
-				[]
+				[],
+				expect.any(String)
 			);
 
 			// Local dispatch is suppressed: no spawn/write to the source agent.

@@ -21,6 +21,7 @@ export interface ToolSummary {
 }
 
 export interface LogItemProps {
+	messageRuns?: import('../../../shared/agent-run').AgentRun[];
 	log: LogEntry;
 	index: number;
 	isTerminal: boolean;

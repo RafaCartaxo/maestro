@@ -18,7 +18,7 @@
  * store write every 250ms per session the always-on path stays cheap.
  */
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useThoughtStreamStore } from '../../../stores/thoughtStreamStore';
 import { parseSessionId } from '../../../utils/sessionIdParser';
 import type { ParsedSessionId } from '../../../utils/sessionIdParser';
@@ -45,10 +45,18 @@ export const AUTO_RUN_SESSION_TYPES: ReadonlySet<ParsedSessionId['type']> = new 
 
 export const THOUGHT_FLUSH_MS = 250;
 
-export function useThoughtStreamCaptureListener(): void {
+export function useThoughtStreamCaptureListener() {
 	const bufferRef = useRef<Map<string, string>>(new Map());
 	const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const ownedGate = useOwnedSessionGate();
+
+	const flushBeforeTool = useCallback((sessionId: string, tabId: string) => {
+		const key = `${sessionId}:${tabId}`;
+		const text = bufferRef.current.get(key);
+		if (!text) return;
+		bufferRef.current.delete(key);
+		useThoughtStreamStore.getState().appendThought(sessionId, tabId, text);
+	}, []);
 
 	useEffect(() => {
 		const buffer = bufferRef.current;
@@ -113,4 +121,6 @@ export function useThoughtStreamCaptureListener(): void {
 			flush();
 		};
 	}, [ownedGate]);
+
+	return flushBeforeTool;
 }

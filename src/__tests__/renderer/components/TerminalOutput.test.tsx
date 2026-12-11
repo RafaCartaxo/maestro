@@ -234,6 +234,42 @@ describe('TerminalOutput', () => {
 			expect(screen.getByText('First message')).toBeInTheDocument();
 		});
 
+		it('shows a running synopsis only on the queued message that triggered it', async () => {
+			const runs = [
+				{
+					id: 'synopsis-1',
+					createdAt: 100,
+					updatedAt: 100,
+					tabId: 'tab-1',
+					provider: 'codex',
+					status: 'running',
+					artifacts: [],
+					touchedFiles: [],
+					checks: [],
+					reviews: [],
+					metadata: { messageId: 'queue-1', activityKind: 'synopsis' },
+				},
+			];
+			vi.mocked(window.maestro.agentRun.list).mockResolvedValueOnce({
+				success: true,
+				runs: runs as import('../../../shared/agent-run').AgentRun[],
+			});
+			const logs = [
+				createLogEntry({ id: 'user-1', queuedItemId: 'queue-1', source: 'user', text: 'First' }),
+				createLogEntry({ id: 'user-2', source: 'user', text: 'Second' }),
+			];
+			const session = createDefaultSession({
+				tabs: [
+					{ id: 'tab-1', agentSessionId: 'claude-123', logs, isUnread: false, showThinking: 'on' },
+				],
+			});
+			render(<TerminalOutput {...createDefaultProps({ session })} />);
+
+			const summary = await screen.findByText('Activity (1) · 1 running');
+			expect(summary.closest('[data-log-id="user-1"]')).not.toBeNull();
+			expect(screen.getByText(/History synopsis.*running/)).toBeInTheDocument();
+		});
+
 		it('displays user messages with different styling', () => {
 			const logs: LogEntry[] = [createLogEntry({ text: 'User input here', source: 'user' })];
 

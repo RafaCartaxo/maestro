@@ -142,6 +142,7 @@ export function registerCrossAgentHandlers(deps: CrossAgentHandlerDependencies):
 					sourceSessionId: payload.sourceSessionId,
 					sourceAgentName: payload.sourceAgentName,
 					sourceTabId: payload.sourceTabId,
+					messageId: payload.messageId,
 					targetSessionId: payload.targetSessionId,
 					targetTabId: payload.targetTabId,
 					resumeAgentSessionId: payload.resumeAgentSessionId,

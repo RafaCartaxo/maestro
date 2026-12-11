@@ -1466,7 +1466,8 @@ describe('agentStore', () => {
 					expect.objectContaining({ id: 'session-1' }),
 					'tab-1',
 					'Build the feature',
-					'queue'
+					'queue',
+					expect.any(String)
 				);
 			});
 
@@ -1488,7 +1489,8 @@ describe('agentStore', () => {
 					expect.objectContaining({ id: 'session-1' }),
 					'tab-1',
 					'@Backend review the schema',
-					'queue'
+					'queue',
+					expect.any(String)
 				);
 			});
 
@@ -1559,7 +1561,8 @@ describe('agentStore', () => {
 				'now ask @Backend to review',
 				expect.objectContaining({ id: 'session-1' }),
 				'tab-1',
-				undefined
+				undefined,
+				item.id
 			);
 			// The local turn still runs: a trailing mention does not suppress it.
 			expect(mockSpawn).toHaveBeenCalledTimes(1);

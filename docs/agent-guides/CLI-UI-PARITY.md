@@ -230,6 +230,7 @@ Notification center history uses the live desktop `notificationStore` over a req
 
 | Point-and-click action                                                                                                    | CLI                                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Inspect recorded executions for a chat message                                                                            | `maestro-cli agent-run list --tab <id> --message <id> --json`                                    |
 | Open / close notification center                                                                                          | `open notification-center`, `notify inbox open` / `close`                                        |
 | Filter the notification inbox by origin                                                                                   | `notify inbox list --origin <user\|agent\|auto\|cue\|unclassified>`                              |
 | Filter agent history by sender                                                                                            | `show agent <id> --sender <user>` (use `unattributed` for entries without an account)            |

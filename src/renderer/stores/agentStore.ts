@@ -442,7 +442,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 			!item.agentContext &&
 			!item.awaitingConsult
 		) {
-			requestTabAutoNameForMessage(session, targetTab.id, item.text, 'queue');
+			requestTabAutoNameForMessage(session, targetTab.id, item.text, 'queue', item.id);
 		}
 
 		// Cross-agent `@mentions` inside a QUEUED message fire HERE, as the message
@@ -458,7 +458,8 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 				item.text,
 				session,
 				targetTab.id,
-				item.images
+				item.images,
+				item.id
 			);
 
 			// Addressed ONLY at the mentioned agent(s): the consult above IS the whole
@@ -547,6 +548,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 				const appendSystemPrompt = await prepareMaestroSystemPrompt({
 					session,
 					activeTabId: targetTab.id,
+					resumeAgentSessionId: tabAgentSessionId,
 				});
 
 				logger.info('[processQueuedItem] Spawning agent with queued message:', undefined, {
@@ -564,6 +566,14 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
 				await window.maestro.process.spawn({
 					sessionId: targetSessionId,
+					tabId: targetTab.id,
+					...((!item.agentContext || item.activityMessageId) && {
+						activity: {
+							messageId: item.activityMessageId ?? item.id,
+							kind: item.activityMessageId ? 'continuation' : 'reply',
+							...(!item.agentContext && { userTextCharacters: item.text?.length ?? 0 }),
+						},
+					}),
 					toolType: session.toolType,
 					cwd: session.cwd,
 					command: commandToUse,

@@ -106,6 +106,14 @@ export interface AgentRunMergeOutcome {
 	metadata?: AgentRunMetadata;
 }
 
+/** Correlates an actual provider process with the visible message that triggered it. */
+export interface MessageRunActivity {
+	messageId: string;
+	kind: 'reply' | 'synopsis' | 'tab-naming' | 'consult' | 'continuation';
+	userTextCharacters?: number;
+	additions?: Record<string, number>;
+}
+
 export interface AgentRun {
 	id: string;
 	createdAt: number;

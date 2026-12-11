@@ -27,6 +27,7 @@ export interface ProcessConfig {
 	sendPromptViaStdinRaw?: boolean; // If true, send prompt via stdin as raw text (for agents without stream-json)
 	// Stats tracking options
 	querySource?: 'user' | 'auto'; // Whether this query is user-initiated or from Auto Run
+	activity?: import('../../../shared/agent-run').MessageRunActivity;
 	tabId?: string; // Tab ID for multi-tab tracking
 }
 

@@ -3059,9 +3059,7 @@ app
 				// F3 live push: forward every ledger write to the renderer + web clients.
 				setAgentRunSink({
 					runUpdated: (run) => {
-						if (isWebContentsAvailable(mainWindow)) {
-							mainWindow!.webContents.send('agentRun:updated', run);
-						}
+						safeSend('agentRun:updated', run);
 						webServer?.broadcastToAll({ type: 'agentRun:updated', run });
 					},
 					eventAppended: (event) => {

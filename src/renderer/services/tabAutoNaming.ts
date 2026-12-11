@@ -106,6 +106,7 @@ export interface RequestTabAutoNameOptions {
 	force?: boolean;
 	/** Distinguishes this trigger in the TabNaming logs. */
 	label?: string;
+	messageId?: string;
 }
 
 const hasNoName = (tab: AITab): boolean => !tab.name;
@@ -135,6 +136,7 @@ export function requestTabAutoName(options: RequestTabAutoNameOptions): void {
 		canApply = hasNoName,
 		force = false,
 		label = 'auto',
+		messageId,
 	} = options;
 
 	if (!force && !useSettingsStore.getState().automaticTabNamingEnabled) return;
@@ -189,6 +191,7 @@ export function requestTabAutoName(options: RequestTabAutoNameOptions): void {
 	window.maestro.tabNaming
 		.generateTabName({
 			userMessage: prompt,
+			...(messageId && { messageId, tabId }),
 			agentType: session.toolType,
 			cwd: session.cwd,
 			sessionSshRemoteConfig: session.sessionSshRemoteConfig,
@@ -255,7 +258,8 @@ export function requestTabAutoNameForMessage(
 	session: Session,
 	tabId: string,
 	message: string,
-	label = 'auto'
+	label = 'auto',
+	messageId?: string
 ): void {
 	// Whether a namer was already running when we got here. If this call throws
 	// after flagging the tab, the flag is ours to clear - left set, it would
@@ -276,6 +280,7 @@ export function requestTabAutoNameForMessage(
 			session: liveSession,
 			tabId,
 			prompt: collectNamingPrompt(prior, message),
+			messageId,
 			label,
 		});
 	} catch (error) {

@@ -14,6 +14,8 @@ import type { LogEntry } from '../../types';
 import type { TerminalOutputProps } from './types';
 import { useAnsiConverter } from '../../hooks/ui/useAnsiConverter';
 import { getActiveTab } from '../../utils/tabHelpers';
+import { useLiveBlockEnter } from '../../hooks/ui/useLiveBlockEnter';
+import { useMessageRuns } from '../../hooks/agentRun/useMessageRuns';
 import { useTranscriptBackfill } from '../../hooks/agent/useTranscriptBackfill';
 import { useDebouncedValue, useProgressiveRenderWindow } from '../../hooks';
 import { jumpToMessageEdge, isTextInputTarget } from '../../utils/messageScrollNavigation';
@@ -202,6 +204,7 @@ export const TerminalOutput = memo(
 		const ansiConverter = useAnsiConverter(theme);
 
 		const activeTab = useMemo(() => getActiveTab(session), [session.aiTabs, session.activeTabId]);
+		const messageRuns = useMessageRuns(activeTab?.id);
 		const activeLogs = useMemo((): LogEntry[] => activeTab?.logs ?? [], [activeTab?.logs]);
 		const transcriptDeferred =
 			!!activeTab && !!session.deferredContent?.tabIds.includes(activeTab.id);
@@ -212,6 +215,13 @@ export const TerminalOutput = memo(
 		// so hiding here keeps toggling from mutating log storage (the flicker bug)
 		// and preserves running->completed correlation.
 		const collapsedAll = useMemo(() => collapseAiResponseLogs(activeLogs), [activeLogs]);
+		const transcriptBlockIds = useMemo(() => collapsedAll.map((log) => log.id), [collapsedAll]);
+		useLiveBlockEnter(
+			scrollContainerRef,
+			activeTab && !transcriptDeferred ? `${session.id}:${activeTab.id}` : undefined,
+			transcriptBlockIds,
+			'data-log-id'
+		);
 		// Per-turn elapsed time for the badge under each reply's clock. Derived from
 		// the RAW logs (not the collapsed ones) because the tool and thinking entries
 		// that mark when the agent stopped working can be filtered out below.
@@ -692,6 +702,9 @@ export const TerminalOutput = memo(
 								<LogItem
 									key={log.id}
 									log={log}
+									messageRuns={
+										log.source === 'user' ? messageRuns.get(log.queuedItemId ?? log.id) : undefined
+									}
 									index={index}
 									isTerminal={isTerminal}
 									isAIMode={isAIMode}

@@ -25,6 +25,7 @@ import {
 	resolveAgentRunProvider,
 	deriveTerminalStatus,
 	type AgentRun,
+	type AgentRunMetadata,
 	type AgentRunEvent,
 	type AgentRunStatus,
 } from '../../shared/agent-run';
@@ -46,11 +47,15 @@ export interface CaptureSpawnInput {
 	baseBranch?: string;
 	prompt?: string;
 	source?: string;
+	metadata?: AgentRunMetadata;
 }
 
 export interface CaptureExitInput {
 	sessionId: string;
 	exitCode: number;
+	usage?: AgentRunMetadata;
+	model?: string;
+	resolveUsage?: () => Promise<{ model?: string; usage: AgentRunMetadata } | null>;
 }
 
 /** Everything the service touches that is not pure. Injected for testability. */
@@ -135,6 +140,7 @@ export class AgentRunCaptureService {
 				baseBranch: input.baseBranch,
 				prompt: prepared,
 				source: input.source,
+				...(input.metadata && { metadata: input.metadata }),
 				artifacts: [],
 				touchedFiles: [],
 				checks: [],
@@ -175,7 +181,14 @@ export class AgentRunCaptureService {
 			// Merge enrichment first so review findings are visible, THEN derive the
 			// terminal status: an exit-0 run with open critical/high findings settles
 			// to needs_review, not completed (ISC-8.4/5.8).
-			const merged: AgentRun = { ...existing, ...enrichment };
+			const measured = await input.resolveUsage?.().catch(() => null);
+			const merged: AgentRun = {
+				...existing,
+				...enrichment,
+				...(input.usage && { usage: input.usage }),
+				...(input.model && { model: input.model }),
+				...(measured && { usage: measured.usage, model: measured.model ?? existing.model }),
+			};
 			const target = deriveTerminalStatus(merged, input.exitCode);
 			assertTransition(existing.status, target);
 
@@ -187,6 +200,7 @@ export class AgentRunCaptureService {
 				metadata: {
 					...(existing.metadata ?? {}),
 					...(enrichment.metadata ?? {}),
+					...(measured && { usageSource: 'codex-rollout' }),
 					exitCode: input.exitCode,
 					durationMs,
 					completedAt: ts,

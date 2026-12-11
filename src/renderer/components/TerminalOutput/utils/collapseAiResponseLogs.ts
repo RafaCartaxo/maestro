@@ -91,6 +91,8 @@ export function collapseAiResponseLogs(logs: LogEntry[]): LogEntry[] {
 			flushResponseGroup();
 			result.push(log);
 		} else {
+			// Preserve the boundary left by a tool card that was cleared.
+			if (log.responseBlockStart) flushResponseGroup();
 			// Accumulate the local agent's own response entries.
 			currentResponseGroup.push(log);
 		}

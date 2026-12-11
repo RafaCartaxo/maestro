@@ -4,7 +4,10 @@ import {
 	useThoughtStreamCaptureListener,
 	THOUGHT_FLUSH_MS,
 } from '../../../../../renderer/hooks/agent/internal/useThoughtStreamCaptureListener';
-import { useThoughtStreamStore } from '../../../../../renderer/stores/thoughtStreamStore';
+import {
+	buildActivityFeed,
+	useThoughtStreamStore,
+} from '../../../../../renderer/stores/thoughtStreamStore';
 
 // Capture the registered onThinkingChunk handler so tests can drive it directly.
 let thinkingHandler: ((sessionId: string, content: string) => void) | undefined;
@@ -60,6 +63,29 @@ describe('useThoughtStreamCaptureListener', () => {
 		const entries = useThoughtStreamStore.getState().buffers[SESSION_ID]?.entries ?? [];
 		expect(entries).toHaveLength(1);
 		expect(entries[0].text).toBe('auto-run reasoning ');
+	});
+
+	it('keeps reasoning on each side of a tool as distinct blocks inside one flush window', () => {
+		const { result } = renderHook(() => useThoughtStreamCaptureListener());
+		const tabId = `${SESSION_ID}-batch-1700000000000`;
+		act(() => {
+			thinkingHandler?.(tabId, 'Before');
+			result.current(SESSION_ID, tabId);
+			useThoughtStreamStore.getState().appendToolActivity(SESSION_ID, tabId, {
+				toolName: 'Read',
+				label: { verb: 'Read', target: '', targetIsCode: false },
+				status: 'running',
+			});
+			thinkingHandler?.(tabId, 'After');
+		});
+		flush();
+
+		const entries = useThoughtStreamStore.getState().buffers[SESSION_ID].entries;
+		expect(buildActivityFeed(entries)).toMatchObject([
+			{ kind: 'thought', block: { text: 'Before' } },
+			{ kind: 'tool' },
+			{ kind: 'thought', block: { text: 'After' } },
+		]);
 	});
 
 	// This used to assert the opposite - that interactive chunks were captured

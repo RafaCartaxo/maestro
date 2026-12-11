@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 /**
  * Wire the AgentRunCaptureService to the ProcessManager lifecycle (F1).
  *
@@ -19,6 +20,14 @@ import { logger } from '../utils/logger';
 import { AgentRunCaptureService, type CaptureServiceDeps } from './capture-service';
 import { broadcastRunUpdated, broadcastEventAppended } from './broadcast';
 import { redactPrompt } from '../../shared/agent-run';
+import {
+	drainTurnUsage,
+	recordTurnUsage,
+	turnUsageStatsFields,
+} from '../../shared/turnUsageLedger';
+import { getSessionStorage } from '../agents/session-storage';
+import { CodexSessionStorage } from '../storage/codex-session-storage';
+import { getCodexHome } from '../agents/codex-config';
 import { buildEnrichHook } from './producers';
 
 const LOG_CONTEXT = '[AgentRunCapture]';
@@ -34,6 +43,7 @@ export function setupAgentRunCapture(
 	processManager: ProcessManager,
 	options: CaptureListenerOptions = {}
 ): AgentRunCaptureService {
+	const enrich = buildEnrichHook({});
 	const service = new AgentRunCaptureService({
 		getAgentRun,
 		upsertAgentRun: (run) => {
@@ -47,26 +57,105 @@ export function setupAgentRunCapture(
 			return saved;
 		},
 		findActiveRunBySession,
-		enrich: options.enrich ?? buildEnrichHook({}),
+		enrich:
+			options.enrich ??
+			((run, exitCode) => {
+				const kind = run.metadata?.activityKind;
+				return kind === 'synopsis' || kind === 'tab-naming'
+					? Promise.resolve({})
+					: enrich(run, exitCode);
+			}),
 		preparePrompt: options.preparePrompt ?? redactPrompt,
 		log: (level, message, error) => {
 			logger[level](`${message}`, LOG_CONTEXT, error ? { error: String(error) } : undefined);
 		},
 	});
 
+	const trackedSessions = new Map<
+		string,
+		{
+			model?: string;
+			codex?: { start: number; sessionId?: string; accountDir?: string; local: boolean };
+		}
+	>();
 	processManager.on('spawn', (config: ProcessConfig) => {
-		service.captureSpawn({
+		const run = service.captureSpawn({
 			sessionId: config.sessionId,
 			toolType: config.toolType,
 			cwd: config.cwd,
 			tabId: config.tabId,
 			prompt: config.prompt,
 			worktreePath: config.projectPath,
+			model: config.activityModel,
+			agentName: config.activityAgentName,
+			...(config.activity && {
+				metadata: {
+					messageId: config.activity.messageId,
+					activityKind: config.activity.kind,
+					...(config.activity.userTextCharacters !== undefined && {
+						userTextCharacters: config.activity.userTextCharacters,
+					}),
+					...(config.activity.additions && { additions: config.activity.additions }),
+					...(config.activityInput ?? { promptCharacters: config.prompt?.length ?? 0 }),
+				},
+			}),
 		});
+		if (run && config.activity) {
+			trackedSessions.set(config.sessionId, {
+				...(config.toolType === 'codex' && {
+					codex: {
+						start: run.createdAt,
+						sessionId: config.agentSessionId,
+						accountDir: path.resolve(
+							config.cwd,
+							getCodexHome({
+								CODEX_HOME:
+									config.customEnvVars?.CODEX_HOME ??
+									config.shellEnvVars?.CODEX_HOME ??
+									process.env.CODEX_HOME,
+							})
+						),
+						local: !config.sshRemoteId && !config.sshStdinScript,
+					},
+				}),
+			});
+		}
+	});
+
+	processManager.on('session-id', (processId, agentSessionId) => {
+		const codex = trackedSessions.get(processId)?.codex;
+		if (codex) codex.sessionId = agentSessionId;
+	});
+
+	processManager.on('usage', (sessionId, usage) => {
+		const tracked = trackedSessions.get(sessionId);
+		if (!tracked || tracked.codex || usage.contextWindowCorrectionOnly) return;
+		if (usage.reportedModel) tracked.model = usage.reportedModel;
+		recordTurnUsage(sessionId, usage);
 	});
 
 	processManager.on('exit', (sessionId: string, code: number) => {
-		void service.captureExit({ sessionId, exitCode: code });
+		const tracked = trackedSessions.get(sessionId);
+		trackedSessions.delete(sessionId);
+		const usage = tracked && !tracked.codex ? drainTurnUsage(sessionId) : null;
+		const codex = tracked?.codex;
+		const providerSession = codex?.sessionId;
+		const end = Date.now();
+		void service.captureExit({
+			sessionId,
+			exitCode: code,
+			model: tracked?.model,
+			...(codex?.local &&
+				providerSession && {
+					resolveUsage: async () => {
+						const storage = getSessionStorage('codex');
+						return storage instanceof CodexSessionStorage
+							? storage.readExecutionUsage(providerSession, codex.start, end, codex.accountDir)
+							: null;
+					},
+				}),
+			...(usage && { usage: turnUsageStatsFields(usage) }),
+		});
 	});
 
 	logger.info('AgentRun capture wired to ProcessManager', LOG_CONTEXT);

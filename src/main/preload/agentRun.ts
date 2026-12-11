@@ -5,6 +5,8 @@ import type { Campaign, CampaignStatus } from '../../shared/campaign';
 export interface AgentRunListOptions {
 	status?: AgentRunStatus;
 	campaign?: string;
+	messageId?: string;
+	tabId?: string;
 	limit?: number;
 	offset?: number;
 }

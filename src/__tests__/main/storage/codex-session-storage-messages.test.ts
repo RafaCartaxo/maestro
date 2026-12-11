@@ -47,7 +47,10 @@ vi.mock('../../../main/utils/jsonl-stream', async () =>
 );
 
 import fs from 'fs/promises';
-import { CodexSessionStorage } from '../../../main/storage/codex-session-storage';
+import {
+	CodexSessionStorage,
+	readCodexExecutionUsage,
+} from '../../../main/storage/codex-session-storage';
 import { readDirRemote, readFileRemote, statRemote } from '../../../main/utils/remote-fs';
 import { readFirstJsonlLine } from '../../../main/utils/jsonl-stream';
 import type { SshRemoteConfig } from '../../../shared/types';
@@ -149,6 +152,66 @@ function createSessionContent(): string {
 	];
 	return lines.join('\n');
 }
+
+describe('Codex execution usage', () => {
+	const line = (time: number, type: string, payload: object) =>
+		JSON.stringify({ timestamp: new Date(time).toISOString(), type, payload });
+	const event = (time: number, type: string, fields: object = {}) =>
+		line(time, 'event_msg', { type, ...fields });
+
+	it('counts only the requested turn on a resumed conversation, with cache included in input', () => {
+		const first = {
+			input_tokens: 263538,
+			cached_input_tokens: 263296,
+			output_tokens: 87,
+			total_tokens: 263625,
+		};
+		const second = {
+			input_tokens: 263827,
+			cached_input_tokens: 263552,
+			output_tokens: 57,
+			total_tokens: 263884,
+		};
+		const entries = [
+			event(1, 'task_started', { turn_id: 'previous' }),
+			event(4, 'task_complete', { turn_id: 'previous' }),
+			event(12, 'task_started', { turn_id: 'reply' }),
+			line(13, 'turn_context', { turn_id: 'reply', model: 'gpt-6.2-sol' }),
+			event(14, 'token_count', {
+				info: { last_token_usage: first, total_token_usage: { input_tokens: 22545588 } },
+			}),
+			event(15, 'token_count', {
+				info: { last_token_usage: first, total_token_usage: { input_tokens: 22545588 } },
+			}),
+			event(16, 'token_count', {
+				info: { last_token_usage: second, total_token_usage: { input_tokens: 22809415 } },
+			}),
+			event(17, 'task_complete', { turn_id: 'reply' }),
+			event(23, 'task_started', { turn_id: 'synopsis' }),
+		];
+
+		expect(readCodexExecutionUsage(entries, 10, 20)).toEqual({
+			model: 'gpt-6.2-sol',
+			usage: { inputTokens: 527365, cacheReadTokens: 526848, outputTokens: 144 },
+		});
+		expect(readCodexExecutionUsage(entries, 13, 20)).toBeNull();
+		expect(readCodexExecutionUsage(entries, 10, 24)).toBeNull();
+	});
+
+	it('leaves the usage unavailable when only lifetime totals are present', () => {
+		expect(
+			readCodexExecutionUsage(
+				[
+					event(12, 'task_started', { turn_id: 'reply' }),
+					event(14, 'token_count', { info: { total_token_usage: { input_tokens: 22809415 } } }),
+					event(17, 'task_complete', { turn_id: 'reply' }),
+				],
+				10,
+				20
+			)
+		).toBeNull();
+	});
+});
 
 describe('CodexSessionStorage - readSessionMessages', () => {
 	let storage: CodexSessionStorage;

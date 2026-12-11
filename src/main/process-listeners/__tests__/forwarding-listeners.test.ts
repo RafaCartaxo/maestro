@@ -174,6 +174,24 @@ describe('Forwarding Listeners', () => {
 		);
 	});
 
+	it('forwards buffered text and reasoning before the tool boundary', () => {
+		const flushData = vi.fn((sessionId: string) =>
+			mockSafeSend('process:data', sessionId, 'Before')
+		);
+		setupForwardingListeners(mockProcessManager, mockDeps, flushData);
+
+		eventHandlers.get('thinking-chunk')?.('s1', 'Reasoning');
+		const tool = { tool: 'read_file', status: 'running' };
+		eventHandlers.get('tool-execution')?.('s1', tool);
+		vi.runAllTimers();
+
+		expect(vi.mocked(mockSafeSend).mock.calls).toEqual([
+			['process:data', 's1', 'Before'],
+			['process:thinking-chunk', 's1', 'Reasoning'],
+			['process:tool-execution', 's1', tool],
+		]);
+	});
+
 	it('should emit a metadata-only tool.executed plugin event alongside the renderer forward', () => {
 		const emitPluginEvent = vi.fn();
 		setupForwardingListeners(mockProcessManager, { ...mockDeps, emitPluginEvent });
