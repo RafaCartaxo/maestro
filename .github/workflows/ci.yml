@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, rc, '*-RC']
+    branches: [main, rc, '*-RC', maestro-local]
   push:
-    branches: [main, rc]
+    branches: [main, rc, maestro-local]
 
 jobs:
   lint-and-format:

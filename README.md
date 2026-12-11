@@ -1,5 +1,7 @@
 # Maestro
 
+> **Versão mantida por Rafa Cartaxo.** Consulte [o que muda nesta versão](docs/versao-local.md) para ver a base oficial, as melhorias e como atualizamos esta distribuição.
+
 <div align="center">
 
 [![Made with Maestro](docs/assets/made-with-maestro.svg)](https://github.com/RunMaestro/Maestro)
