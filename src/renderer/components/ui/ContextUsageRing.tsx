@@ -25,7 +25,7 @@ export function ContextUsageRing({
 		: `${metric} usage unavailable`;
 	return (
 		<span
-			className="relative inline-grid size-8 shrink-0 place-items-center whitespace-nowrap font-mono text-[9px] font-medium tabular-nums"
+			className="relative inline-grid size-8 shrink-0 place-items-center whitespace-nowrap font-mono text-3xs font-medium tabular-nums"
 			style={{ color: available ? theme.colors.textMain : theme.colors.textDim }}
 			role="img"
 			aria-label={label}
