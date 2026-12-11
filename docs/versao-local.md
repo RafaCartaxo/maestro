@@ -21,6 +21,12 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 
 ## Como mantemos a distribuição
 
+Em um checkout novo, adicione o projeto oficial como remoto `upstream`. O clone já usa este repositório como `origin`.
+
+```bash
+git remote add upstream https://github.com/RunMaestro/Maestro.git
+```
+
 1. Busque as tags de `upstream` e revise a próxima versão estável do projeto original.
 2. Integre a tag escolhida em `maestro-local`. Atualize a seção **Base inicial** com a versão e o commit adotados e registre as mudanças que afetam o uso.
 3. Rode as verificações do repositório e o teste de inicialização do pacote Linux. Registre o commit exato e os resultados nas notas de cada versão distribuída.

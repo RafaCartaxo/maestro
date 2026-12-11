@@ -631,7 +631,7 @@ describe('MainPanel', () => {
 
 		// Clear capabilities cache and pre-populate with Claude Code capabilities (default test agent)
 		clearCapabilitiesCache();
-		setCapabilitiesCache('claude-code', {
+		const contextCapabilities = {
 			supportsResume: true,
 			supportsReadOnlyMode: true,
 			supportsJsonOutput: true,
@@ -648,7 +648,9 @@ describe('MainPanel', () => {
 			supportsResultMessages: true,
 			supportsModelSelection: false,
 			supportsStreamJsonInput: true,
-		});
+		};
+		setCapabilitiesCache('claude-code', contextCapabilities);
+		setCapabilitiesCache('opencode', contextCapabilities);
 
 		// Reset mock git status data to defaults
 		resetMockGitStatus();
@@ -1368,7 +1370,7 @@ describe('MainPanel', () => {
 		it('should not display context window widget when agent does not support usage stats', () => {
 			// Pre-populate cache with capabilities where supportsUsageStats is false
 			clearCapabilitiesCache();
-			setCapabilitiesCache('claude-code', {
+			setCapabilitiesCache('opencode', {
 				supportsResume: true,
 				supportsReadOnlyMode: true,
 				supportsJsonOutput: true,
@@ -1387,7 +1389,7 @@ describe('MainPanel', () => {
 				supportsStreamJsonInput: true,
 			});
 
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			expect(screen.queryByTestId('header-context-widget')).not.toBeInTheDocument();
 		});
@@ -2084,7 +2086,7 @@ describe('MainPanel', () => {
 
 	describe('Context window tooltip', () => {
 		it('should show context tooltip on hover', async () => {
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			const contextWidget = screen.getByTestId('header-context-widget');
 			fireEvent.mouseEnter(contextWidget);
@@ -2095,7 +2097,7 @@ describe('MainPanel', () => {
 		});
 
 		it('should hide context tooltip on mouse leave after delay', async () => {
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			const contextWidget = screen.getByTestId('header-context-widget');
 			fireEvent.mouseEnter(contextWidget);
@@ -2116,7 +2118,7 @@ describe('MainPanel', () => {
 		});
 
 		it('should keep tooltip open when re-entering context widget quickly', async () => {
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			const contextContainer = screen.getByTestId('header-context-widget');
 
@@ -2136,7 +2138,7 @@ describe('MainPanel', () => {
 		});
 
 		it('should hide Context Details while the Context Timeline is open', async () => {
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			fireEvent.mouseEnter(screen.getByTestId('header-context-widget'));
 			await waitFor(() => {
@@ -2158,7 +2160,7 @@ describe('MainPanel', () => {
 		});
 
 		it('should swap Context Details for the Timeline on click, at the popover size', async () => {
-			renderMainPanel();
+			renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 			const contextWidget = screen.getByTestId('header-context-widget');
 			fireEvent.mouseEnter(contextWidget);
@@ -2198,7 +2200,7 @@ describe('MainPanel', () => {
 				modalSizes: { 'context-timeline': { width: 430, height: 502 } },
 			});
 			try {
-				renderMainPanel();
+				renderMainPanel({ activeSession: createSession({ toolType: 'opencode' }) });
 
 				fireEvent.mouseEnter(screen.getByTestId('header-context-widget'));
 				await waitFor(() => {
@@ -2215,6 +2217,7 @@ describe('MainPanel', () => {
 
 		it('should display token stats in context tooltip', async () => {
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -2242,7 +2245,7 @@ describe('MainPanel', () => {
 
 			await waitFor(() => {
 				expect(screen.getByText('Input Tokens')).toBeInTheDocument();
-				// Claude reports inputTokens as the uncached delta only, so the
+				// OpenCode reports inputTokens as the uncached delta only, so the
 				// displayed "Input Tokens" value is inputTokens + cacheRead + cacheCreation
 				// = 1500 + 200 + 100 = 1800. See issue #844 / calculateDisplayInputTokens.
 				// Same number also appears in the "Context Tokens" row (which sums the
@@ -2261,6 +2264,7 @@ describe('MainPanel', () => {
 			const SPAN_MS = 2 * 60 * 60 * 1000 + 15 * 60 * 1000;
 			const start = Date.now() - SPAN_MS;
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -2308,6 +2312,7 @@ describe('MainPanel', () => {
 
 		it('should omit the conversation rows for a tab with no messages', async () => {
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -2340,25 +2345,25 @@ describe('MainPanel', () => {
 			expect(screen.queryByText('Duration')).not.toBeInTheDocument();
 		});
 
-		it('should display the provider and the account profile the agent runs as', async () => {
+		it('shows the Claude profile and opens its timeline from the usage bar', async () => {
 			const session = createSession({
 				customEnvVars: { CLAUDE_CONFIG_DIR: '/Users/test/.claude-gmail' },
 			});
 
 			renderMainPanel({ activeSession: session });
-
-			// rc's context widget is a plain percentage readout, not main's
-			// labelled gauge, so target it by test id like every other test here.
-			const contextWidget = screen.getByTestId('header-context-widget');
-			fireEvent.mouseEnter(contextWidget);
+			fireEvent.click(screen.getByTestId('header-context-widget'));
 
 			await waitFor(() => {
-				expect(screen.getByText('Provider')).toBeInTheDocument();
-				expect(screen.getByText('Claude Code')).toBeInTheDocument();
+				expect(screen.getByText('Account quota · Claude')).toBeInTheDocument();
 				expect(screen.getByText('Profile')).toBeInTheDocument();
-				// The account is named by its config dir: `.claude-gmail` -> `gmail`.
 				expect(screen.getByText('gmail')).toBeInTheDocument();
 			});
+			try {
+				fireEvent.click(screen.getByRole('button', { name: 'Context timeline' }));
+				expect(useContextTimelineStore.getState().panelSessionId).toBe(session.id);
+			} finally {
+				act(() => useContextTimelineStore.getState().closePanel());
+			}
 		});
 
 		it('should omit the profile row for a provider with no account split', async () => {
@@ -2576,6 +2581,7 @@ describe('MainPanel', () => {
 		it('should call getContextColor with correct usage percentage', () => {
 			const getContextColor = vi.fn().mockReturnValue('#22c55e');
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -2900,6 +2906,7 @@ describe('MainPanel', () => {
 
 		it('should handle tab without usageStats', () => {
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -2988,6 +2995,7 @@ describe('MainPanel', () => {
 	describe('Context usage calculation edge cases', () => {
 		it('should hide context widget when context window is zero', () => {
 			const session = createSession({
+				toolType: 'opencode',
 				aiTabs: [
 					{
 						id: 'tab-1',
@@ -3017,6 +3025,7 @@ describe('MainPanel', () => {
 		it('should use preserved session.contextUsage when accumulated values exceed window', () => {
 			const getContextColor = vi.fn().mockReturnValue('#22c55e');
 			const session = createSession({
+				toolType: 'opencode',
 				contextUsage: 45, // Preserved valid percentage from last non-accumulated update
 				aiTabs: [
 					{

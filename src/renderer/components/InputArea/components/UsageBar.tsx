@@ -293,6 +293,12 @@ export function UsageBar({
 								Account quota · {provider === 'claude-code' ? 'Claude' : 'Codex'}
 							</strong>
 						</div>
+						{profile && (profile.accountKey || profile.credential) && (
+							<dl className="mt-1 flex gap-2">
+								<dt>Profile</dt>
+								<dd title={profile.accountKey ?? profile.label}>{profile.shortLabel}</dd>
+							</dl>
+						)}
 						<dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5">
 							{windows.map(({ label, percent, resetsAt }) => (
 								<div className="contents" key={label}>
