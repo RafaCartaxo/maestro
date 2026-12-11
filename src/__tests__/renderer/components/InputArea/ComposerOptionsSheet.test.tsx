@@ -83,11 +83,11 @@ describe('ComposerOptionsSheet', () => {
 		expect(onModelChange).toHaveBeenCalledWith('gpt-5-mini');
 	});
 
-	it('offers a (default) model even when the list omits the empty entry', () => {
+	it('offers automatic model selection even when the list omits the empty entry', () => {
 		const onModelChange = vi.fn();
 		renderSheet({ onModelChange, availableModels: ['gpt-5'] });
 		fireEvent.click(screen.getByTestId('composer-options-model'));
-		fireEvent.click(screen.getByRole('button', { name: '(default)' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
 		expect(onModelChange).toHaveBeenCalledWith('');
 	});
 

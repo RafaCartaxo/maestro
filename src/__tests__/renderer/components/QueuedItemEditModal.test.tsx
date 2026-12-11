@@ -220,7 +220,7 @@ describe('QueuedItemEditModal model + effort override', () => {
 		await waitFor(() => expect(screen.getByTitle('Change model')).toBeInTheDocument());
 
 		fireEvent.click(screen.getByTitle('Change model'));
-		fireEvent.click(screen.getByText('(default)'));
+		fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
 
 		fireEvent.keyDown(screen.getByPlaceholderText('Message to send…'), {
 			key: 'Enter',
