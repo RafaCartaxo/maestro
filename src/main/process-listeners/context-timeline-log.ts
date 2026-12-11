@@ -72,7 +72,11 @@ let nextSeq = 1;
  * @returns the monotonic `seq` assigned to it, so the caller can stamp the same
  * number onto the outgoing live event and give the renderer an exact dedup key.
  */
-export function appendUsageCapture(sessionId: string, usageStats: UsageStats): number {
+export function appendUsageCapture(
+	sessionId: string,
+	usageStats: UsageStats,
+	timestamp = Date.now()
+): number {
 	const seq = nextSeq++;
 	if (!sessionId) return seq;
 
@@ -82,7 +86,7 @@ export function appendUsageCapture(sessionId: string, usageStats: UsageStats): n
 		logsByRawSessionId.set(sessionId, log);
 	}
 
-	log.captures.push({ seq, timestamp: Date.now(), sessionId, usageStats });
+	log.captures.push({ seq, timestamp, sessionId, usageStats });
 	if (log.captures.length > MAX_CAPTURES_PER_SESSION) {
 		log.captures.splice(0, log.captures.length - MAX_CAPTURES_PER_SESSION);
 		log.trimmed = true;

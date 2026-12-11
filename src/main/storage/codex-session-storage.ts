@@ -1,3 +1,91 @@
+import { estimateCodexCallCost } from '../../shared/modelPricing';
+import { codexContextSample, type CodexRecentUsage } from '../../shared/codexTokenUsage';
+interface CodexCostCursor {
+	offset: number;
+	inode: number;
+	model: string;
+	total: number;
+	priced: number;
+	partial: boolean;
+	previousTotal?: string;
+}
+
+/** Price newly completed rollout records without rereading the transcript on every poll. */
+async function updateCodexCost(file: string, previous?: CodexCostCursor): Promise<CodexCostCursor> {
+	const handle = await fs.open(file, 'r');
+	let stop: number;
+	let cursor: CodexCostCursor;
+	try {
+		const { ino, size } = await handle.stat();
+		cursor =
+			previous?.inode === ino && size >= previous.offset
+				? { ...previous }
+				: { offset: 0, inode: ino, model: '', total: 0, priced: 0, partial: false };
+		if (cursor.offset === size) return cursor;
+		const start = Math.max(cursor.offset, size - 64 * 1024);
+		const endBytes = Buffer.alloc(size - start);
+		const { bytesRead } = await handle.read(endBytes, 0, endBytes.length, start);
+		const newline = endBytes.subarray(0, bytesRead).lastIndexOf(10);
+		if (newline === -1) return cursor;
+		stop = start + newline;
+	} finally {
+		await handle.close();
+	}
+	await forEachJsonlLine(
+		file,
+		(line) => {
+			if (!line.includes('"turn_context"') && !line.includes('"token_count"')) return;
+			try {
+				const entry = JSON.parse(line);
+				if (entry.type === 'turn_context' && typeof entry.payload?.model === 'string') {
+					cursor.model = entry.payload.model;
+					return;
+				}
+				if (entry.type !== 'event_msg' || entry.payload?.type !== 'token_count') return;
+				const info = entry.payload.info;
+				const last = info?.last_token_usage;
+				if (!last) {
+					if (
+						info?.total_token_usage &&
+						JSON.stringify(info.total_token_usage) !== cursor.previousTotal
+					)
+						cursor.partial = true;
+					return;
+				}
+				if (info.total_token_usage) {
+					const totals = JSON.stringify(info.total_token_usage);
+					if (cursor.previousTotal === totals) return;
+					cursor.previousTotal = totals;
+				}
+				const inputTokens = last.input_tokens ?? 0;
+				const reasoning = last.reasoning_output_tokens ?? 0;
+				const reportedOutput = last.output_tokens ?? 0;
+				const reasoningIncluded =
+					info.last_usage_includes_reasoning ?? last.total_tokens === inputTokens + reportedOutput;
+				const estimate = estimateCodexCallCost(
+					{
+						inputTokens,
+						outputTokens: reportedOutput + (reasoningIncluded ? 0 : reasoning),
+						cacheReadTokens: last.cached_input_tokens ?? 0,
+					},
+					cursor.model
+				);
+				if (estimate === undefined) {
+					cursor.partial = true;
+					return;
+				}
+				cursor.priced++;
+				cursor.total += estimate;
+			} catch {
+				// Ignore malformed records. The offset covers only complete lines.
+			}
+		},
+		{ start: cursor.offset, end: stop }
+	);
+	cursor.offset = stop + 1;
+	return cursor;
+}
+
 /**
  * Codex CLI Session Storage Implementation
  *
@@ -36,7 +124,7 @@ import type {
 import type { ToolType, SshRemoteConfig } from '../../shared/types';
 import { BaseSessionStorage, MessagePageCollector } from './base-session-storage';
 import type { SearchableMessage } from './base-session-storage';
-import { forEachJsonlLine, readFirstJsonlLine } from '../utils/jsonl-stream';
+import { forEachJsonlLine, readFirstJsonlLine, readJsonlTail } from '../utils/jsonl-stream';
 import { ModelUsageAccumulator } from '../../shared/modelUsage';
 import { CodexTokenCounts } from '../../shared/codexTokenUsage';
 import { CodexTokenSpeedTracker } from '../../shared/tokenSpeed';
@@ -499,6 +587,104 @@ async function parseSessionFile(
  */
 export class CodexSessionStorage extends BaseSessionStorage {
 	readonly agentId: ToolType = 'codex';
+
+	private readonly usageRollouts = new Map<string, string>();
+	private readonly rolloutModels = new Map<string, string>();
+	private readonly rolloutCosts = new Map<string, Promise<CodexCostCursor>>();
+
+	/** Read a bounded tail so the live gauge never has to load an entire rollout. */
+	async readRecentUsage(sessionId: string, accountDir?: string): Promise<CodexRecentUsage | null> {
+		if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sessionId)) return null;
+		const key = JSON.stringify([accountDir, sessionId]);
+		let file = this.usageRollouts.get(key);
+		if (!file) {
+			const match = (await this.findAllSessionFiles(accountDir)).find(
+				({ filename }) =>
+					filename === `${sessionId}.jsonl` || filename.endsWith(`-${sessionId}.jsonl`)
+			);
+			if (!match) return null;
+			file = match.filePath;
+			if (this.usageRollouts.size >= 64) {
+				this.usageRollouts.clear();
+				this.rolloutModels.clear();
+				this.rolloutCosts.clear();
+			}
+			this.usageRollouts.set(key, file);
+		}
+		try {
+			let reading: CodexRecentUsage | undefined;
+			let model: string | undefined;
+			for (const line of await readJsonlTail(file)) {
+				if (!line.includes('"token_count"') && !line.includes('"turn_context"')) continue;
+				try {
+					const entry = JSON.parse(line);
+					const info = entry.payload?.info;
+					if (entry.type === 'turn_context' && typeof entry.payload?.model === 'string') {
+						model ??= entry.payload.model;
+					}
+					if (
+						!reading &&
+						entry.type === 'event_msg' &&
+						entry.payload.type === 'token_count' &&
+						typeof info?.model_context_window === 'number' &&
+						info.model_context_window > 0
+					) {
+						const sample = codexContextSample(info.last_token_usage, entry.timestamp);
+						if (!sample) continue;
+						reading = {
+							last_token_usage: {
+								input_tokens: sample.inputTokens,
+								output_tokens: sample.outputTokens,
+							},
+							sampleTimestamp: sample.sampleTimestamp,
+							model_context_window: info.model_context_window,
+						};
+					}
+					if (reading && model) break;
+				} catch {
+					// The newest record can still be in progress.
+				}
+			}
+			// A tool-heavy turn can append hundreds of KB after turn_context.
+			// Search farther on the first read, then retain the observed model
+			// until a newer turn_context is found in the short polling tail.
+			model ??= this.rolloutModels.get(key);
+			if (!model) {
+				for (const line of await readJsonlTail(file, 2 * 1024 * 1024)) {
+					if (!line.includes('"turn_context"')) continue;
+					try {
+						const entry = JSON.parse(line);
+						if (entry.type === 'turn_context' && typeof entry.payload?.model === 'string') {
+							model = entry.payload.model;
+							break;
+						}
+					} catch {
+						// Ignore an incomplete record.
+					}
+				}
+			}
+			if (model) this.rolloutModels.set(key, model);
+			if (reading || model) {
+				const previous = this.rolloutCosts.get(key);
+				const costRead = (previous ?? Promise.resolve(undefined))
+					.catch(() => undefined)
+					.then((cursor) => updateCodexCost(file, cursor));
+				this.rolloutCosts.set(key, costRead);
+				const cost = await costRead.catch(() => undefined);
+				return {
+					...reading,
+					model,
+					estimatedCostUsd: cost?.priced ? cost.total : undefined,
+					estimatePartial: cost?.partial,
+				};
+			}
+		} catch {
+			this.usageRollouts.delete(key);
+			this.rolloutModels.delete(key);
+			this.rolloutCosts.delete(key);
+		}
+		return null;
+	}
 
 	/**
 	 * Get the Codex sessions directory path for an account (`CODEX_HOME`), or

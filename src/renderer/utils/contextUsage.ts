@@ -146,10 +146,13 @@ export interface GaugeTokenStats {
  * @returns The token fields to hand to `calculateContextDisplay`
  */
 export function resolveGaugeTokenStats(
-	stats: GaugeTokenStats & { absoluteUsage?: GaugeTokenStats },
+	stats: GaugeTokenStats & { absoluteUsage?: GaugeTokenStats & { lastCall?: boolean } },
 	agentId?: ToolType | string
 ): GaugeTokenStats {
-	if (stats.absoluteUsage && !(agentId && COMBINED_CONTEXT_AGENTS.has(agentId as ToolType))) {
+	if (
+		stats.absoluteUsage &&
+		(stats.absoluteUsage.lastCall || !(agentId && COMBINED_CONTEXT_AGENTS.has(agentId as ToolType)))
+	) {
 		return stats.absoluteUsage;
 	}
 	return stats;

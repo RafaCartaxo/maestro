@@ -345,6 +345,8 @@ export interface SessionInfo {
 
 // Usage statistics from AI agent CLI (Claude Code, Codex, etc.)
 export interface UsageStats {
+	/** Model reported by the provider for the last observed call. */
+	reportedModel?: string;
 	inputTokens: number;
 	outputTokens: number;
 	cacheReadInputTokens: number;
@@ -387,6 +389,8 @@ export interface UsageStats {
 	 * events that never passed through that listener (unit tests, replays).
 	 */
 	captureSeq?: number;
+	/** Main-process receive time, shared by live delivery and replay. */
+	captureTimestamp?: number;
 	/**
 	 * Reasoning/thinking tokens (separate from outputTokens)
 	 * Some models like OpenAI o3/o4-mini report reasoning tokens separately.
@@ -400,8 +404,8 @@ export interface UsageStats {
 	 * - Codex: its CLI reports cumulative session usage which we delta-normalize
 	 *   before emitting (see normalizeUsageToDelta in StdoutHandler), so the
 	 *   top-level fields are per-turn DELTAS - correct for token accumulation,
-	 *   wrong for context fill. The pre-normalization cumulative total is the
-	 *   occupancy.
+	 *   while the last model call is the context measurement. Older captures can
+	 *   contain cumulative totals here without the lastCall marker.
 	 * - Claude Code: its result message sums every internal API call of the turn,
 	 *   so the top-level fields are token SPEND and a tool-heavy turn can exceed
 	 *   the window entirely. Its parser attaches the LAST internal call's usage
@@ -411,8 +415,8 @@ export interface UsageStats {
 	 *   side.
 	 *
 	 * Consumers that plot context occupancy (the Context Timeline inspector, the
-	 * context gauge) read from here when present and fall back to the top-level
-	 * fields otherwise. Undefined for providers whose top-level fields are already
+	 * context gauge) require the lastCall marker for Codex. Other providers can
+	 * fall back to their top-level fields. Undefined for providers whose top-level fields are already
 	 * absolute for the current turn (Copilot, OpenCode).
 	 */
 	absoluteUsage?: {
@@ -421,6 +425,10 @@ export interface UsageStats {
 		cacheReadInputTokens: number;
 		cacheCreationInputTokens: number;
 		reasoningTokens: number;
+		/** True when the provider explicitly identifies the most recent model call. */
+		lastCall?: boolean;
+		/** Provider event timestamp, retained verbatim for replay deduplication. */
+		sampleTimestamp?: string;
 	};
 }
 

@@ -1921,7 +1921,7 @@ interface MaestroAPI {
 					organizationName?: string;
 					session?: { percent: number; resetsAt?: string };
 					weekAllModels: { percent: number; resetsAt?: string };
-					weekSonnetOnly: { percent: number; resetsAt?: string; label?: string };
+					weekSonnetOnly?: { percent: number; resetsAt?: string; label?: string };
 				}
 			>
 		>;
@@ -4801,6 +4801,15 @@ interface MaestroAPI {
 
 	// Context Timeline capture log (main-side backfill of per-agent turn history)
 	contextTimeline: {
+		getClaudeModel?: (projectPath: string, sessionId: string) => Promise<string | null>;
+		getClaudeContext?: (
+			projectPath: string,
+			sessionId: string
+		) => Promise<import('../shared/claudeSessionUsage').ClaudeRecentContext | null>;
+		getCodexUsage?: (
+			ownerId: string,
+			sessionId: string
+		) => Promise<import('../shared/codexTokenUsage').CodexRecentUsage | null>;
 		getCaptures: (sessionId: string | null) => Promise<{
 			success: boolean;
 			captures?: Array<{

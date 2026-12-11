@@ -66,12 +66,9 @@ export interface ResolvedContextWindow {
  *   5. async configured window
  *   6. raw reported window
  *
- * `useAgentUsageListener` mirrors this for the Context Timeline with two
- * timeline-only extras interleaved below rank 4; keep the shared ranks
- * positionally identical there. A THIRD list exists in
- * `resolveConfiguredContextWindow` (Auto Run's fresh-context picker) which
- * ranks the stored value first unconditionally; it predates P1/AD1, serves a
- * different purpose, and is deliberately not kept in sync.
+ * The Context Timeline uses this resolver with a static window as its final
+ * fallback. Auto Run's fresh-context picker uses resolveConfiguredContextWindow
+ * and gives the stored override first priority.
  */
 export function resolveContextWindow(inputs: ContextWindowInputs): ResolvedContextWindow {
 	// A `[1m]` marker on the session's custom model is an explicit model choice

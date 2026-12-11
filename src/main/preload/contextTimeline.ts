@@ -11,6 +11,8 @@
  */
 
 import { ipcRenderer } from 'electron';
+import type { ClaudeRecentContext } from '../../shared/claudeSessionUsage';
+import type { CodexRecentUsage } from '../../shared/codexTokenUsage';
 import type { UsageStats } from '../../shared/types';
 
 /** One raw usage capture as main recorded it. */
@@ -30,6 +32,15 @@ export interface ContextTimelineCapturesResponse {
 
 export function createContextTimelineApi() {
 	return {
+		getClaudeModel: (projectPath: string, sessionId: string): Promise<string | null> =>
+			ipcRenderer.invoke('contextTimeline:getClaudeModel', projectPath, sessionId),
+		getClaudeContext: (
+			projectPath: string,
+			sessionId: string
+		): Promise<ClaudeRecentContext | null> =>
+			ipcRenderer.invoke('contextTimeline:getClaudeContext', projectPath, sessionId),
+		getCodexUsage: (ownerId: string, sessionId: string): Promise<CodexRecentUsage | null> =>
+			ipcRenderer.invoke('contextTimeline:getCodexUsage', ownerId, sessionId),
 		/** Every raw usage capture main holds for an agent (base) session. */
 		getCaptures: (sessionId: string | null): Promise<ContextTimelineCapturesResponse> =>
 			ipcRenderer.invoke('contextTimeline:getCaptures', sessionId),

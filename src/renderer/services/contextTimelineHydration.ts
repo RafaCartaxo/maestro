@@ -15,9 +15,11 @@
  * a legitimately empty timeline.
  */
 
+import { codexContextSample, type CodexRecentUsage } from '../../shared/codexTokenUsage';
 import { useContextTimelineStore } from '../stores/contextTimelineStore';
 import type { ContextTimelineHydrationPoint } from '../stores/contextTimelineStore';
 import { parseSessionId } from '../utils/sessionIdParser';
+import type { UsageStats } from '../../shared/types';
 import type { Session } from '../types';
 import { buildContextTimelinePoint } from '../hooks/agent/internal/contextTimelinePoint';
 
@@ -54,7 +56,7 @@ export async function hydrateContextTimeline(
 	if (store.buffers[baseSessionId]?.hydrated) return;
 
 	const api = window.maestro?.contextTimeline;
-	if (!api) {
+	if (!api?.getCaptures) {
 		// No capture surface (an older main, or a stripped test harness). Mark the
 		// buffer hydrated anyway so the panel stops waiting and shows its copy.
 		store.hydrateSession(baseSessionId, [], false);
@@ -94,8 +96,53 @@ export async function hydrateContextTimeline(
 		useContextTimelineStore
 			.getState()
 			.hydrateSession(baseSessionId, points, result.trimmed ?? false);
+	} catch {
+		// IPC can disconnect while switching renderers. Reopening retries the capture read.
 	} finally {
 		inFlight.delete(baseSessionId);
+	}
+}
+
+/**
+ * Send an occupancy-only rollout read through the same point builder as stdout.
+ * The store reconciles the original provider event if stdout also captured it.
+ */
+export function appendCodexContextReading(
+	session: Session,
+	tabId: string,
+	reading?: CodexRecentUsage | null
+): void {
+	const sample = codexContextSample(reading?.last_token_usage, reading?.sampleTimestamp);
+	if (!sample || !reading?.model_context_window) return;
+	appendTranscriptContextReading(session, tabId, sample, reading.model_context_window, true);
+}
+
+export function appendTranscriptContextReading(
+	session: Session,
+	tabId: string,
+	sample: NonNullable<UsageStats['absoluteUsage']>,
+	contextWindow: number,
+	contextWindowResolved: boolean
+): void {
+	if (!sample.sampleTimestamp) return;
+
+	const { point } = buildContextTimelinePoint(
+		{ baseSessionId: session.id, actualSessionId: session.id, tabId, type: 'ai-tab' },
+		{
+			absoluteUsage: sample,
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadInputTokens: 0,
+			cacheCreationInputTokens: 0,
+			totalCostUsd: 0,
+			contextWindow,
+			contextWindowResolved,
+		},
+		session,
+		true
+	);
+	if (point?.percentage != null) {
+		useContextTimelineStore.getState().appendPoint(session.id, point);
 	}
 }
 

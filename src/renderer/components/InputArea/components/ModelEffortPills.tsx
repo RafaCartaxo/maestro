@@ -20,6 +20,7 @@ interface ModelEffortPillsProps {
 	 */
 	shortcutKeys?: string[];
 	currentModel?: string;
+	reportedModel?: string;
 	currentEffort?: string;
 	availableModels: string[];
 	availableEfforts: string[];
@@ -46,6 +47,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 	theme,
 	shortcutKeys,
 	currentModel,
+	reportedModel,
 	currentEffort,
 	availableModels,
 	availableEfforts,
@@ -61,6 +63,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 	effortMenuRef,
 }: ModelEffortPillsProps) {
 	const [typedModel, setTypedModel] = useState('');
+	const inheritedModel = !currentModel && reportedModel;
 
 	if (!isVisible) {
 		return null;
@@ -68,7 +71,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 
 	return (
 		<>
-			{onModelChange && availableModels.length > 0 && (
+			{onModelChange && (availableModels.length > 0 || reportedModel) && (
 				<div className="relative" ref={modelMenuRef} data-tour="model-selector">
 					<button
 						onClick={() => {
@@ -81,10 +84,14 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 							color: theme.colors.accent,
 							border: `1px solid ${theme.colors.accent}25`,
 						}}
-						title={`Change model${shortcutSuffix(shortcutKeys)}`}
+						title={
+							inheritedModel
+								? `Automatic · last reported model: ${inheritedModel}`
+								: `Change model${shortcutSuffix(shortcutKeys)}`
+						}
 					>
 						<Sparkles className="w-3 h-3" />
-						<span>{currentModel || 'default'}</span>
+						<span className="max-w-48 truncate">{currentModel || inheritedModel || 'Auto'}</span>
 					</button>
 					{modelMenuOpen && (
 						<div
@@ -132,7 +139,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 													model === currentModel ? 'rgba(255,255,255,0.05)' : undefined,
 											}}
 										>
-											{model || '(default)'}
+											{model || (reportedModel ? `Auto · ${reportedModel}` : 'Auto')}
 										</button>
 									)
 								)}
@@ -207,7 +214,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 						title={`Change effort level${shortcutSuffix(shortcutKeys)}`}
 					>
 						<Gauge className="w-3 h-3" />
-						<span>{currentEffort || 'default'}</span>
+						<span>{currentEffort || 'Auto effort'}</span>
 					</button>
 					{effortMenuOpen && (
 						<div

@@ -1150,6 +1150,49 @@ describe('CodexOutputParser', () => {
 				expect(event?.usage?.reasoningTokens).toBe(200);
 			});
 
+			it.each([4335, undefined])(
+				'keeps last-call tokens separate from session totals (output %s)',
+				(lastOutput) => {
+					const event = parser.parseJsonLine(
+						JSON.stringify({
+							type: 'event_msg',
+							timestamp: '2026-12-10T19:28:27.279Z',
+							payload: {
+								type: 'token_count',
+								info: {
+									total_token_usage: {
+										input_tokens: 75832162,
+										cached_input_tokens: 75430016,
+									},
+									last_token_usage: {
+										input_tokens: 405000,
+										output_tokens: lastOutput,
+										total_tokens: 409335,
+									},
+									model_context_window: 475000,
+								},
+							},
+						})
+					);
+
+					expect(event?.usage).toMatchObject({
+						inputTokens: 75832162,
+						cacheReadTokens: 75430016,
+						contextWindow: 475000,
+					});
+					expect(event?.usage?.absoluteUsage).toEqual(
+						lastOutput === undefined
+							? undefined
+							: expect.objectContaining({
+									inputTokens: 405000,
+									outputTokens: 4335,
+									lastCall: true,
+									sampleTimestamp: '2026-12-10T19:28:27.279Z',
+								})
+					);
+				}
+			);
+
 			it('should use cached context window when model_context_window not in payload', () => {
 				const p = new CodexOutputParser();
 

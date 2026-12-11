@@ -62,6 +62,7 @@ interface ToolbarControlsProps {
 	onToggleTabShowThinking?: () => void;
 	supportsThinking: boolean;
 	currentModel?: string;
+	reportedModel?: string;
 	currentEffort?: string;
 	availableModels: string[];
 	availableEfforts: string[];
@@ -105,6 +106,7 @@ export const ToolbarControls = memo(function ToolbarControls({
 	onToggleTabShowThinking,
 	supportsThinking,
 	currentModel,
+	reportedModel,
 	currentEffort,
 	availableModels,
 	availableEfforts,
@@ -346,6 +348,7 @@ export const ToolbarControls = memo(function ToolbarControls({
 						tabShowThinking={tabShowThinking}
 						onThinkingModeChange={onToggleTabShowThinking ? handleThinkingModeChange : undefined}
 						currentModel={currentModel}
+						reportedModel={reportedModel}
 						availableModels={availableModels}
 						onModelChange={onModelChange}
 						currentEffort={currentEffort}
@@ -411,6 +414,7 @@ export const ToolbarControls = memo(function ToolbarControls({
 					theme={theme}
 					shortcutKeys={modelEffortKeys}
 					currentModel={currentModel}
+					reportedModel={reportedModel}
 					currentEffort={currentEffort}
 					availableModels={availableModels}
 					availableEfforts={availableEfforts}

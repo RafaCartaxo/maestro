@@ -22,10 +22,13 @@ import { once } from 'events';
  * the generator finishes, including when the consumer stops early or throws:
  * on Windows an open handle blocks the delete or rename a caller may do next.
  */
-async function* jsonlLines(filePath: string): AsyncGenerator<string> {
+async function* jsonlLines(
+	filePath: string,
+	range?: { start: number; end: number }
+): AsyncGenerator<string> {
 	// Open first so a missing file rejects here, before any stream exists.
 	const handle = await fsp.open(filePath, 'r');
-	const input = handle.createReadStream({ encoding: 'utf8' });
+	const input = handle.createReadStream({ encoding: 'utf8', ...range });
 	const lines = readline.createInterface({ input, crlfDelay: Infinity });
 	try {
 		for await (const line of lines) {
@@ -46,9 +49,10 @@ async function* jsonlLines(filePath: string): AsyncGenerator<string> {
 
 export async function forEachJsonlLine(
 	filePath: string,
-	onLine: (line: string) => void
+	onLine: (line: string) => void,
+	range?: { start: number; end: number }
 ): Promise<void> {
-	for await (const line of jsonlLines(filePath)) onLine(line);
+	for await (const line of jsonlLines(filePath, range)) onLine(line);
 }
 
 /**
@@ -59,4 +63,20 @@ export async function forEachJsonlLine(
 export async function readFirstJsonlLine(filePath: string): Promise<string | null> {
 	for await (const line of jsonlLines(filePath)) return line;
 	return null;
+}
+
+/** Read recent records newest first, discarding a partial leading record. */
+export async function readJsonlTail(filePath: string, maxBytes = 256 * 1024): Promise<string[]> {
+	const handle = await fsp.open(filePath, 'r');
+	try {
+		const { size } = await handle.stat();
+		const start = Math.max(0, size - maxBytes);
+		const buffer = Buffer.alloc(size - start);
+		const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+		const lines = buffer.toString('utf8', 0, bytesRead).split('\n');
+		if (start) lines.shift();
+		return lines.reverse();
+	} finally {
+		await handle.close();
+	}
 }

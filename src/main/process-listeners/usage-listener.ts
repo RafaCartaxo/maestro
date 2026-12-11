@@ -137,7 +137,8 @@ export function setupUsageListener(
 		// main-side log can then dedup live events against hydrated ones by seq
 		// instead of guessing (finding S1). Group-chat sessions flow through here
 		// too; they simply never match an agent base session on retrieval.
-		usageStats.captureSeq = appendUsageCapture(sessionId, usageStats);
+		usageStats.captureTimestamp = Date.now();
+		usageStats.captureSeq = appendUsageCapture(sessionId, usageStats, usageStats.captureTimestamp);
 
 		safeSend('process:usage', sessionId, usageStats);
 	});

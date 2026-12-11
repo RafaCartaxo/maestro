@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useAgentUsageListener } from '../../../../../renderer/hooks/agent/internal/useAgentUsageListener';
 import { useSessionStore } from '../../../../../renderer/stores/sessionStore';
 import { useContextTimelineStore } from '../../../../../renderer/stores/contextTimelineStore';
@@ -7,6 +7,7 @@ import {
 	getCachedConfiguredContextWindow,
 	__resetConfiguredContextWindowCacheForTests,
 } from '../../../../../renderer/utils/contextWindowResolver';
+import { createMockAITab } from '../../../../helpers/mockTab';
 import { createMockSession } from '../../../../helpers/mockSession';
 import type { BatchedUpdater } from '../../../../../renderer/hooks/agent/internal/types';
 
@@ -110,7 +111,7 @@ describe('useAgentUsageListener', () => {
 		expect(batched.updateUsage).not.toHaveBeenCalled();
 	});
 
-	it('plots the Context Timeline from absoluteUsage when present (cumulative Codex), not the per-turn delta', () => {
+	it('plots Codex last-call occupancy while preserving the turn delta', () => {
 		const session = createMockSession({ id: 'sess-1', toolType: 'codex' });
 		useSessionStore.setState({ sessions: [session] } as any);
 
@@ -119,33 +120,76 @@ describe('useAgentUsageListener', () => {
 			useAgentUsageListener({ batchedUpdater: batched, contextWarningYellowThreshold: 80 })
 		);
 
-		// Codex arrives delta-normalized: the top-level fields are a small per-turn
-		// delta, while absoluteUsage carries the cumulative window occupancy.
 		handler!('sess-1', {
 			inputTokens: 800,
 			outputTokens: 400,
 			cacheReadInputTokens: 150,
 			cacheCreationInputTokens: 0,
-			contextWindow: 200000,
+			contextWindow: 475000,
+			contextWindowResolved: true,
 			absoluteUsage: {
-				inputTokens: 50000,
-				outputTokens: 2000,
-				cacheReadInputTokens: 40000,
+				inputTokens: 405000,
+				outputTokens: 4335,
+				cacheReadInputTokens: 400000,
 				cacheCreationInputTokens: 0,
 				reasoningTokens: 500,
+				lastCall: true,
 			},
 		});
 
 		const points = useContextTimelineStore.getState().buffers['sess-1']?.points ?? [];
 		expect(points).toHaveLength(1);
 		const point = points[0];
-		// Codex is a combined-context agent: contextTokens = input + cacheCreation +
-		// output, computed from the ABSOLUTE totals (50000 + 0 + 2000), not the delta.
-		expect(point.contextTokens).toBe(52000);
-		expect(point.percentage).toBe(26); // round(52000 / 200000 * 100)
+		expect(point.contextTokens).toBe(409335);
+		expect(point.percentage).toBe(86);
+		expect(batched.updateContextUsage).toHaveBeenCalledWith('sess-1', 86);
 		// The per-turn token chips stay as the delta (this turn's activity).
 		expect(point.inputTokens).toBe(800);
 		expect(point.outputTokens).toBe(400);
+	});
+
+	it('recovers a spend-only Codex event in a background tab without counting usage again', async () => {
+		const tab = createMockAITab({ id: 'background', agentSessionId: 'codex-background' });
+		const session = createMockSession({
+			id: 'sess-1',
+			toolType: 'codex',
+			activeTabId: 'foreground',
+			aiTabs: [createMockAITab({ id: 'foreground' }), tab],
+		});
+		useSessionStore.setState({ sessions: [session] });
+
+		const getCodexUsage = vi.fn().mockResolvedValue({
+			last_token_usage: { input_tokens: 60_000, output_tokens: 3000 },
+			model_context_window: 200_000,
+			sampleTimestamp: '2026-12-10T19:28:27.279Z',
+		});
+		const previous = window.maestro.contextTimeline;
+		window.maestro.contextTimeline = { ...previous, getCodexUsage };
+		try {
+			const batched = makeBatched();
+			renderHook(() =>
+				useAgentUsageListener({ batchedUpdater: batched, contextWarningYellowThreshold: 80 })
+			);
+
+			handler!('sess-1-ai-background', {
+				inputTokens: 1000,
+				outputTokens: 100,
+				contextWindow: 200_000,
+				captureTimestamp: Date.parse('2026-12-10T19:28:28.000Z'),
+			});
+
+			await waitFor(() => {
+				expect(useContextTimelineStore.getState().buffers[session.id]?.points).toEqual([
+					expect.objectContaining({ tabId: tab.id, contextOnly: true, percentage: 32 }),
+					expect.objectContaining({ tabId: tab.id, inputTokens: 1000, percentage: null }),
+				]);
+			});
+			expect(getCodexUsage).toHaveBeenCalledWith(session.id, tab.agentSessionId);
+			expect(batched.updateUsage).toHaveBeenCalledTimes(2);
+			expect(batched.updateCycleTokens).toHaveBeenCalledTimes(1);
+		} finally {
+			window.maestro.contextTimeline = previous;
+		}
 	});
 
 	it('still records a Codex output-only turn when an absoluteUsage snapshot is present', () => {
@@ -171,12 +215,49 @@ describe('useAgentUsageListener', () => {
 				cacheReadInputTokens: 40000,
 				cacheCreationInputTokens: 0,
 				reasoningTokens: 0,
+				lastCall: true,
 			},
 		});
 
 		const points = useContextTimelineStore.getState().buffers['sess-1']?.points ?? [];
 		expect(points).toHaveLength(1);
 		expect(points[0].contextTokens).toBe(63000); // 60000 + 0 + 3000
+	});
+
+	it.each([
+		undefined,
+		{ inputTokens: 75832162, outputTokens: 1000, cacheReadInputTokens: 75430016 },
+		{ inputTokens: 50000, outputTokens: 1000 },
+		{ inputTokens: 0, outputTokens: 0, lastCall: true },
+	])('leaves Codex occupancy unknown for an unusable sample (%j)', (absoluteUsage) => {
+		const session = createMockSession({ id: 'sess-1', toolType: 'codex' });
+		useSessionStore.setState({ sessions: [session] } as any);
+		const batched = makeBatched();
+		renderHook(() =>
+			useAgentUsageListener({ batchedUpdater: batched, contextWarningYellowThreshold: 80 })
+		);
+
+		handler!('sess-1', {
+			inputTokens: 800,
+			outputTokens: 400,
+			contextWindow: 475000,
+			absoluteUsage: absoluteUsage && {
+				cacheReadInputTokens: 0,
+				cacheCreationInputTokens: 0,
+				reasoningTokens: 0,
+				...absoluteUsage,
+			},
+		});
+
+		expect(useContextTimelineStore.getState().buffers['sess-1']?.points).toEqual([
+			expect.objectContaining({
+				contextTokens: 0,
+				percentage: null,
+				inputTokens: 800,
+				outputTokens: 400,
+			}),
+		]);
+		expect(batched.updateContextUsage).not.toHaveBeenCalled();
 	});
 
 	it('skips a zero-delta Codex repeat (token_count + turn.completed for the same totals)', () => {
@@ -520,6 +601,13 @@ describe('useAgentUsageListener', () => {
 				cacheReadInputTokens: 200_000,
 				cacheCreationInputTokens: 38_000,
 				contextWindow: 200_000,
+				absoluteUsage: {
+					inputTokens: 2_000,
+					outputTokens: 500,
+					cacheReadInputTokens: 200_000,
+					cacheCreationInputTokens: 38_000,
+					reasoningTokens: 0,
+				},
 			});
 
 			// 240000 occupancy. Against the configured 1M that is 24%; against the

@@ -324,6 +324,27 @@ describe('ClaudeOutputParser', () => {
 				total_cost_usd: 0.5,
 			});
 
+		it('keeps valid main-call context through synthetic and empty updates, then accepts a smaller call', () => {
+			const p = new ClaudeOutputParser();
+			const main = JSON.parse(
+				assistantMessage({ input_tokens: 2, cache_read_input_tokens: 90_000 })
+			);
+			const synthetic = {
+				...main,
+				message: { ...main.message, model: '<synthetic>', usage: { input_tokens: 200_000 } },
+			};
+			const result = resultMessage({
+				'claude-opus-5': { inputTokens: 200_000, contextWindow: 200_000 },
+			});
+			p.parseJsonLine(JSON.stringify(main));
+			p.parseJsonLine(JSON.stringify(synthetic));
+			p.parseJsonLine(assistantMessage({ input_tokens: 0 }));
+
+			expect(p.parseJsonLine(result)?.usage?.absoluteUsage?.cacheReadInputTokens).toBe(90_000);
+			p.parseJsonLine(assistantMessage({ input_tokens: 5_000, cache_read_input_tokens: 10_000 }));
+			expect(p.parseJsonLine(result)?.usage?.absoluteUsage?.cacheReadInputTokens).toBe(10_000);
+		});
+
 		it('attaches the LAST assistant call usage, not the sum and not the first call', () => {
 			const p = new ClaudeOutputParser();
 

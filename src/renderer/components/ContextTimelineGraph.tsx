@@ -55,9 +55,7 @@ interface PlotPoint {
  * Split the series into the runs of consecutive plottable points. A turn with no
  * context window at all leaves a GAP (decision 3 of the S1 record) rather than
  * being interpolated or plotted at zero: the bar list renders that same turn as
- * "~", and inventing a value exactly where the measurement is missing would be
- * dishonest. Note this case is narrower than a null `percentage`: since R1, an
- * over-limit turn has a true percentage and IS plotted, above the 100% line.
+ * "~". Explicit over-limit measurements remain plottable.
  */
 function toSegments(plot: PlotPoint[]): PlotPoint[][] {
 	const segments: PlotPoint[][] = [];
@@ -86,22 +84,22 @@ export const ContextTimelineGraph = memo(function ContextTimelineGraph({
 		return points.map((p, i) => {
 			// ONE derivation, shared with the bar rows.
 			const display = computeOverLimitDisplay(p.contextTokens, p.contextWindow, scaleMax);
-			const hasWindow = p.contextWindow > 0;
+			const hasMeasurement = p.percentage !== null && p.contextWindow > 0;
 			return {
 				index: i,
 				x: count <= 1 ? VIEW_W / 2 : (i / (count - 1)) * VIEW_W,
 				y: VIEW_H - display.fillFraction * VIEW_H,
-				plottable: hasWindow,
+				plottable: hasMeasurement,
 				// Same figures as the bar row's label.
-				label: `${hasWindow ? `${display.truePercentage}%` : '~'} · ${formatTokensCompact(p.contextTokens)}${
-					hasWindow ? ` / ${formatTokensCompact(p.contextWindow)}` : ''
-				}`,
+				label: hasMeasurement
+					? `${display.truePercentage}% · ${formatTokensCompact(p.contextTokens)} / ${formatTokensCompact(p.contextWindow)}`
+					: '~',
 				color: getContextColor(display.truePercentage, theme),
-				title: hasWindow
+				title: hasMeasurement
 					? display.overLimit
 						? `Over the context limit: ${formatTokensCompact(p.contextTokens)} against a ${formatTokensCompact(p.contextWindow)} window`
 						: `${display.truePercentage}% of the context window`
-					: 'No context window reported for this turn',
+					: 'No context measurement for this turn',
 			};
 		});
 	}, [points, scaleMax, theme]);

@@ -873,13 +873,7 @@ describe('claude-usage-startup → runStartupUsageSampling', () => {
 			expect(sampleUsageMock).not.toHaveBeenCalled();
 		});
 
-		it('does NOT sample a claude-code session that pins no CLAUDE_CONFIG_DIR', async () => {
-			// Scope-to-configured-agents contract: a claude-code session that
-			// declares no account (neither session- nor agent-level
-			// CLAUDE_CONFIG_DIR) is skipped rather than sampled against a guessed
-			// or discovered account. Guards against re-introducing the
-			// filesystem sweep that popped OAuth browsers for stale ~/.claude-*
-			// dirs no agent uses.
+		it('probes the default Linux Claude profile without spawning the TUI', async () => {
 			sampleUsageMock.mockResolvedValue(makeSnapshot());
 
 			const deps = {
@@ -902,7 +896,12 @@ describe('claude-usage-startup → runStartupUsageSampling', () => {
 
 			await runStartupUsageSampling(deps);
 
-			expect(sampleUsageMock).not.toHaveBeenCalled();
+			if (process.platform === 'linux') {
+				expect(sampleUsageMock).toHaveBeenCalledOnce();
+				expect(sampleUsageMock).toHaveBeenCalledWith(expect.objectContaining({ directOnly: true }));
+			} else {
+				expect(sampleUsageMock).not.toHaveBeenCalled();
+			}
 		});
 
 		it('samples agent-level CLAUDE_CONFIG_DIR when sessions inherit it', async () => {

@@ -51,6 +51,7 @@ interface ComposerOptionsSheetProps {
 	tabShowThinking: ThinkingMode;
 	onThinkingModeChange?: (mode: ThinkingMode) => void;
 	currentModel?: string;
+	reportedModel?: string;
 	availableModels: string[];
 	onModelChange?: (model: string) => void;
 	currentEffort?: string;
@@ -79,6 +80,7 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 	tabShowThinking,
 	onThinkingModeChange,
 	currentModel,
+	reportedModel,
 	availableModels,
 	onModelChange,
 	currentEffort,
@@ -215,7 +217,7 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 				<PhoneSheetSection
 					icon={Sparkles}
 					label="Model"
-					value={currentModel || 'default'}
+					value={currentModel || reportedModel || 'Auto'}
 					accent={theme.colors.accent}
 					expanded={expanded === 'model'}
 					onToggle={() => toggle('model')}
@@ -225,7 +227,7 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 					{modelOptions.map((model) => (
 						<PhoneSheetOptionRow
 							key={model || '__default__'}
-							label={model || '(default)'}
+							label={model || (reportedModel ? `Auto · ${reportedModel}` : 'Auto')}
 							selected={model === currentModel}
 							accent={theme.colors.accent}
 							onSelect={() => onModelChange(model)}

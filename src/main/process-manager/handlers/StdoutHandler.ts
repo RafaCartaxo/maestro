@@ -8,7 +8,7 @@ import { settleProvisionalAgentError } from '../utils/provisionalAgentError';
 import { emitAgentErrorAfterOutput } from '../utils/agentErrorEmit';
 import { aggregateModelUsage, type ModelStats } from '../../parsers/usage-aggregator';
 import { matchSshErrorPattern } from '../../parsers/error-patterns';
-import { FALLBACK_CONTEXT_WINDOW, COMBINED_CONTEXT_AGENTS } from '../../../shared/agentConstants';
+import { FALLBACK_CONTEXT_WINDOW } from '../../../shared/agentConstants';
 import { formatAgentLoginCommand, getAgentLoginCommand } from '../../../shared/agentMetadata';
 import { getOmpModelContextWindow } from '../../agents/omp-model-catalog';
 import { getAgentCapabilities } from '../../agents/capabilities';
@@ -96,23 +96,7 @@ function normalizeUsageToDelta(
 
 	managedProcess.usageIsCumulative = true;
 	managedProcess.lastUsageTotals = totals;
-	// Preserve the pre-normalization cumulative totals as `absoluteUsage`, but ONLY
-	// for combined-context providers (Codex) whose cumulative total IS the current
-	// window occupancy. This function also runs for Claude Code, which can look
-	// monotonic for the first turns of a session; Claude's TURN TOTALS here are the
-	// CLI's own sum across the turn's internal API calls (token spend), so attaching
-	// them would let the timeline plot spend as context fill. The first event of a
-	// session returns raw above (no `last` yet) and is already absolute.
-	//
-	// Claude Code still gets an `absoluteUsage`, just not from here: its parser
-	// attaches the LAST internal call's usage, which is a genuine occupancy
-	// snapshot (a single call's input cannot exceed the window) and a different
-	// quantity from the cumulative totals this branch rejects. Every path in this
-	// function preserves an incoming `absoluteUsage` - the three early returns pass
-	// `usageStats` through verbatim, and the spread below re-attaches only for
-	// COMBINED_CONTEXT_AGENTS, which claude-code is not - so it can never be
-	// overwritten or double-attached.
-	const attachesAbsolute = COMBINED_CONTEXT_AGENTS.has(managedProcess.toolType as never);
+	// Keep any parser-provided last-call snapshot separate from the turn delta.
 	return {
 		...usageStats,
 		inputTokens: delta.inputTokens,
@@ -120,17 +104,6 @@ function normalizeUsageToDelta(
 		cacheReadInputTokens: delta.cacheReadInputTokens,
 		cacheCreationInputTokens: delta.cacheCreationInputTokens,
 		reasoningTokens: delta.reasoningTokens,
-		...(attachesAbsolute
-			? {
-					absoluteUsage: {
-						inputTokens: totals.inputTokens,
-						outputTokens: totals.outputTokens,
-						cacheReadInputTokens: totals.cacheReadInputTokens,
-						cacheCreationInputTokens: totals.cacheCreationInputTokens,
-						reasoningTokens: totals.reasoningTokens,
-					},
-				}
-			: {}),
 	};
 }
 
@@ -1008,6 +981,7 @@ export class StdoutHandler {
 			// This object is CONSTRUCTED rather than spread, so anything the parser
 			// adds has to be copied here explicitly or it is silently dropped.
 			absoluteUsage: usage.absoluteUsage,
+			...(usage.model ? { reportedModel: usage.model } : {}),
 			// Prioritize Claude Code's reported contextWindow over spawn config
 			// This ensures we use the actual model's context limit, not a stale config value
 			contextWindow: usage.contextWindow || managedProcess.contextWindow || FALLBACK_CONTEXT_WINDOW,

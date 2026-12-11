@@ -96,6 +96,7 @@ export interface StartupUsageSamplingDeps {
 
 interface SamplingTarget {
 	configDir: string;
+	directOnly?: boolean;
 	configDirKey: string;
 	customEnvVars: Record<string, string>;
 }
@@ -240,16 +241,13 @@ function getAgentLevelCustomPath(agentConfigsStore: Store<AgentConfigsData>): st
  *   - The session bills an API key, gateway, or cloud provider. That credential
  *     outranks the config dir's login, so the agent draws nothing from the
  *     plan, and sampling with the key in the env probes the key instead.
- *   - The effective env does not explicitly set `CLAUDE_CONFIG_DIR`. We refuse
- *     to sample "default" accounts the user hasn't explicitly configured: the
- *     user may have multiple Anthropic accounts on this host, and the default
- *     `~/.claude` may not match wherever claude's tokens actually live in the
- *     Keychain - so a "guess the default" sample would trigger an OAuth browser
- *     prompt. Better to skip than to pop a browser the user didn't ask for.
+ *   - The session uses the default profile on a platform without a direct
+ *     reader. On Linux, the default profile is sampled with the non-interactive reader only.
  */
 function buildTarget(
 	session: Record<string, unknown>,
-	agentLevelEnvVars: Record<string, string>
+	agentLevelEnvVars: Record<string, string>,
+	allowDefaultDirect: boolean
 ): SamplingTarget | null {
 	const sessionEnvVars =
 		session.customEnvVars && typeof session.customEnvVars === 'object'
@@ -272,15 +270,13 @@ function buildTarget(
 		return null;
 	}
 
-	// Hard requirement: sample only explicitly-configured accounts. If the
-	// user didn't set CLAUDE_CONFIG_DIR anywhere, we don't guess - the
-	// spawn would inherit the default `~/.claude`, which may have stale
-	// `.claude.json` metadata pointing at an account whose Keychain tokens
-	// no longer exist, and that combination triggers a browser OAuth flow.
 	const explicitConfigDir = customEnvVars.CLAUDE_CONFIG_DIR;
 	if (!explicitConfigDir) {
-		return null;
+		if (!allowDefaultDirect || process.platform !== 'linux') return null;
+		const configDirKey = resolveConfigDirKey({ ...process.env, ...customEnvVars });
+		return { configDir: configDirKey, configDirKey, customEnvVars, directOnly: true };
 	}
+
 	const envForKey: NodeJS.ProcessEnv = { CLAUDE_CONFIG_DIR: explicitConfigDir };
 	const configDirKey = resolveConfigDirKey(envForKey);
 
@@ -357,9 +353,12 @@ export async function runStartupUsageSampling(deps: StartupUsageSamplingDeps): P
 	// snapshot is a per-account quota, not per-session.
 	const targetsByKey = new Map<string, SamplingTarget>();
 	for (const session of eligibleClaudeSessions) {
-		const target = buildTarget(session, agentLevelEnvVars);
+		const target = buildTarget(session, agentLevelEnvVars, mode === 'manual');
 		if (!target) continue;
-		if (!targetsByKey.has(target.configDirKey)) {
+		if (
+			!targetsByKey.has(target.configDirKey) ||
+			(targetsByKey.get(target.configDirKey)?.directOnly && !target.directOnly)
+		) {
 			targetsByKey.set(target.configDirKey, target);
 		}
 	}
@@ -459,6 +458,7 @@ export async function runStartupUsageSampling(deps: StartupUsageSamplingDeps): P
 				binPath,
 				configDir: target.configDir,
 				customEnvVars: sampleEnv,
+				...(target.directOnly ? { directOnly: true } : {}),
 			});
 
 			if (!snapshot) {

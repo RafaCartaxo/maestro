@@ -146,6 +146,7 @@ export const InputArea = React.memo(function InputArea(props: InputAreaProps) {
 		onToggleWizardShowThinking,
 		// Model/Effort quick-change pills
 		currentModel,
+		reportedModel,
 		currentEffort,
 		availableModels = [],
 		availableEfforts = [],
@@ -726,6 +727,7 @@ export const InputArea = React.memo(function InputArea(props: InputAreaProps) {
 							onToggleTabShowThinking={onToggleTabShowThinking}
 							supportsThinking={supportsThinking}
 							currentModel={currentModel}
+							reportedModel={reportedModel}
 							currentEffort={currentEffort}
 							availableModels={availableModels}
 							availableEfforts={availableEfforts}

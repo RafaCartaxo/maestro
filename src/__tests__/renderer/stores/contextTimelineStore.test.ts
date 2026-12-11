@@ -183,6 +183,22 @@ describe('contextTimelineStore', () => {
 		expect(selectPoints(SID)(s)).toHaveLength(1);
 	});
 
+	it('retains equal occupancy at distinct provider times and rejects rollout replay after Clear', () => {
+		const store = useContextTimelineStore.getState();
+		const first = pt({ contextOnly: true, sampleTimestamp: '2020-12-10T19:28:27.279Z' });
+		const later = { ...first, sampleTimestamp: '2020-12-10T19:28:27.280Z' };
+		store.appendPoint(SID, later);
+		store.appendPoint(SID, first);
+		store.appendPoint(SID, first);
+
+		expect(
+			selectPoints(SID)(useContextTimelineStore.getState()).map((point) => point.sampleTimestamp)
+		).toEqual([first.sampleTimestamp, later.sampleTimestamp]);
+		store.clearSession(SID);
+		store.appendPoint(SID, first);
+		expect(selectPoints(SID)(useContextTimelineStore.getState())).toEqual([]);
+	});
+
 	it('clearSession wipes the points but keeps the session key', () => {
 		const store = useContextTimelineStore.getState();
 		store.appendPoint(SID, pt());
@@ -192,7 +208,12 @@ describe('contextTimelineStore', () => {
 		expect(selectPoints(SID)(s)).toHaveLength(0);
 		// `hydrated` stays true after a clear: Clear also wipes main's capture log,
 		// so re-fetching would only restore what the user just discarded.
-		expect(s.buffers[SID]).toEqual({ points: [], trimmed: false, hydrated: true });
+		expect(s.buffers[SID]).toEqual({
+			points: [],
+			trimmed: false,
+			hydrated: true,
+			clearedAt: expect.any(Number),
+		});
 	});
 
 	it('bounds the buffer at MAX_POINTS_PER_SESSION and sets trimmed', () => {

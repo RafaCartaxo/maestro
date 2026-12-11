@@ -56,7 +56,8 @@ describe('Context Timeline IPC Handlers', () => {
 		registerContextTimelineHandlers();
 	});
 
-	it('registers both channels', () => {
+	it('registers the capture channels and the Claude context reader', () => {
+		expect(handlers.has('contextTimeline:getClaudeContext')).toBe(true);
 		expect(handlers.has('contextTimeline:getCaptures')).toBe(true);
 		expect(handlers.has('contextTimeline:clearCaptures')).toBe(true);
 	});

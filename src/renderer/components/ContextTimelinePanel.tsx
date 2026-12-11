@@ -6,13 +6,9 @@
  * `contextTimelineStore` and renders nothing until a session's inspector is
  * opened - by clicking the context-usage readout in the Main Panel header.
  *
- * Every supported provider feeds this through the one shared per-turn usage
- * stream (see useAgentUsageListener), so it is provider-agnostic. The honest
- * caveat it surfaces: the window denominator is reported live by some providers
- * (e.g. Codex) and a static estimate for others, so a turn's percentage is
- * exact for some agents and approximate for others - and a provider that only
- * reports usage at the end of a run (e.g. Factory Droid) shows a single point
- * rather than an evolving series.
+ * Shows measurements and turn activity for the agent's active conversation.
+ * Providers can supply different sampling cadences. Each point keeps its own
+ * window so changing models does not rescale earlier measurements.
  *
  * Anchored bottom-LEFT so it never collides with the Thought Stream (which docks
  * bottom-right inside the Right Panel). Closing hides it but KEEPS the history;
@@ -30,14 +26,15 @@ import type { Theme } from '../types';
 import {
 	useContextTimelineStore,
 	selectPoints,
+	latestTabContext,
 	CONTEXT_SURFACE_CLOSE_DELAY_MS,
 	CONTEXT_SURFACE_GAP,
 	CONTEXT_SURFACE_MIN_WIDTH,
 	CONTEXT_SURFACE_WIDTH,
 	CONTEXT_TIMELINE_RESIZE_KEY,
-	type ContextTimelinePoint,
 	type TimelineAnchorRect,
 } from '../stores/contextTimelineStore';
+import { getActiveTab, getTabDisplayName } from '../utils/tabHelpers';
 import { useSessionStore } from '../stores/sessionStore';
 // IMPORTANT: the context-backed accessor, NOT hooks/ui/useLayerStack (which
 // creates a fresh private stack). This one reads the app's shared layer stack.
@@ -130,7 +127,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 	const anchorRect = useContextTimelineStore((s) => s.anchorRect);
 	const view = useContextTimelineStore((s) => s.view);
 	const setView = useContextTimelineStore((s) => s.setView);
-	const points = useContextTimelineStore(selectPoints(panelSessionId));
+	const agentPoints = useContextTimelineStore(selectPoints(panelSessionId));
 	const buffer = useContextTimelineStore((s) =>
 		panelSessionId ? s.buffers[panelSessionId] : undefined
 	);
@@ -160,7 +157,11 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 	const session = useSessionStore((s) =>
 		panelSessionId ? s.sessions.find((sess) => sess.id === panelSessionId) : undefined
 	);
-	const sessionName = session?.name;
+	const activeTab = session ? getActiveTab(session) : undefined;
+	const points = useMemo(
+		() => agentPoints.filter((point) => activeTab && point.tabId === activeTab.id),
+		[agentPoints, activeTab?.id]
+	);
 
 	// Backfill from main's capture log (finding S1). Without this a web-desktop
 	// client, a reloaded window or a second desktop window opens at zero turns
@@ -185,16 +186,9 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 	// Newest-first for display (the latest turn sits at the top).
 	const ordered = useMemo(() => [...points].reverse(), [points]);
 
-	const latest: ContextTimelinePoint | undefined = points[points.length - 1];
-	const latestWindow = latest?.contextWindow ?? 0;
-	// True (unclamped) fill for the newest turn. Reading the stored
-	// tokens/window rather than the point's `percentage` is what keeps this
-	// readout alive past 100%: the stored percentage is null once a turn breaches
-	// the window, which used to blank the number exactly when it mattered most.
-	const latestPercent =
-		latest && latest.contextWindow > 0
-			? computeOverLimitDisplay(latest.contextTokens, latest.contextWindow).truePercentage
-			: (latest?.percentage ?? null);
+	const { latest, measured } = latestTabContext(points, activeTab?.id);
+	const latestWindow = (measured ?? latest)?.contextWindow ?? 0;
+	const latestPercent = measured?.percentage ?? null;
 
 	// Per-panel headroom scale (option A, Decision 3): every rendered row shares
 	// ONE track maximum so bar lengths stay comparable across turns, while each
@@ -207,7 +201,11 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 	// window made `scaleMax` 800k, so that row filled the whole track while its
 	// label read 80% - an under-limit row drawn as if it were at the limit.
 	const scaleMax = useMemo(
-		() => points.reduce((max, p) => Math.max(max, p.contextTokens, p.contextWindow), 0),
+		() =>
+			points.reduce(
+				(max, p) => Math.max(max, p.percentage === null ? 0 : p.contextTokens, p.contextWindow),
+				0
+			),
 		[points]
 	);
 
@@ -327,7 +325,9 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 	if (!panelSessionId) return null;
 	if (hasOpenModal()) return null;
 
-	const label = sessionName || panelSessionId.slice(0, 8);
+	const label = activeTab
+		? getTabDisplayName(activeTab)
+		: (session?.name ?? panelSessionId.slice(0, 8));
 
 	// Prefer the gauge's LIVE rect so the panel stays attached to it through layout
 	// shifts and resizes (the resize listener above forces this re-render); fall
@@ -373,7 +373,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 						style={{ color: theme.colors.textDim }}
 						title={label}
 					>
-						{label} · {points.length} turn{points.length === 1 ? '' : 's'}
+						{label} · {points.length} event{points.length === 1 ? '' : 's'}
 						{trimmed ? ' (trimmed)' : ''}
 					</span>
 				</div>
@@ -381,9 +381,9 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 					<span
 						className="text-xs font-mono font-bold tabular-nums mr-1"
 						style={{ color: getContextColor(latestPercent, theme) }}
-						title="Latest context fill"
+						title={latest === measured ? 'Latest context fill' : 'Last measured context fill'}
 					>
-						{Math.round(latestPercent)}%
+						{Math.round(latestPercent)}%{latest !== measured && ' (last measured)'}
 					</span>
 				)}
 				{/* Bar / graph toggle. Defaults to the bar list, so nothing changes for
@@ -397,7 +397,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 				>
 					<button
 						onClick={() => setView('bar')}
-						title="Bar view (one row per turn)"
+						title="Bar view"
 						aria-pressed={view === 'bar'}
 						data-testid="timeline-view-bar"
 						className="p-1 transition-colors"
@@ -410,7 +410,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 					</button>
 					<button
 						onClick={() => setView('graph')}
-						title="Graph view (trend across turns)"
+						title="Graph view"
 						aria-pressed={view === 'graph'}
 						data-testid="timeline-view-graph"
 						className="p-1 transition-colors"
@@ -429,7 +429,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 						// history the user just cleared straight back in.
 						forgetContextTimelineCaptures(panelSessionId);
 					}}
-					title="Clear recorded history"
+					title="Clear recorded history for all tabs of this agent"
 					className="p-1 rounded hover:bg-white/10 transition-colors shrink-0"
 				>
 					<Trash2 className="w-4 h-4" style={{ color: theme.colors.textDim }} />
@@ -458,7 +458,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 				{ordered.length === 0 ? (
 					<p className="text-xs italic mt-2" style={{ color: theme.colors.textDim }}>
 						{hydrated
-							? 'No usage recorded yet for this agent. The timeline fills as the agent takes turns, and it does not survive an app restart.'
+							? 'No usage captured for this conversation yet. The timeline starts fresh when Maestro restarts.'
 							: 'Loading recorded history...'}
 					</p>
 				) : view === 'graph' ? (
@@ -472,13 +472,13 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 				) : (
 					<div className="flex flex-col gap-2.5">
 						{ordered.map((p) => {
-							// ONE value drives the label, the bar width and the color, so they
-							// cannot disagree: the true (unclamped) ratio of this row's stored
-							// tokens to this row's stored window, with the bar measured against
-							// the shared headroom scale. A row with no window at all still has
-							// no denominator to divide by and stays "~".
-							const hasWindow = p.contextWindow > 0;
-							const display = computeOverLimitDisplay(p.contextTokens, p.contextWindow, scaleMax);
+							// Only measured occupancy contributes to the label and fill.
+							const hasMeasurement = p.percentage !== null && p.contextWindow > 0;
+							const display = computeOverLimitDisplay(
+								hasMeasurement ? p.contextTokens : 0,
+								p.contextWindow,
+								scaleMax
+							);
 							const barColor = getContextColor(display.truePercentage, theme);
 							// The 100% boundary is per row, because each row's limit is its
 							// OWN stored window. A single shared tick drawn from the latest
@@ -486,7 +486,9 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 							// under a different one. Drawn only when there is headroom
 							// beyond that row's limit within the shared track.
 							const tickPercent =
-								hasWindow && scaleMax > p.contextWindow ? (p.contextWindow / scaleMax) * 100 : null;
+								hasMeasurement && scaleMax > p.contextWindow
+									? (p.contextWindow / scaleMax) * 100
+									: null;
 							return (
 								<div key={p.id} className="flex flex-col gap-1">
 									<div className="flex items-center justify-between gap-2">
@@ -502,14 +504,16 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 											data-testid="timeline-row-label"
 											style={{ color: barColor }}
 											title={
-												display.overLimit
-													? `Over the context limit: ${formatTokensCompact(p.contextTokens)} against a ${formatTokensCompact(p.contextWindow)} window`
-													: undefined
+												!hasMeasurement
+													? 'No context measurement for this event'
+													: display.overLimit
+														? `Over the context limit: ${formatTokensCompact(p.contextTokens)} against a ${formatTokensCompact(p.contextWindow)} window`
+														: undefined
 											}
 										>
-											{hasWindow ? `${display.truePercentage}%` : '~'} ·{' '}
-											{formatTokensCompact(p.contextTokens)}
-											{hasWindow ? ` / ${formatTokensCompact(p.contextWindow)}` : ''}
+											{hasMeasurement
+												? `${display.truePercentage}% · ${formatTokensCompact(p.contextTokens)} / ${formatTokensCompact(p.contextWindow)}`
+												: '~'}
 										</span>
 									</div>
 									{/* Fill bar */}
@@ -522,7 +526,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 											className="h-full rounded-full transition-all"
 											data-testid="timeline-bar-fill"
 											style={{
-												width: `${Math.max(display.fillFraction * 100, p.contextTokens > 0 ? 2 : 0)}%`,
+												width: `${Math.max(display.fillFraction * 100, hasMeasurement && p.contextTokens > 0 ? 2 : 0)}%`,
 												backgroundColor: barColor,
 											}}
 										/>
@@ -537,34 +541,35 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 											/>
 										)}
 									</div>
-									{/* Per-turn token breakdown */}
-									<div className="flex flex-wrap gap-x-3 gap-y-0.5 text-2xs">
-										<TokenChip label="in" value={p.inputTokens} color={theme.colors.textMain} />
-										<TokenChip
-											label="cache r"
-											value={p.cacheReadInputTokens}
-											color={theme.colors.textDim}
-										/>
-										<TokenChip
-											label="cache w"
-											value={p.cacheCreationInputTokens}
-											color={theme.colors.textDim}
-										/>
-										<TokenChip label="out" value={p.outputTokens} color={theme.colors.textMain} />
-										<TokenChip
-											label="reason"
-											value={p.reasoningTokens}
-											color={theme.colors.textDim}
-										/>
-										{p.totalCostUsd > 0 && (
-											<span
-												className="inline-flex items-center gap-1 whitespace-nowrap font-mono"
-												style={{ color: theme.colors.success }}
-											>
-												{formatCost(p.totalCostUsd)}
-											</span>
-										)}
-									</div>
+									{!p.contextOnly && (
+										<div className="flex flex-wrap gap-x-3 gap-y-0.5 text-2xs">
+											<TokenChip label="in" value={p.inputTokens} color={theme.colors.textMain} />
+											<TokenChip
+												label="cache r"
+												value={p.cacheReadInputTokens}
+												color={theme.colors.textDim}
+											/>
+											<TokenChip
+												label="cache w"
+												value={p.cacheCreationInputTokens}
+												color={theme.colors.textDim}
+											/>
+											<TokenChip label="out" value={p.outputTokens} color={theme.colors.textMain} />
+											<TokenChip
+												label="reason"
+												value={p.reasoningTokens}
+												color={theme.colors.textDim}
+											/>
+											{p.totalCostUsd > 0 && (
+												<span
+													className="inline-flex items-center gap-1 whitespace-nowrap font-mono"
+													style={{ color: theme.colors.success }}
+												>
+													{formatCost(p.totalCostUsd)}
+												</span>
+											)}
+										</div>
+									)}
 								</div>
 							);
 						})}

@@ -190,6 +190,32 @@ export function calculateWithPricing(
 	);
 }
 
+// Standard API rates for Codex models, in USD per million tokens.
+const CODEX_CALL_RATES: Record<string, readonly [input: number, cached: number, output: number]> = {
+	'gpt-6.2-astra': [8, 0.4, 40],
+	'gpt-6.2-sol': [2, 0.1, 10],
+	'gpt-6.1-sol': [2, 0.1, 10],
+	'gpt-6.1-terra': [1, 0.05, 5],
+	'gpt-6-astra': [10, 1, 50],
+	'gpt-6-sol': [2, 0.2, 10],
+	'gpt-6-luna': [0.1, 0.01, 0.5],
+	'gpt-5.6-luna': [0.2, 0.02, 1.2],
+};
+
+export function estimateCodexCallCost(tokens: TokenCounts, modelId: string): number | undefined {
+	const rates = CODEX_CALL_RATES[normalizeModelId(modelId)];
+	if (!rates || !Array.isArray(rates)) return undefined;
+	const [input, cached, output] = rates;
+	const longContext = tokens.inputTokens > 272_000;
+	return calculateWithPricing(tokens, {
+		INPUT_PER_MILLION: input * (longContext ? 2 : 1),
+		CACHE_READ_PER_MILLION: cached * (longContext ? 2 : 1),
+		OUTPUT_PER_MILLION: output * (longContext ? 1.5 : 1),
+		CACHE_CREATION_PER_MILLION: 0,
+		CACHE_READ_SUBSET_OF_INPUT: true,
+	});
+}
+
 /** Calculate cost (USD) for token counts using the pricing for a given model. */
 export function calculateModelCost(tokens: TokenCounts, modelId?: string | null): number {
 	return calculateWithPricing(tokens, resolveModelPricing(modelId));

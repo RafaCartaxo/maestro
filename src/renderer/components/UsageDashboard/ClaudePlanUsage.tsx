@@ -39,12 +39,14 @@ function claudeWindows(snapshot: ClaudeUsageSnapshot): QuotaWindowRow[] {
 	// separately, and that name moves ("Sonnet only" -> "Opus" -> "Fable").
 	// Print the scraped one; the fallback only applies to snapshots cached
 	// before the label was captured.
-	rows.push({
-		key: 'week-premium',
-		label: `Week (${snapshot.weekSonnetOnly.label ?? 'Sonnet only'})`,
-		percent: snapshot.weekSonnetOnly.percent,
-		resetsAt: snapshot.weekSonnetOnly.resetsAt,
-	});
+	if (snapshot.weekSonnetOnly) {
+		rows.push({
+			key: 'week-premium',
+			label: `Week (${snapshot.weekSonnetOnly.label ?? 'Sonnet only'})`,
+			percent: snapshot.weekSonnetOnly.percent,
+			resetsAt: snapshot.weekSonnetOnly.resetsAt,
+		});
+	}
 	return rows;
 }
 

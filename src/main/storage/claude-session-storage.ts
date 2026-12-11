@@ -44,7 +44,8 @@ import type {
 	ClaudeSessionOriginsData,
 } from '../stores/types';
 import { BaseSessionStorage, MessagePageCollector } from './base-session-storage';
-import { forEachJsonlLine } from '../utils/jsonl-stream';
+import { claudeContextSample, type ClaudeRecentContext } from '../../shared/claudeSessionUsage';
+import { forEachJsonlLine, readJsonlTail } from '../utils/jsonl-stream';
 import { setClaudeSessionOrigin } from './claude-session-origins';
 import type { SearchableMessage } from './base-session-storage';
 import { getProviderAccountDirs } from '../agents/provider-account-dirs';
@@ -742,6 +743,52 @@ export class ClaudeSessionStorage extends BaseSessionStorage {
 			totalCount,
 			nextCursor,
 		};
+	}
+
+	async readRecentModel(projectPath: string, sessionId: string): Promise<string | null> {
+		return (await this.readRecentContext(projectPath, sessionId))?.model ?? null;
+	}
+
+	async readRecentContext(
+		projectPath: string,
+		sessionId: string
+	): Promise<ClaudeRecentContext | null> {
+		if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sessionId)) return null;
+		try {
+			const file = await this.locateLocalSessionFile(projectPath, sessionId);
+			let model: string | undefined;
+			for (const line of await readJsonlTail(file, 2 * 1024 * 1024)) {
+				if (!line.includes('"assistant"')) continue;
+				try {
+					const entry = JSON.parse(line);
+					const callModel = entry.message?.model;
+					if (
+						entry.type !== 'assistant' ||
+						entry.isSidechain ||
+						entry.parent_tool_use_id ||
+						callModel === '<synthetic>'
+					)
+						continue;
+					if (typeof callModel === 'string' && callModel) model ??= callModel;
+					const sample = claudeContextSample(entry.message?.usage);
+					if (
+						sample &&
+						typeof entry.timestamp === 'string' &&
+						Number.isFinite(Date.parse(entry.timestamp))
+					) {
+						return {
+							model,
+							sample: { ...sample, sampleTimestamp: entry.timestamp },
+						};
+					}
+				} catch {
+					// The newest record can still be in progress.
+				}
+			}
+			return model ? { model } : null;
+		} catch {
+			return null;
+		}
 	}
 
 	async readSessionMessages(

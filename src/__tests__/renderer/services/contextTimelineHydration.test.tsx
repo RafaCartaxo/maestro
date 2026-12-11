@@ -98,7 +98,7 @@ function comparable(p: ContextTimelinePoint) {
 }
 
 function seedSession() {
-	const session = createMockSession({ id: SID, toolType: 'claude-code' });
+	const session = createMockSession({ id: SID, toolType: 'opencode' });
 	useSessionStore.setState({ sessions: [session] } as never);
 	return session;
 }
@@ -144,6 +144,37 @@ function livePoints(): ContextTimelinePoint[] {
 }
 
 describe('contextTimelineHydration', () => {
+	it('replays old Codex totals as turn activity with unknown occupancy', async () => {
+		const session = createMockSession({ id: SID, toolType: 'codex' });
+		getCaptures.mockResolvedValue({
+			success: true,
+			captures: [
+				{
+					seq: 1,
+					timestamp: 1_700_000_000_000,
+					sessionId: `${SID}-ai-tab1`,
+					usageStats: usage({
+						inputTokens: 800,
+						contextWindow: 400000,
+						absoluteUsage: {
+							inputTokens: 75832162,
+							cacheReadInputTokens: 75430016,
+							outputTokens: 1000,
+							cacheCreationInputTokens: 0,
+							reasoningTokens: 0,
+						},
+					}),
+				},
+			],
+		});
+
+		await hydrateContextTimeline(SID, session);
+
+		expect(useContextTimelineStore.getState().buffers[SID].points).toEqual([
+			expect.objectContaining({ inputTokens: 800, contextTokens: 0, percentage: null }),
+		]);
+	});
+
 	it('hydrates to exactly the points the live path produces for the same stream', async () => {
 		const live = livePoints().map(comparable);
 		// Only the two recordable turns survive the four guards.

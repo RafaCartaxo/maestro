@@ -456,6 +456,7 @@ export function useBatchedSessionUpdates(
 										usageStats: {
 											...(existing ?? tabUsageDelta),
 											...mergeContextWindow(tabUsageDelta, existing),
+											reportedModel: tabUsageDelta.reportedModel ?? existing?.reportedModel,
 										},
 									};
 								}
@@ -496,6 +497,7 @@ export function useBatchedSessionUpdates(
 											? (existing?.cacheCreationInputTokens ?? 0)
 											: tabUsageDelta.cacheCreationInputTokens,
 										...mergeContextWindow(tabUsageDelta, existing),
+										reportedModel: tabUsageDelta.reportedModel ?? existing?.reportedModel,
 										outputTokens: tabUsageDelta.outputTokens, // Current (not accumulated)
 										totalCostUsd: (existing?.totalCostUsd || 0) + tabUsageDelta.totalCostUsd,
 										reasoningTokens: tabUsageDelta.reasoningTokens,
@@ -674,6 +676,7 @@ export function useBatchedSessionUpdates(
 						? {
 								...existing,
 								...mergeContextWindow(usage, existing),
+								reportedModel: usage.reportedModel ?? existing.reportedModel,
 							}
 						: {
 								inputTokens: 0,
@@ -700,6 +703,7 @@ export function useBatchedSessionUpdates(
 						cacheReadInputTokens: usage.cacheReadInputTokens,
 						cacheCreationInputTokens: usage.cacheCreationInputTokens,
 						...mergeContextWindow(usage, existing),
+						reportedModel: usage.reportedModel ?? existing.reportedModel,
 						outputTokens: usage.outputTokens,
 						totalCostUsd: existing.totalCostUsd + usage.totalCostUsd,
 						reasoningTokens: usage.reasoningTokens,
@@ -716,6 +720,7 @@ export function useBatchedSessionUpdates(
 						totalCostUsd: existing.totalCostUsd + usage.totalCostUsd,
 						reasoningTokens: (existing.reasoningTokens || 0) + (usage.reasoningTokens || 0),
 						...mergeContextWindow(usage, existing),
+						reportedModel: usage.reportedModel ?? existing.reportedModel,
 					});
 				}
 			} else {

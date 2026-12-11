@@ -13,6 +13,7 @@
 
 import type { ToolType, AgentError } from '../../shared/types';
 import type { AgentOutputParser, ParsedEvent } from './agent-output-parser';
+import { claudeContextSample } from '../../shared/claudeSessionUsage';
 import type { CallTimingSignal } from '../../shared/tokenSpeed';
 import { aggregateModelUsage, type ModelStats } from './usage-aggregator';
 import {
@@ -639,22 +640,13 @@ export class ClaudeOutputParser implements AgentOutputParser {
 		}
 
 		const model = msg.message?.model;
-		if (typeof model === 'string' && model && model !== '<synthetic>') {
+		if (model === '<synthetic>') return;
+		if (typeof model === 'string' && model) {
 			this.lastMainModel = model;
 		}
 
-		const usage = msg.message?.usage;
-		if (!usage) {
-			return;
-		}
-
-		this.lastCallOccupancy = {
-			inputTokens: usage.input_tokens || 0,
-			outputTokens: usage.output_tokens || 0,
-			cacheReadInputTokens: usage.cache_read_input_tokens || 0,
-			cacheCreationInputTokens: usage.cache_creation_input_tokens || 0,
-			reasoningTokens: 0,
-		};
+		const sample = claudeContextSample(msg.message?.usage);
+		if (sample) this.lastCallOccupancy = sample;
 	}
 
 	/**
@@ -716,6 +708,7 @@ export class ClaudeOutputParser implements AgentOutputParser {
 			// reported one; the untouched FALLBACK_CONTEXT_WINDOW seed leaves it off.
 			...(aggregated.contextWindowResolved ? { contextWindowReported: true } : {}),
 			costUsd: aggregated.totalCostUsd,
+			...(this.lastMainModel ? { model: this.lastMainModel } : {}),
 			// The fields above are the turn's summed SPEND and can exceed the window;
 			// this is the same turn's real occupancy, when the stream gave us one.
 			...(this.lastCallOccupancy ? { absoluteUsage: this.lastCallOccupancy } : {}),

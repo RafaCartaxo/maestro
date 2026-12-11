@@ -33,6 +33,8 @@ import {
 	resolveContextSurfaceWidth,
 	type TimelineAnchorRect,
 } from '../../stores/contextTimelineStore';
+import { UsageBar } from '../InputArea/components/UsageBar';
+import { ContextUsageRing } from '../ui/ContextUsageRing';
 import type { Session, Theme, BatchRunState, AITab } from '../../types';
 import type { AgentCapabilities } from '../../hooks/agent/useAgentCapabilities';
 import { calculateDisplayInputTokens } from '../../utils/contextUsage';
@@ -92,6 +94,8 @@ export interface MainPanelHeaderProps {
 	activeTabContextWindow: number;
 	activeTabContextTokens: number;
 	activeTabContextUsage: number;
+	contextSampleStale?: boolean;
+	codexCost?: { usd?: number; partial?: boolean };
 	isCurrentSessionAutoMode: boolean;
 	isCurrentSessionStopping: boolean;
 	currentSessionBatchState: BatchRunState | null | undefined;
@@ -118,6 +122,8 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 	activeTabContextWindow,
 	activeTabContextTokens,
 	activeTabContextUsage,
+	contextSampleStale,
+	codexCost,
 	isCurrentSessionAutoMode,
 	isCurrentSessionStopping,
 	currentSessionBatchState,
@@ -134,10 +140,25 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 	onOpenWorktreeConfig,
 	hasCapability,
 }: MainPanelHeaderProps) {
+	const usageInHeader =
+		activeSession.toolType === 'codex' || activeSession.toolType === 'claude-code';
+	const warningThreshold = useSettingsStore(
+		(state) => state.contextManagementSettings.contextWarningYellowThreshold
+	);
+	const criticalThreshold = useSettingsStore(
+		(state) => state.contextManagementSettings.contextWarningRedThreshold
+	);
 	const shortcuts = useSettingsStore((s) => s.shortcuts);
 	const showAgentName = useSettingsStore((s) => s.showAgentName);
 	const showSessionIdPill = useSettingsStore((s) => s.showSessionIdPill);
 	const showSessionCostPill = useSettingsStore((s) => s.showSessionCostPill);
+	const estimatedCost = activeSession.toolType === 'codex';
+	const costUsd = estimatedCost ? codexCost?.usd : activeTab?.usageStats?.totalCostUsd;
+	const costLabel = estimatedCost
+		? codexCost?.partial
+			? 'Partial API-equivalent estimate · known model calls only'
+			: 'Estimated API equivalent · standard token rates'
+		: 'Conversation cost reported by the provider';
 	const rightPanelOpen = useUIStore((s) => s.rightPanelOpen);
 	const leftSidebarHidden = useUIStore((s) => s.leftSidebarHidden);
 	const leftSidebarOpen = useUIStore((s) => s.leftSidebarOpen);
@@ -564,15 +585,36 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 					activeSession.inputMode === 'ai' &&
 					!activeFileTabId &&
 					(activeTab?.agentSessionId || activeTab?.usageStats) &&
-					hasCapability('supportsCostTracking') && (
-						<span className="header-cost-widget text-xs font-mono font-bold px-2 py-0.5 rounded-full border border-green-500/30 text-green-500 bg-green-500/10">
-							{formatCost(activeTab?.usageStats?.totalCostUsd ?? 0)}
+					(estimatedCost || hasCapability('supportsCostTracking')) && (
+						<span
+							className="header-cost-widget whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-mono tabular-nums"
+							style={{ color: theme.colors.textMain, borderColor: theme.colors.border }}
+							title={costUsd === undefined ? 'Conversation cost unavailable' : costLabel}
+						>
+							{costUsd === undefined ? '—' : `${estimatedCost ? '≈ ' : ''}${formatCost(costUsd)}`}
 						</span>
 					)}
 
+				{usageInHeader && activeSession.inputMode === 'ai' && !activeFileTabId && (
+					<UsageBar
+						key={activeSession.id}
+						session={activeSession}
+						theme={theme}
+						contextUsage={activeTabContextUsage}
+						lastMeasured={contextSampleStale}
+						contextTokens={activeTabContextTokens}
+						contextWindow={activeTabContextWindow}
+						yellowThreshold={warningThreshold}
+						redThreshold={criticalThreshold}
+						stats={activeTab?.usageStats}
+						onTimeline={toggleContextTimeline}
+					/>
+				)}
+
 				{/* Context Window Widget with Tooltip - only show when context window is configured and agent supports usage stats */}
 				{/* Hide when file preview tab is focused - context usage is only relevant for AI tabs */}
-				{activeSession.inputMode === 'ai' &&
+				{!usageInHeader &&
+					activeSession.inputMode === 'ai' &&
 					!activeFileTabId &&
 					(activeTab?.agentSessionId || activeTab?.usageStats) &&
 					hasCapability('supportsUsageStats') &&
@@ -592,16 +634,13 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 								}
 							}}
 						>
-							{/* Plain-text readout: "X% context remaining" - clearer than a
-							    gauge bar at narrow widths and avoids redundant label+bar. */}
-							<span
-								className="text-xs font-mono font-medium tabular-nums whitespace-nowrap"
-								style={{
-									color: getContextColor(activeTabContextUsage, theme),
-								}}
-							>
-								{Math.round(activeTabContextUsage)}%
-							</span>
+							<ContextUsageRing
+								theme={theme}
+								usage={activeTabContextTokens > 0 ? activeTabContextUsage : undefined}
+								lastMeasured={contextSampleStale}
+								color={getContextColor(activeTabContextUsage, theme)}
+								approximate={activeSession.toolType === 'codex'}
+							/>
 
 							{/* Context Window Tooltip */}
 							{contextDetailsVisible && activeSession.inputMode === 'ai' && (
@@ -792,7 +831,9 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 																className="text-xs font-mono font-bold"
 																style={{ color: theme.colors.accent }}
 															>
-																{activeTabContextTokens.toLocaleString('en-US')}
+																{activeTabContextTokens > 0
+																	? activeTabContextTokens.toLocaleString('en-US')
+																	: 'Unavailable'}
 															</span>
 														</div>
 														<div className="flex justify-between items-center mt-1">
@@ -822,7 +863,9 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 																	color: getContextColor(activeTabContextUsage, theme),
 																}}
 															>
-																{activeTabContextUsage}%
+																{activeTabContextTokens > 0
+																	? `${Math.round(activeTabContextUsage)}%${contextSampleStale ? ' (last measured)' : ''}`
+																	: 'Unavailable'}
 															</span>
 														</div>
 													</div>

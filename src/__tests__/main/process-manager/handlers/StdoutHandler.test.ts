@@ -1673,57 +1673,64 @@ describe('StdoutHandler', () => {
 			expect(proc.usageIsCumulative).toBe(true);
 		});
 
-		it('attaches absoluteUsage on the delta event for Codex (combined-context cumulative provider)', () => {
-			let callCount = 0;
-			const usageSequence = [
-				{
-					inputTokens: 1000,
-					outputTokens: 500,
-					cacheReadTokens: 200,
-					cacheCreationTokens: 100,
-					costUsd: 0.05,
-					contextWindow: 200000,
-				},
-				{
-					inputTokens: 1800,
-					outputTokens: 900,
-					cacheReadTokens: 350,
-					cacheCreationTokens: 180,
-					costUsd: 0.09,
-					contextWindow: 200000,
-				},
-			];
-
-			const parser = createOutputParserMock(null);
-			parser.extractUsage.mockImplementation(() => usageSequence[callCount++] || null);
-
-			const { handler, emitter, sessionId } = createTestContext({
-				isStreamJsonMode: true,
-				toolType: 'codex',
-				outputParser: parser as any,
-			});
-
-			const usageSpy = vi.fn();
-			emitter.on('usage', usageSpy);
-
-			sendJsonLine(handler, sessionId, { type: 'message', text: 'turn 1' });
-			// First event is raw (already absolute), so no snapshot rides along.
-			expect(usageSpy.mock.calls[0][1].absoluteUsage).toBeUndefined();
-
-			sendJsonLine(handler, sessionId, { type: 'message', text: 'turn 2' });
-			const delta = usageSpy.mock.calls[1][1];
-			// Top-level fields are the per-turn delta...
-			expect(delta.inputTokens).toBe(800);
-			// ...while absoluteUsage carries the pre-normalization cumulative totals so
-			// the Context Timeline can plot true window occupancy.
-			expect(delta.absoluteUsage).toEqual({
-				inputTokens: 1800,
-				outputTokens: 900,
-				cacheReadInputTokens: 350,
-				cacheCreationInputTokens: 180,
+		it.each([
+			undefined,
+			{
+				inputTokens: 405000,
+				outputTokens: 4335,
+				cacheReadInputTokens: 400000,
+				cacheCreationInputTokens: 0,
 				reasoningTokens: 0,
-			});
-		});
+				lastCall: true,
+			},
+		])(
+			'normalizes Codex totals and preserves the optional last-call snapshot (%j)',
+			(absoluteUsage) => {
+				let callCount = 0;
+				const usageSequence = [
+					{
+						inputTokens: 75831362,
+						outputTokens: 500,
+						cacheReadTokens: 200,
+						cacheCreationTokens: 100,
+						costUsd: 0.05,
+						contextWindow: 200000,
+					},
+					{
+						inputTokens: 75832162,
+						absoluteUsage,
+						outputTokens: 900,
+						cacheReadTokens: 350,
+						cacheCreationTokens: 180,
+						costUsd: 0.09,
+						contextWindow: 200000,
+					},
+				];
+
+				const parser = createOutputParserMock(null);
+				parser.extractUsage.mockImplementation(() => usageSequence[callCount++] || null);
+
+				const { handler, emitter, sessionId } = createTestContext({
+					isStreamJsonMode: true,
+					toolType: 'codex',
+					outputParser: parser as any,
+				});
+
+				const usageSpy = vi.fn();
+				emitter.on('usage', usageSpy);
+
+				sendJsonLine(handler, sessionId, { type: 'message', text: 'turn 1' });
+				// No snapshot was supplied for the first event.
+				expect(usageSpy.mock.calls[0][1].absoluteUsage).toBeUndefined();
+
+				sendJsonLine(handler, sessionId, { type: 'message', text: 'turn 2' });
+				const delta = usageSpy.mock.calls[1][1];
+				// Top-level fields are the per-turn delta...
+				expect(delta.inputTokens).toBe(800);
+				expect(delta.outputTokens).toBe(400);
+				expect(delta.absoluteUsage).toEqual(absoluteUsage);
+			}
+		);
 
 		it('sets contextWindowResolved when a non-omp parser flags a provider-reported window', () => {
 			// The parser saw the window in the provider's own payload (e.g. codex's

@@ -278,11 +278,13 @@ export function claudePlanAccount(snapshot: UsageSnapshot, now: number): PlanUsa
 	const windows: PlanUsageAccount['windows'] = [];
 	if (snapshot.session) windows.push({ name: 'Session window', ...snapshot.session });
 	windows.push({ name: 'Week (all models)', ...snapshot.weekAllModels });
-	windows.push({
-		name: `Week (${snapshot.weekSonnetOnly.label ?? 'Sonnet only'})`,
-		percent: snapshot.weekSonnetOnly.percent,
-		resetsAt: snapshot.weekSonnetOnly.resetsAt,
-	});
+	if (snapshot.weekSonnetOnly) {
+		windows.push({
+			name: `Week (${snapshot.weekSonnetOnly.label ?? 'Sonnet only'})`,
+			percent: snapshot.weekSonnetOnly.percent,
+			resetsAt: snapshot.weekSonnetOnly.resetsAt,
+		});
+	}
 	return {
 		provider: 'claude-code',
 		accountKey: snapshot.configDirKey,

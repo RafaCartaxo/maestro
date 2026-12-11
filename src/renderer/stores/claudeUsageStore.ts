@@ -67,7 +67,7 @@ export interface ClaudeUsageSnapshot {
 	 * historical - claude has renamed this window from "Sonnet only" to "Opus"
 	 * to "Fable" - so `label` carries whatever the panel actually called it.
 	 */
-	weekSonnetOnly: { percent: number; resetsAt?: string; label?: string };
+	weekSonnetOnly?: { percent: number; resetsAt?: string; label?: string };
 }
 
 export const useClaudeUsageStore = createQuotaSnapshotStore<ClaudeUsageSnapshot>({

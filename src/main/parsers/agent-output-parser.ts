@@ -26,7 +26,7 @@
  * ```
  */
 
-import type { ToolType, AgentError } from '../../shared/types';
+import type { ToolType, AgentError, UsageStats } from '../../shared/types';
 import { isValidAgentId } from '../../shared/agentIds';
 import type { ClaudeCostState } from '../../shared/claudeCostTracker';
 import type { CallTimingSignal } from '../../shared/tokenSpeed';
@@ -142,13 +142,7 @@ export interface ParsedEvent {
 		 * physically sent to the model. Copied straight onto `UsageStats.absoluteUsage`
 		 * by StdoutHandler.buildUsageStats.
 		 */
-		absoluteUsage?: {
-			inputTokens: number;
-			outputTokens: number;
-			cacheReadInputTokens: number;
-			cacheCreationInputTokens: number;
-			reasoningTokens: number;
-		};
+		absoluteUsage?: UsageStats['absoluteUsage'];
 	};
 
 	/**

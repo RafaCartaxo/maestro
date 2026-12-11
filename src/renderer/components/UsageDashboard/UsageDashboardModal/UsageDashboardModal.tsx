@@ -99,7 +99,10 @@ export function UsageDashboardModal({
 	const codexUsageSnapshots = useCodexUsageStore((s) => s.snapshots);
 	const hasAnthropicUsageDetails =
 		usageStatsTabEnabled &&
-		Object.values(claudeUsageSnapshots).some(hasUsefulAnthropicQuotaDetails);
+		(sessions.some(
+			(session) => session.toolType === 'claude-code' && !session.sessionSshRemoteConfig?.enabled
+		) ||
+			Object.values(claudeUsageSnapshots).some(hasUsefulAnthropicQuotaDetails));
 	const hasCodexUsageDetails =
 		usageStatsTabEnabled && Object.values(codexUsageSnapshots).some(hasUsefulCodexQuotaDetails);
 	useQuotaTabDiscovery(isOpen, usageStatsTabEnabled);

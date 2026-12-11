@@ -1,12 +1,16 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { useContextWindow } from '../../../renderer/hooks/mainPanel/useContextWindow';
+import { act } from '@testing-library/react';
+import { createMockAITab } from '../../helpers/mockTab';
+import { useContextTimelineStore } from '../../../renderer/stores/contextTimelineStore';
 import type { Session } from '../../../renderer/types';
 
 const mockGetConfig = vi.fn();
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	useContextTimelineStore.setState({ buffers: {} });
 	(window as any).maestro = {
 		agents: {
 			getConfig: mockGetConfig,
@@ -31,6 +35,112 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 }
 
 describe('useContextWindow', () => {
+	it('feeds a Codex rollout sample into the same timeline read by the header', async () => {
+		const timestamp = '2026-12-10T19:28:27.279Z';
+		window.maestro.contextTimeline = {
+			getCodexUsage: vi.fn().mockResolvedValue({
+				last_token_usage: { input_tokens: 405_000, output_tokens: 4335 },
+				model_context_window: 475_000,
+				sampleTimestamp: timestamp,
+			}),
+			getCaptures: vi.fn().mockResolvedValue({ success: true, captures: [] }),
+		} as any;
+		const session = makeSession({ toolType: 'codex', customContextWindow: 400_000 });
+		const tab = createMockAITab({ id: 'test-tab', agentSessionId: 'codex-thread' });
+		const { result } = renderHook(() => useContextWindow(session, tab));
+
+		await waitFor(() => expect(result.current.activeTabContextUsage).toBe(86));
+		const store = useContextTimelineStore.getState();
+		const [sample] = store.buffers[session.id].points;
+		expect(sample).toMatchObject({
+			contextTokens: 409_335,
+			contextWindow: 475_000,
+			tabId: tab.id,
+			contextOnly: true,
+		});
+		const { id: _id, timestamp: _timestamp, ...point } = sample;
+		act(() =>
+			store.appendPoint(session.id, { ...point, contextOnly: false, inputTokens: 800, seq: 1 })
+		);
+		expect(useContextTimelineStore.getState().buffers[session.id].points).toEqual([
+			expect.objectContaining({ contextOnly: false, inputTokens: 800, percentage: 86 }),
+		]);
+	});
+
+	it('recovers the gauge and Timeline for an idle legacy Claude tab with only accumulated totals', async () => {
+		const getClaudeContext = vi.fn().mockResolvedValue({
+			model: 'claude-sonnet-4-6',
+			sample: {
+				inputTokens: 100,
+				cacheReadInputTokens: 70_000,
+				cacheCreationInputTokens: 9900,
+				outputTokens: 1200,
+				reasoningTokens: 0,
+				sampleTimestamp: '2026-12-10T19:20:00.000Z',
+			},
+		});
+		window.maestro.contextTimeline = {
+			getClaudeContext,
+			getCaptures: vi.fn().mockResolvedValue({ success: true, captures: [] }),
+		} as any;
+		const session = makeSession({ customContextWindow: 200_000 });
+		const tab = createMockAITab({
+			id: 'old-claude-tab',
+			agentSessionId: 'existing-claude-session',
+			state: 'idle',
+			usageStats: {
+				inputTokens: 800_000,
+				outputTokens: 2000,
+				contextWindow: 200_000,
+				totalCostUsd: 0,
+			},
+		});
+		const { result } = renderHook(() => useContextWindow(session, tab));
+		await waitFor(() => expect(result.current.activeTabContextUsage).toBe(40));
+		expect(getClaudeContext).toHaveBeenCalledWith('/test', 'existing-claude-session');
+		expect(result.current.activeTabContextTokens).toBe(80_000);
+		expect(useContextTimelineStore.getState().buffers[session.id].points).toEqual([
+			expect.objectContaining({
+				tabId: tab.id,
+				contextOnly: true,
+				contextTokens: 80_000,
+				percentage: 40,
+			}),
+		]);
+	});
+
+	it('keeps Claude’s last valid sample after a gap, with its original window', async () => {
+		const session = makeSession({ customContextWindow: 200_000 });
+		const tab = createMockAITab({ id: 'claude-tab' });
+		const store = useContextTimelineStore.getState();
+		const point = {
+			tabId: tab.id,
+			inputTokens: 100,
+			outputTokens: 200,
+			cacheReadInputTokens: 0,
+			cacheCreationInputTokens: 0,
+			reasoningTokens: 0,
+			totalCostUsd: 0,
+			contextTokens: 84_000,
+			contextWindow: 200_000,
+			percentage: 42,
+		};
+		store.appendPoint(session.id, point);
+		store.appendPoint(session.id, {
+			...point,
+			contextTokens: 0,
+			contextWindow: 100_000,
+			percentage: null,
+		});
+		const { result } = renderHook(() => useContextWindow(session, tab));
+		expect(result.current).toMatchObject({
+			activeTabContextWindow: 200_000,
+			activeTabContextTokens: 84_000,
+			activeTabContextUsage: 42,
+			contextSampleStale: true,
+		});
+	});
+
 	it('returns zeros when no session', () => {
 		const { result } = renderHook(() => useContextWindow(null, null));
 
@@ -204,7 +314,7 @@ describe('useContextWindow', () => {
 
 	it('calculates context tokens and usage percentage', async () => {
 		mockGetConfig.mockResolvedValue({ contextWindow: 200000 });
-		const session = makeSession();
+		const session = makeSession({ toolType: 'opencode' });
 		const tab = {
 			usageStats: {
 				inputTokens: 50000,
@@ -230,7 +340,11 @@ describe('useContextWindow', () => {
 		// last-known-good and re-latched on every later frame. With the `> 0`
 		// guard in calculateContextDisplay the overflow frame is untrustworthy,
 		// so the cache keeps the real reading from the in-window frame.
-		const session = makeSession({ customContextWindow: 200000, contextUsage: 30 });
+		const session = makeSession({
+			toolType: 'opencode',
+			customContextWindow: 200000,
+			contextUsage: 30,
+		});
 		const inWindowTab = {
 			id: 'tab-1',
 			usageStats: {
@@ -255,7 +369,11 @@ describe('useContextWindow', () => {
 
 		// A tool-heavy turn reports accumulated tokens above the window while the
 		// session has no preserved percentage to fall back on.
-		const overflowSession = makeSession({ customContextWindow: 200000, contextUsage: 0 });
+		const overflowSession = makeSession({
+			toolType: 'opencode',
+			customContextWindow: 200000,
+			contextUsage: 0,
+		});
 		const overflowTab = {
 			id: 'tab-1',
 			usageStats: {
@@ -319,7 +437,7 @@ describe('useContextWindow', () => {
 		expect(result.current.activeTabContextUsage).toBe(8);
 	});
 
-	it('still reads the top-level fields for a tab stored without a snapshot', async () => {
+	it('does not use Claude turn totals as occupancy when a last-call snapshot is missing', async () => {
 		mockGetConfig.mockResolvedValue({});
 		const session = makeSession();
 		const tab = {
@@ -340,8 +458,8 @@ describe('useContextWindow', () => {
 		await waitFor(() => {
 			expect(result.current.activeTabContextWindow).toBe(1_000_000);
 		});
-		expect(result.current.activeTabContextTokens).toBe(65_010);
-		expect(result.current.activeTabContextUsage).toBe(7);
+		expect(result.current.activeTabContextTokens).toBe(0);
+		expect(result.current.activeTabContextUsage).toBe(0);
 	});
 
 	it('handles agent config fetch failure', async () => {

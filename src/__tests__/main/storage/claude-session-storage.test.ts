@@ -62,9 +62,11 @@ vi.mock('fs/promises', () => {
 });
 
 // Transcript reads stream; feed them from the readFile stub above.
-vi.mock('../../../main/utils/jsonl-stream', async () =>
-	(await import('../../helpers/mockJsonlStream')).jsonlStreamFromReadFileMock()
-);
+vi.mock('../../../main/utils/jsonl-stream', async () => ({
+	...(await import('../../helpers/mockJsonlStream')).jsonlStreamFromReadFileMock(),
+	readJsonlTail: vi.fn(),
+}));
+import { readJsonlTail } from '../../../main/utils/jsonl-stream';
 
 // Account dirs the storage falls back to when a transcript is not in the default
 // account. Empty unless a test names some.
@@ -131,6 +133,44 @@ describe('ClaudeSessionStorage', () => {
 
 		// Create storage with mock store
 		storage = new ClaudeSessionStorage(mockStore as unknown as Store<ClaudeSessionOriginsData>);
+	});
+
+	it('recovers recent context from the main assistant in an existing transcript', async () => {
+		const timestamp = '2026-12-10T19:20:00.000Z';
+		const call = {
+			type: 'assistant',
+			timestamp,
+			message: {
+				model: 'claude-sonnet-4-6',
+				usage: {
+					input_tokens: 100,
+					cache_read_input_tokens: 50_000,
+					cache_creation_input_tokens: 2000,
+				},
+			},
+		};
+		const unrelated = { ...call, message: { ...call.message, usage: { input_tokens: 180_000 } } };
+		vi.mocked(readJsonlTail).mockResolvedValueOnce([
+			'{unfinished',
+			JSON.stringify({ ...unrelated, type: 'result' }),
+			JSON.stringify({ ...unrelated, isSidechain: true }),
+			JSON.stringify({ ...unrelated, parent_tool_use_id: 'tool-task' }),
+			JSON.stringify({ ...unrelated, message: { ...unrelated.message, model: '<synthetic>' } }),
+			JSON.stringify(call),
+		]);
+		await expect(
+			storage.readRecentContext('/project', '12345678-1234-4234-8234-123456789abc')
+		).resolves.toEqual({
+			model: 'claude-sonnet-4-6',
+			sample: {
+				sampleTimestamp: timestamp,
+				inputTokens: 100,
+				outputTokens: 0,
+				reasoningTokens: 0,
+				cacheReadInputTokens: 50_000,
+				cacheCreationInputTokens: 2000,
+			},
+		});
 	});
 
 	describe('Origin Management', () => {

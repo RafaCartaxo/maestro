@@ -94,6 +94,8 @@ export interface SampleUsageOptions {
 	customEnvVars?: Record<string, string>;
 	/** Override the default 30s wall-clock budget. */
 	timeoutMs?: number;
+	/** Use an existing Linux subscription login without starting Claude Code. */
+	directOnly?: boolean;
 }
 
 /**
@@ -161,6 +163,95 @@ export async function ensureUsageProbeDir(baseDir = os.tmpdir()): Promise<string
 	return dir;
 }
 
+/** Query the quota endpoint with the current subscription credential on Linux. */
+async function readLinuxQuota(
+	configDirKey: string,
+	env: NodeJS.ProcessEnv
+): Promise<UsageSnapshot | 'rate-limited' | null> {
+	if (
+		process.platform !== 'linux' ||
+		env.ANTHROPIC_API_KEY ||
+		env.ANTHROPIC_AUTH_TOKEN ||
+		env.CLAUDE_CODE_USE_BEDROCK === '1' ||
+		env.CLAUDE_CODE_USE_VERTEX === '1' ||
+		env.CLAUDE_CODE_USE_FOUNDRY === '1' ||
+		env.ANTHROPIC_BASE_URL
+	)
+		return null;
+
+	try {
+		const credentials = JSON.parse(
+			await fs.promises.readFile(path.join(configDirKey, '.credentials.json'), 'utf8')
+		);
+		const oauth = credentials.claudeAiOauth;
+		if (
+			typeof oauth?.accessToken !== 'string' ||
+			!oauth.accessToken ||
+			typeof oauth.expiresAt !== 'number' ||
+			oauth.expiresAt <= Date.now()
+		)
+			return null;
+
+		const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
+			headers: {
+				Authorization: `Bearer ${oauth.accessToken}`,
+				'anthropic-beta': 'oauth-2025-04-20',
+			},
+			redirect: 'error',
+			signal: AbortSignal.timeout(6_000),
+		});
+		if (response.status === 429) return 'rate-limited';
+		if (!response.ok) return null;
+		const data = (await response.json()) as Record<
+			string,
+			{ utilization?: number; resets_at?: string } | null
+		>;
+		const readWindow = (key: string) => {
+			const value = data[key];
+			if (
+				typeof value?.utilization !== 'number' ||
+				!Number.isFinite(value.utilization) ||
+				value.utilization < 0 ||
+				value.utilization > 100
+			)
+				return undefined;
+			return {
+				percent: value.utilization,
+				...(typeof value.resets_at === 'string' && Number.isFinite(Date.parse(value.resets_at))
+					? { resetsAt: value.resets_at }
+					: {}),
+			};
+		};
+		const weekAllModels = readWindow('seven_day');
+		if (!weekAllModels) return null;
+		const session = readWindow('five_hour');
+		const modelWeek = [
+			{ key: 'seven_day_opus', label: 'Opus' },
+			{ key: 'seven_day_sonnet', label: 'Sonnet' },
+			{ key: 'seven_day_fable', label: 'Fable' },
+		]
+			.map(({ key, label }) => ({ label, window: readWindow(key) }))
+			.find(({ window }) => window);
+		const identity = await readClaudeAccountIdentity(configDirKey);
+		return {
+			configDirKey,
+			sampledAt: new Date().toISOString(),
+			authState: 'authenticated',
+			accountEmail: identity?.email,
+			accountUuid: identity?.accountUuid,
+			organizationName: identity?.organizationName,
+			session,
+			weekAllModels,
+			weekSonnetOnly: modelWeek?.window
+				? { ...modelWeek.window, label: modelWeek.label }
+				: undefined,
+		};
+	} catch {
+		// Other credential stores and managed accounts can still use Claude Code's own panel.
+		return null;
+	}
+}
+
 /**
  * Run `maestro-p --status`, parse the wire envelope, and return a
  * canonicalized `UsageSnapshot`. Resolves to `null` on any failure - see the
@@ -201,6 +292,9 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 	// home-directory key - one broken account would then mute the other's reports
 	// and name the wrong directory in the breadcrumb.
 	const configDirKey = resolveConfigDirKey(childEnv);
+	const direct = await readLinuxQuota(configDirKey, childEnv);
+	if (direct === 'rate-limited') return null;
+	if (direct || opts.directOnly) return direct;
 
 	// Start claude in the private probe folder, and let maestro-p answer the
 	// folder-trust prompt there. See ensureUsageProbeDir for why neither the
@@ -332,7 +426,7 @@ function keepLastSecondaryWeekReading(
 		// cost the sample (the module contract is that sampling never throws).
 		return fallback;
 	}
-	const previousResetsAtMs = previous?.weekSonnetOnly.resetsAt
+	const previousResetsAtMs = previous?.weekSonnetOnly?.resetsAt
 		? Date.parse(previous.weekSonnetOnly.resetsAt)
 		: Number.NaN;
 	if (!previous || !Number.isFinite(previousResetsAtMs) || previousResetsAtMs <= Date.now()) {

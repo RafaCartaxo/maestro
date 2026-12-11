@@ -1,3 +1,5 @@
+import type { UsageStats } from './types';
+
 /**
  * Token accounting for Codex CLI rollout transcripts.
  *
@@ -33,6 +35,45 @@ export interface CodexTokenCountInfo {
 	total_token_usage?: CodexUsageRecord | null;
 	last_token_usage?: CodexUsageRecord | null;
 	model_context_window?: number;
+}
+
+/** Local rollout reading, including an API-equivalent estimate when calls were priceable. */
+export interface CodexRecentUsage extends CodexTokenCountInfo {
+	sampleTimestamp?: string;
+	model?: string;
+	estimatedCostUsd?: number;
+	estimatePartial?: boolean;
+}
+
+/** Decode the single-call context sample shared by stdout and rollout readers. */
+export function codexContextSample(
+	call: CodexUsageRecord | null | undefined,
+	sampleTimestamp?: string
+): UsageStats['absoluteUsage'] {
+	const inputTokens = call?.input_tokens;
+	const outputTokens = call?.output_tokens;
+	if (
+		typeof inputTokens !== 'number' ||
+		!Number.isFinite(inputTokens) ||
+		inputTokens <= 0 ||
+		typeof outputTokens !== 'number' ||
+		!Number.isFinite(outputTokens) ||
+		outputTokens < 0
+	) {
+		return undefined;
+	}
+
+	return {
+		inputTokens,
+		outputTokens,
+		cacheReadInputTokens: call?.cached_input_tokens ?? 0,
+		cacheCreationInputTokens: 0,
+		reasoningTokens: call?.reasoning_output_tokens ?? 0,
+		lastCall: true,
+		...(typeof sampleTimestamp === 'string' && Number.isFinite(Date.parse(sampleTimestamp))
+			? { sampleTimestamp }
+			: {}),
+	};
 }
 
 function num(value: unknown): number {

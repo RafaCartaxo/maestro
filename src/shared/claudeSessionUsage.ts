@@ -13,6 +13,7 @@
  */
 
 import * as fs from 'fs';
+import type { UsageStats } from './types';
 import * as path from 'path';
 import { createClaudeUsageAccumulator, type ClaudeUsageBreakdown } from './modelPricing';
 
@@ -130,4 +131,40 @@ export async function computeClaudeSessionUsage(
 		usage.add(content);
 	}
 	return usage.finish();
+}
+
+/** Decode occupancy from one main assistant call, excluding turn totals. */
+export function claudeContextSample(
+	usage:
+		| {
+				input_tokens?: number;
+				output_tokens?: number;
+				cache_read_input_tokens?: number;
+				cache_creation_input_tokens?: number;
+		  }
+		| undefined
+): UsageStats['absoluteUsage'] {
+	if (!usage) return undefined;
+	const inputTokens = usage.input_tokens ?? 0;
+	const cacheReadInputTokens = usage.cache_read_input_tokens ?? 0;
+	const cacheCreationInputTokens = usage.cache_creation_input_tokens ?? 0;
+	if (
+		![inputTokens, cacheReadInputTokens, cacheCreationInputTokens].every(
+			(tokens) => Number.isFinite(tokens) && tokens >= 0
+		) ||
+		inputTokens + cacheReadInputTokens + cacheCreationInputTokens === 0
+	)
+		return undefined;
+	return {
+		inputTokens,
+		cacheReadInputTokens,
+		cacheCreationInputTokens,
+		outputTokens: usage.output_tokens ?? 0,
+		reasoningTokens: 0,
+	};
+}
+
+export interface ClaudeRecentContext {
+	model?: string;
+	sample?: UsageStats['absoluteUsage'];
 }

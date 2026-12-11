@@ -16,6 +16,7 @@ import {
 	calculateContextTokens,
 } from '../../../utils/contextUsage';
 import { buildContextTimelinePoint } from './contextTimelinePoint';
+import { appendCodexContextReading } from '../../../services/contextTimelineHydration';
 import { useOwnedSessionGate } from './useOwnedSessionGate';
 import { useContextTimelineStore } from '../../../stores/contextTimelineStore';
 import { recordTurnUsage } from '../../../../shared/turnUsageLedger';
@@ -73,11 +74,16 @@ export function useAgentUsageListener(deps: UseAgentUsageListenerDeps): void {
 			// `stats.contextWindow` when it is positive and otherwise falls back to
 			// the capability snapshot and the static table, so handing it
 			// `resolvedWindow` makes the precedence identical on both surfaces.
-			const contextPercentage = estimateContextUsage(
-				resolvedWindow > 0 ? { ...occupancyStats, contextWindow: resolvedWindow } : occupancyStats,
-				agentToolType,
-				sessionRemoteId
-			);
+			const contextPercentage =
+				agentToolType !== 'codex' && occupancyStats
+					? estimateContextUsage(
+							resolvedWindow > 0
+								? { ...occupancyStats, contextWindow: resolvedWindow }
+								: occupancyStats,
+							agentToolType,
+							sessionRemoteId
+						)
+					: null;
 
 			deps.batchedUpdater.updateUsage(actualSessionId, tabId, usageStats);
 			deps.batchedUpdater.updateUsage(actualSessionId, null, usageStats);
@@ -92,9 +98,14 @@ export function useAgentUsageListener(deps: UseAgentUsageListenerDeps): void {
 				useContextTimelineStore.getState().appendPoint(baseSessionId, built.point);
 			}
 
-			if (contextPercentage !== null) {
+			if (
+				(agentToolType === 'codex' || agentToolType === 'claude-code') &&
+				built.point?.percentage != null
+			) {
+				deps.batchedUpdater.updateContextUsage(actualSessionId, built.point.percentage);
+			} else if (agentToolType !== 'codex' && contextPercentage !== null) {
 				deps.batchedUpdater.updateContextUsage(actualSessionId, contextPercentage);
-			} else {
+			} else if (agentToolType !== 'codex') {
 				const currentUsage = sessionForUsage.contextUsage ?? 0;
 				if (currentUsage > 0) {
 					const estimated = estimateAccumulatedGrowth(
@@ -129,6 +140,34 @@ export function useAgentUsageListener(deps: UseAgentUsageListenerDeps): void {
 					}
 				}
 			}
+			// The local rollout may be the only source for Codex occupancy. Read it when
+			// an interactive turn reports spend only, including in background tabs.
+			const readCodexUsage = window.maestro.contextTimeline?.getCodexUsage;
+			if (
+				agentToolType === 'codex' &&
+				tabId &&
+				built.point?.percentage === null &&
+				!sessionForUsage.sessionSshRemoteConfig?.enabled &&
+				!sessionForUsage.sshRemoteId &&
+				readCodexUsage
+			) {
+				const threadId = sessionForUsage.aiTabs.find((tab) => tab.id === tabId)?.agentSessionId;
+				if (threadId) {
+					void readCodexUsage(baseSessionId, threadId)
+						.then((reading) => {
+							const current = getSessions().find((session) => session.id === baseSessionId);
+							if (
+								current?.aiTabs.some((tab) => tab.id === tabId && tab.agentSessionId === threadId)
+							) {
+								appendCodexContextReading(current, tabId, reading);
+							}
+						})
+						.catch(() => {
+							// The provider may not have flushed its rollout yet.
+						});
+				}
+			}
+
 			if (!isContextWindowCorrection) {
 				deps.batchedUpdater.updateCycleTokens(actualSessionId, usageStats.outputTokens);
 			}

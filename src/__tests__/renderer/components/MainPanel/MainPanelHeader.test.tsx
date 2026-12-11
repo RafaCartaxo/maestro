@@ -19,6 +19,11 @@ vi.mock('../../../../renderer/stores/settingsStore', () => ({
 			showAgentName: true,
 			showSessionIdPill: true,
 			showSessionCostPill: true,
+			contextManagementSettings: {
+				contextWarningYellowThreshold: 60,
+				contextWarningRedThreshold: 80,
+			},
+			encoreFeatures: { usageStats: false },
 			// The header derives the Context Details width from the Timeline's
 			// remembered modal size, so the partial store needs the record even
 			// when no size was ever saved.

@@ -22,6 +22,9 @@ import {
 	CONTEXT_SURFACE_WIDTH,
 	type ContextTimelinePointInput,
 } from '../../../renderer/stores/contextTimelineStore';
+import { createMockAITab } from '../../helpers/mockTab';
+import { createMockSession } from '../../helpers/mockSession';
+import { useSessionStore } from '../../../renderer/stores/sessionStore';
 import { useSettingsStore } from '../../../renderer/stores/settingsStore';
 import { computeOverLimitDisplay } from '../../../renderer/utils/contextUsage';
 import type { Theme } from '../../../renderer/types';
@@ -74,6 +77,19 @@ function pt(overrides: Partial<ContextTimelinePointInput> = {}): ContextTimeline
 }
 
 function reset() {
+	useSessionStore.setState({
+		sessions: [
+			createMockSession({
+				id: SID,
+				activeTabId: 'tab-a',
+				aiTabs: [
+					createMockAITab({ id: 'tab-a', name: 'First conversation' }),
+					createMockAITab({ id: 'tab-b', name: 'Second conversation' }),
+				],
+			}),
+		],
+	});
+
 	useContextTimelineStore.setState({
 		panelSessionId: null,
 		minimized: false,
@@ -127,10 +143,28 @@ describe('ContextTimelinePanel over-limit rendering', () => {
 	beforeEach(reset);
 
 	// Under, exactly at, and over the window. The store's own `percentage` is
-	// null for the over-limit point, exactly as useAgentUsageListener records it.
+	// explicit for the over-limit point because the measurement is trusted.
 	const UNDER = pt({ contextTokens: 100_000, percentage: 50 });
 	const AT = pt({ contextTokens: WINDOW, percentage: 100 });
-	const OVER = pt({ contextTokens: 310_000, percentage: null });
+	const OVER = pt({ contextTokens: 310_000, percentage: 155 });
+
+	it('follows the active conversation and excludes captures without a tab', () => {
+		seed([
+			UNDER,
+			pt({ tabId: 'tab-b', contextTokens: 24_000, percentage: 12 }),
+			pt({ tabId: null, percentage: 90 }),
+		]);
+		renderPanel();
+		expect(labelTexts()).toEqual(['50% · 100.0K / 200.0K']);
+		expect(screen.getByTitle('First conversation')).toBeInTheDocument();
+
+		act(() => {
+			const [session] = useSessionStore.getState().sessions;
+			useSessionStore.setState({ sessions: [{ ...session, activeTabId: 'tab-b' }] });
+		});
+		expect(labelTexts()).toEqual(['12% · 24.0K / 200.0K']);
+		expect(screen.getByTitle('Second conversation')).toBeInTheDocument();
+	});
 
 	it('labels each row with its true percentage, including past 100%', () => {
 		seed([UNDER, AT, OVER]);
@@ -239,11 +273,13 @@ describe('ContextTimelinePanel over-limit rendering', () => {
 		expect(rowLabel('50%')).not.toHaveAttribute('title');
 	});
 
-	it('keeps "~" only when a point has no window to divide by', () => {
-		seed([pt({ contextTokens: 12_000, contextWindow: 0, percentage: null })]);
+	it('leaves unmeasured occupancy blank even when a window is available', () => {
+		seed([pt({ contextTokens: 75_832_162, contextWindow: 400_000, percentage: null })]);
 		renderPanel();
 
-		expect(labelTexts()).toEqual(['~ · 12.0K']);
+		expect(labelTexts()).toEqual(['~']);
+		expect(screen.queryByTitle('Latest context fill')).toBeNull();
+		expect(screen.getByTestId('timeline-bar-fill')).toHaveStyle({ width: '0%' });
 	});
 
 	it('shows the newest turn true percentage in the panel header past 100%', () => {
@@ -262,12 +298,24 @@ describe('ContextTimelinePanel over-limit rendering', () => {
 describe('ContextTimelinePanel view toggle and empty state', () => {
 	beforeEach(reset);
 
-	it('shows a loading line, not the empty copy, before hydration has answered', () => {
+	it('shows a loading line before hydration has answered', async () => {
+		const previous = window.maestro.contextTimeline;
+		let finish!: (result: { success: boolean }) => void;
+		window.maestro.contextTimeline = {
+			getCaptures: vi.fn(
+				() =>
+					new Promise((resolve) => {
+						finish = resolve;
+					})
+			),
+		} as any;
 		useContextTimelineStore.getState().openPanel(SID);
 		renderPanel();
 
 		expect(screen.getByText(/Loading recorded history/)).toBeInTheDocument();
-		expect(screen.queryByText(/No usage recorded yet for this agent/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/No usage captured for this conversation/)).not.toBeInTheDocument();
+		await act(async () => finish({ success: true }));
+		window.maestro.contextTimeline = previous;
 	});
 
 	it('shows the approved empty copy once hydration returned nothing', () => {
@@ -277,7 +325,7 @@ describe('ContextTimelinePanel view toggle and empty state', () => {
 
 		expect(
 			screen.getByText(
-				'No usage recorded yet for this agent. The timeline fills as the agent takes turns, and it does not survive an app restart.'
+				'No usage captured for this conversation yet. The timeline starts fresh when Maestro restarts.'
 			)
 		).toBeInTheDocument();
 	});
@@ -314,7 +362,7 @@ describe('ContextTimelinePanel view toggle and empty state', () => {
 		// Peak 310K against a 200K window, so the shared scale is 310K.
 		seed([
 			pt({ contextTokens: 100_000, percentage: 50 }),
-			pt({ contextTokens: 310_000, percentage: null }),
+			pt({ contextTokens: 310_000, percentage: 155 }),
 		]);
 		renderPanel();
 		fireEvent.click(screen.getByTestId('timeline-view-graph'));
@@ -333,10 +381,10 @@ describe('ContextTimelinePanel view toggle and empty state', () => {
 		);
 	});
 
-	it('breaks the line at a turn with no window instead of plotting it as zero', () => {
+	it('breaks the line at an unmeasured turn despite a known window', () => {
 		seed([
 			pt({ contextTokens: 100_000, percentage: 50 }),
-			pt({ contextTokens: 12_000, contextWindow: 0, percentage: null }),
+			pt({ contextTokens: 75_832_162, contextWindow: 400_000, percentage: null }),
 			pt({ contextTokens: 150_000, percentage: 75 }),
 		]);
 		renderPanel();

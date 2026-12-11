@@ -14,6 +14,10 @@
  */
 
 import { ipcMain } from 'electron';
+import { getSessionStorage } from '../../agents';
+import { resolveAgentAccountDir } from '../../agents/provider-account-dirs';
+import { ClaudeSessionStorage } from '../../storage/claude-session-storage';
+import { CodexSessionStorage } from '../../storage/codex-session-storage';
 import {
 	getUsageCaptures,
 	removeSessionCaptures,
@@ -32,6 +36,38 @@ export interface ContextTimelineCapturesResponse {
 }
 
 export function registerContextTimelineHandlers(): void {
+	ipcMain.handle(
+		'contextTimeline:getClaudeModel',
+		async (_event, projectPath: string, sessionId: string) => {
+			if (typeof projectPath !== 'string' || typeof sessionId !== 'string') return null;
+			const storage = getSessionStorage('claude-code');
+			return storage instanceof ClaudeSessionStorage
+				? storage.readRecentModel(projectPath, sessionId)
+				: null;
+		}
+	);
+
+	ipcMain.handle(
+		'contextTimeline:getClaudeContext',
+		async (_event, projectPath: string, sessionId: string) => {
+			if (typeof projectPath !== 'string' || typeof sessionId !== 'string') return null;
+			const storage = getSessionStorage('claude-code');
+			return storage instanceof ClaudeSessionStorage
+				? storage.readRecentContext(projectPath, sessionId)
+				: null;
+		}
+	);
+
+	ipcMain.handle(
+		'contextTimeline:getCodexUsage',
+		async (_event, ownerId: string, sessionId: string) => {
+			if (typeof ownerId !== 'string' || typeof sessionId !== 'string') return null;
+			const storage = getSessionStorage('codex');
+			if (!(storage instanceof CodexSessionStorage)) return null;
+			return storage.readRecentUsage(sessionId, resolveAgentAccountDir(ownerId));
+		}
+	);
+
 	ipcMain.handle(
 		'contextTimeline:getCaptures',
 		async (_event, sessionId: string | null): Promise<ContextTimelineCapturesResponse> => {

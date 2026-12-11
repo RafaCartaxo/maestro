@@ -8,11 +8,22 @@ import {
 	resolveModelPricing,
 	normalizeModelId,
 	calculateModelCost,
+	estimateCodexCallCost,
 	computeClaudeUsageCost,
 	createClaudeUsageAccumulator,
 	DEFAULT_MODEL_PRICING,
 	MODEL_PRICING,
 } from '../../shared/modelPricing';
+
+describe('estimateCodexCallCost', () => {
+	it('prices cached input once and selects the long-context tier per call', () => {
+		const short = { inputTokens: 272_000, cacheReadTokens: 200_000, outputTokens: 10_000 };
+		const long = { ...short, inputTokens: 272_001 };
+		expect(estimateCodexCallCost(short, 'gpt-6.2-sol')).toBeCloseTo(0.264, 8);
+		expect(estimateCodexCallCost(long, 'gpt-6.2-sol')).toBeCloseTo(0.478004, 8);
+		expect(estimateCodexCallCost(short, 'unknown-model')).toBeUndefined();
+	});
+});
 
 describe('resolveModelPricing', () => {
 	it('resolves exact current-gen models to their tier', () => {

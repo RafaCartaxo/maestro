@@ -306,6 +306,7 @@ export interface MainPanelContentProps {
 
 	// Model/Effort quick-change pills
 	currentModel?: string;
+	reportedModel?: string;
 	currentEffort?: string;
 	availableModels?: string[];
 	availableEfforts?: string[];
@@ -472,6 +473,7 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 		onWizardCancelGeneration,
 		// Model/Effort quick-change pills
 		currentModel,
+		reportedModel,
 		currentEffort,
 		availableModels,
 		availableEfforts,
@@ -1168,6 +1170,7 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 						onToggleWizardShowThinking={onToggleWizardShowThinking}
 						// Model/Effort quick-change pills
 						currentModel={currentModel}
+						reportedModel={reportedModel}
 						currentEffort={currentEffort}
 						availableModels={availableModels}
 						availableEfforts={availableEfforts}

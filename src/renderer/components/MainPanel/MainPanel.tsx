@@ -395,8 +395,14 @@ export const MainPanel = React.memo(
 		);
 
 		// Context window metrics (loading + calculation)
-		const { activeTabContextWindow, activeTabContextTokens, activeTabContextUsage } =
-			useContextWindow(activeSession, activeTab);
+		const {
+			activeTabContextWindow,
+			activeTabContextTokens,
+			activeTabContextUsage,
+			contextSampleStale,
+			reportedModel,
+			codexCost,
+		} = useContextWindow(activeSession, activeTab);
 
 		// Git info (branch, status, ahead/behind)
 		const { gitInfo, refreshGitStatus } = useGitInfo(activeSession);
@@ -1143,6 +1149,8 @@ export const MainPanel = React.memo(
 								activeTabContextWindow={activeTabContextWindow}
 								activeTabContextTokens={activeTabContextTokens}
 								activeTabContextUsage={activeTabContextUsage}
+								contextSampleStale={contextSampleStale}
+								codexCost={codexCost}
 								isCurrentSessionAutoMode={isCurrentSessionAutoMode}
 								isCurrentSessionStopping={isCurrentSessionStopping}
 								currentSessionBatchState={currentSessionBatchState}
@@ -1526,6 +1534,7 @@ export const MainPanel = React.memo(
 									onWizardCancelGeneration={props.onWizardCancelGeneration}
 									// Model/Effort quick-change pills
 									currentModel={resolvedModel}
+									reportedModel={reportedModel}
 									currentEffort={resolvedEffort}
 									availableModels={pillModels}
 									availableEfforts={pillEfforts}

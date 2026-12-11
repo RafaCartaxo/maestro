@@ -27,6 +27,7 @@
 
 import { create } from 'zustand';
 import { generateId } from '../utils/ids';
+import type { ContextWindowSource } from '../utils/contextWindowPrecedence';
 import { clampModalSize, normalizeModalSize, type ModalSize } from '../utils/modalSizing';
 
 /**
@@ -52,9 +53,14 @@ export interface ContextTimelinePoint {
 	totalCostUsd: number;
 	/** Context tokens this turn occupies (calculateContextTokens, provider-aware). */
 	contextTokens: number;
+	/** Rollout readings have occupancy only, with no additional turn accounting. */
+	contextOnly?: boolean;
+	sampleTimestamp?: string;
+	captureTimestamp?: number;
+	windowSource?: ContextWindowSource;
 	/** Resolved context window used as the denominator (may be a static fallback). */
 	contextWindow: number;
-	/** Context fill 0-100, or null when it could not be determined this turn. */
+	/** Measured context fill, or null when it could not be determined this turn. */
 	percentage: number | null;
 	/**
 	 * Monotonic sequence number assigned by main's capture log when the usage
@@ -78,6 +84,7 @@ export interface ContextTimelineBuffer {
 	 * reopen never refetches.
 	 */
 	hydrated?: boolean;
+	clearedAt?: number;
 }
 
 /**
@@ -220,6 +227,46 @@ interface ContextTimelineState {
 	removeSession: (sessionId: string) => void;
 }
 
+/** The same provider sample can arrive from stdout, a rollout poll, and hydration. */
+function mergeTimelinePoints(
+	previous: ContextTimelinePoint[],
+	incoming: ContextTimelinePoint[]
+): ContextTimelinePoint[] {
+	const bySequence = new Set(previous.map((point) => point.seq));
+	const points = [...previous];
+	let changed = false;
+	const sampleKey = (point: ContextTimelinePoint) =>
+		point.sampleTimestamp && JSON.stringify([point.tabId, point.sampleTimestamp]);
+	const bySample = new Map(points.map((point, index) => [sampleKey(point), index]));
+
+	for (const point of incoming) {
+		if (point.seq !== undefined && bySequence.has(point.seq)) continue;
+		bySequence.add(point.seq);
+		const key = sampleKey(point);
+		const index = key ? bySample.get(key) : undefined;
+		if (index !== undefined) {
+			// Prefer the captured usage event because it includes the actual turn accounting.
+			if (points[index].contextOnly && !point.contextOnly) {
+				points[index] = { ...point, id: points[index].id };
+				changed = true;
+			}
+			continue;
+		}
+		if (key) bySample.set(key, points.length);
+		points.push(point);
+		changed = true;
+	}
+
+	if (!changed) return previous;
+
+	// Timestamped provider samples can arrive from an older rollout at any time.
+	// Capture sequence breaks ties and orders older capture-only buffers.
+	if (points.some((point) => point.sampleTimestamp)) {
+		points.sort((a, b) => a.timestamp - b.timestamp || (a.seq ?? 0) - (b.seq ?? 0));
+	}
+	return points;
+}
+
 export const useContextTimelineStore = create<ContextTimelineState>((set) => ({
 	panelSessionId: null,
 	view: 'bar',
@@ -231,49 +278,46 @@ export const useContextTimelineStore = create<ContextTimelineState>((set) => ({
 		set((state) => {
 			if (!sessionId) return state;
 			const prev = state.buffers[sessionId] ?? { points: [], trimmed: false };
+			const sampleTime = point.sampleTimestamp ? Date.parse(point.sampleTimestamp) : NaN;
 			const full: ContextTimelinePoint = {
 				id: generateId(),
-				timestamp: Date.now(),
+				timestamp: Number.isFinite(sampleTime)
+					? sampleTime
+					: (point.captureTimestamp ?? Date.now()),
 				...point,
 			};
-			let points = [...prev.points, full];
+			if (point.contextOnly && full.timestamp <= (prev.clearedAt ?? 0)) return state;
+			let points = mergeTimelinePoints(prev.points, [full]);
+			if (points === prev.points) return state;
 			let trimmed = prev.trimmed;
 			if (points.length > MAX_POINTS_PER_SESSION) {
 				points = points.slice(points.length - MAX_POINTS_PER_SESSION);
 				trimmed = true;
 			}
-			return { buffers: { ...state.buffers, [sessionId]: { points, trimmed } } };
+			return { buffers: { ...state.buffers, [sessionId]: { ...prev, points, trimmed } } };
 		}),
 
 	hydrateSession: (sessionId, incoming, trimmed) =>
 		set((state) => {
 			if (!sessionId) return state;
 			const prev = state.buffers[sessionId] ?? { points: [], trimmed: false };
-			// The dedup watermark: any capture whose seq is already in the buffer
-			// arrived live during the fetch and must not be added twice.
-			const seenSeqs = new Set(
-				prev.points.map((p) => p.seq).filter((seq): seq is number => typeof seq === 'number')
-			);
-			const fresh = incoming
-				.filter((p) => typeof p.seq !== 'number' || !seenSeqs.has(p.seq))
-				.map((p) => ({ id: generateId(), ...p }));
-			const mergedTrimmed = prev.trimmed || trimmed;
-			if (fresh.length === 0) {
+			const fresh = incoming.map((point) => {
+				const sampleTime = point.sampleTimestamp ? Date.parse(point.sampleTimestamp) : NaN;
 				return {
-					buffers: {
-						...state.buffers,
-						[sessionId]: { ...prev, trimmed: mergedTrimmed, hydrated: true },
-					},
+					...point,
+					id: generateId(),
+					timestamp: Number.isFinite(sampleTime) ? sampleTime : point.timestamp,
 				};
+			});
+			const mergedTrimmed = prev.trimmed || trimmed;
+			let points = mergeTimelinePoints(prev.points, fresh);
+			if (points !== prev.points && !points.some((point) => point.sampleTimestamp)) {
+				points.sort(
+					(a, b) =>
+						(a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER) ||
+						a.timestamp - b.timestamp
+				);
 			}
-			// Order by the emit-time seq so a hydrated backlog sorts correctly under
-			// live points that arrived first. Points with no seq sort last, keeping
-			// their relative order (Array.prototype.sort is stable).
-			let points = [...prev.points, ...fresh].sort(
-				(a, b) =>
-					(a.seq ?? Number.MAX_SAFE_INTEGER) - (b.seq ?? Number.MAX_SAFE_INTEGER) ||
-					a.timestamp - b.timestamp
-			);
 			let pointsTrimmed = mergedTrimmed;
 			if (points.length > MAX_POINTS_PER_SESSION) {
 				points = points.slice(points.length - MAX_POINTS_PER_SESSION);
@@ -282,7 +326,7 @@ export const useContextTimelineStore = create<ContextTimelineState>((set) => ({
 			return {
 				buffers: {
 					...state.buffers,
-					[sessionId]: { points, trimmed: pointsTrimmed, hydrated: true },
+					[sessionId]: { ...prev, points, trimmed: pointsTrimmed, hydrated: true },
 				},
 			};
 		}),
@@ -321,7 +365,10 @@ export const useContextTimelineStore = create<ContextTimelineState>((set) => ({
 		set((state) => ({
 			// `hydrated` stays true: Clear also wipes main's capture log, so
 			// re-fetching would only put the just-cleared history straight back.
-			buffers: { ...state.buffers, [sessionId]: { points: [], trimmed: false, hydrated: true } },
+			buffers: {
+				...state.buffers,
+				[sessionId]: { points: [], trimmed: false, hydrated: true, clearedAt: Date.now() },
+			},
 		})),
 
 	removeSession: (sessionId) =>
@@ -340,4 +387,17 @@ const EMPTY_POINTS: ContextTimelinePoint[] = [];
 export function selectPoints(sessionId: string | undefined | null) {
 	return (state: ContextTimelineState): ContextTimelinePoint[] =>
 		(sessionId && state.buffers[sessionId]?.points) || EMPTY_POINTS;
+}
+
+/** Pick the newest event and newest measurement for one conversation. */
+export function latestTabContext(points: ContextTimelinePoint[], tabId: string | undefined) {
+	if (!tabId) return {};
+	let latest: ContextTimelinePoint | undefined;
+	for (let index = points.length - 1; index >= 0; index--) {
+		const point = points[index];
+		if (point.tabId !== tabId) continue;
+		latest ??= point;
+		if (point.percentage !== null) return { latest, measured: point };
+	}
+	return { latest };
 }

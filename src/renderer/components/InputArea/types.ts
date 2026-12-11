@@ -116,6 +116,7 @@ export interface InputAreaProps {
 	wizardShowThinking?: boolean;
 	onToggleWizardShowThinking?: () => void;
 	currentModel?: string;
+	reportedModel?: string;
 	currentEffort?: string;
 	availableModels?: string[];
 	availableEfforts?: string[];

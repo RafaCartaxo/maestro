@@ -57,9 +57,24 @@ describe('ModelEffortPills', () => {
 
 		fireEvent.click(screen.getByText('gpt-5-mini'));
 
-		expect(screen.getByText('(default)')).toBeInTheDocument();
+		expect(screen.getByText('Auto')).toBeInTheDocument();
 		expect(onModelChange).toHaveBeenCalledWith('gpt-5-mini');
 		expect(setModelMenuOpen).toHaveBeenCalledWith(false);
+	});
+
+	it('shows the reported model without changing automatic selection', () => {
+		const onModelChange = vi.fn();
+		renderPills({
+			currentModel: undefined,
+			reportedModel: 'gpt-6.2-sol',
+			modelMenuOpen: true,
+			onModelChange,
+		});
+		expect(screen.getByTitle('Automatic · last reported model: gpt-6.2-sol')).toHaveTextContent(
+			'gpt-6.2-sol'
+		);
+		fireEvent.click(screen.getByRole('button', { name: 'Auto · gpt-6.2-sol' }));
+		expect(onModelChange).toHaveBeenCalledWith('');
 	});
 
 	it('hides effort pill when only default effort exists', () => {
