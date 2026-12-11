@@ -294,6 +294,33 @@ describe('history IPC handlers', () => {
 			expect(result.hasMore).toBe(true);
 		});
 
+		it('counts senders before pagination and can select a sender outside the first page', async () => {
+			vi.mocked(mockHistoryManager.getEntries).mockReturnValue([
+				createMockEntry({ id: 'recent', timestamp: 2000 }),
+				createMockEntry({
+					id: 'older',
+					timestamp: 1000,
+					userName: 'phone',
+					userDisplayName: 'Phone',
+				}),
+			]);
+			const handler = handlers.get('history:getAllPaginated')!;
+			const first = await handler({} as any, {
+				sessionId: 'session-1',
+				senderKey: null,
+				pagination: { limit: 1 },
+			});
+			expect(first.entries.map((entry: { id: string }) => entry.id)).toEqual(['recent']);
+			expect(first.senders).toContainEqual({ key: 'phone', count: 1, label: 'Phone' });
+			const selected = await handler({} as any, {
+				sessionId: 'session-1',
+				senderKey: 'phone',
+				pagination: { limit: 1 },
+			});
+			expect(selected.entries.map((entry: { id: string }) => entry.id)).toEqual(['older']);
+			expect(selected.total).toBe(1);
+		});
+
 		it('should return paginated entries filtered by project path', async () => {
 			// Handler delegates the per-project read through
 			// `getEntriesByProjectPathPaginated(undefined)`, then re-paginates

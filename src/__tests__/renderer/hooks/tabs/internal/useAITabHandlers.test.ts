@@ -391,7 +391,8 @@ describe('useAITabHandlers', () => {
 			'codex',
 			'/repo',
 			'agent-1',
-			true
+			true,
+			'test-session'
 		);
 		expect(getSession().aiTabs[0].starred).toBe(true);
 	});

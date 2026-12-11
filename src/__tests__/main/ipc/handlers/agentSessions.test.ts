@@ -200,39 +200,17 @@ describe('agentSessions IPC handlers', () => {
 			});
 		});
 
-		it('should pass sshRemoteId to storage when provided', async () => {
-			const mockResult = {
-				sessions: [{ sessionId: 'session-1' }],
-				hasMore: false,
-				totalCount: 1,
-				nextCursor: null,
-			};
-
-			const mockStorage = {
-				agentId: 'claude-code',
-				listSessionsPaginated: vi.fn().mockResolvedValue(mockResult),
-			};
-
-			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue(
-				mockStorage as unknown as agentSessionStorage.AgentSessionStorage
-			);
+		it('rejects an unavailable SSH remote without reading local sessions', async () => {
+			const listSessionsPaginated = vi.fn();
+			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue({
+				listSessionsPaginated,
+			} as unknown as agentSessionStorage.AgentSessionStorage);
 
 			const handler = handlers.get('agentSessions:listPaginated');
-			const result = await handler!(
-				{} as any,
-				'claude-code',
-				'/test',
-				{ limit: 10 },
-				'ssh-remote-1'
-			);
-
-			// Since no settings store is configured, sshConfig should be undefined
-			expect(mockStorage.listSessionsPaginated).toHaveBeenCalledWith(
-				'/test',
-				{ limit: 10 },
-				undefined
-			);
-			expect(result).toEqual(mockResult);
+			await expect(
+				handler!({} as any, 'claude-code', '/test', { limit: 10 }, 'ssh-remote-1')
+			).rejects.toThrow('SSH remote is unavailable');
+			expect(listSessionsPaginated).not.toHaveBeenCalled();
 		});
 	});
 
@@ -280,40 +258,24 @@ describe('agentSessions IPC handlers', () => {
 			expect(result).toEqual({ messages: [], total: 0, hasMore: false });
 		});
 
-		it('should pass sshRemoteId to storage when provided', async () => {
-			const mockResult = {
-				messages: [{ type: 'user', content: 'Hello' }],
-				total: 1,
-				hasMore: false,
-			};
-
-			const mockStorage = {
-				agentId: 'claude-code',
-				readSessionMessages: vi.fn().mockResolvedValue(mockResult),
-			};
-
-			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue(
-				mockStorage as unknown as agentSessionStorage.AgentSessionStorage
-			);
+		it('rejects an unavailable SSH remote without reading local sessions', async () => {
+			const readSessionMessages = vi.fn();
+			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue({
+				readSessionMessages,
+			} as unknown as agentSessionStorage.AgentSessionStorage);
 
 			const handler = handlers.get('agentSessions:read');
-			const result = await handler!(
-				{} as any,
-				'claude-code',
-				'/test',
-				'session-1',
-				{ offset: 0, limit: 20 },
-				'ssh-remote-1'
-			);
-
-			// Since no settings store is configured, sshConfig should be undefined
-			expect(mockStorage.readSessionMessages).toHaveBeenCalledWith(
-				'/test',
-				'session-1',
-				{ offset: 0, limit: 20 },
-				undefined
-			);
-			expect(result).toEqual(mockResult);
+			await expect(
+				handler!(
+					{} as any,
+					'claude-code',
+					'/test',
+					'session-1',
+					{ offset: 0, limit: 20 },
+					'ssh-remote-1'
+				)
+			).rejects.toThrow('SSH remote is unavailable');
+			expect(readSessionMessages).not.toHaveBeenCalled();
 		});
 	});
 
@@ -353,38 +315,17 @@ describe('agentSessions IPC handlers', () => {
 			expect(result).toEqual([]);
 		});
 
-		it('should pass sshRemoteId to storage when provided', async () => {
-			const mockResults = [
-				{
-					sessionId: 'session-1',
-					matchType: 'title' as const,
-					matchPreview: 'Hello...',
-					matchCount: 1,
-				},
-			];
-
-			const mockStorage = {
-				agentId: 'claude-code',
-				searchSessions: vi.fn().mockResolvedValue(mockResults),
-			};
-
-			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue(
-				mockStorage as unknown as agentSessionStorage.AgentSessionStorage
-			);
+		it('rejects an unavailable SSH remote without reading local sessions', async () => {
+			const searchSessions = vi.fn();
+			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue({
+				searchSessions,
+			} as unknown as agentSessionStorage.AgentSessionStorage);
 
 			const handler = handlers.get('agentSessions:search');
-			const result = await handler!(
-				{} as any,
-				'claude-code',
-				'/test',
-				'hello',
-				'all',
-				'ssh-remote-1'
-			);
-
-			// Since no settings store is configured, sshConfig should be undefined
-			expect(mockStorage.searchSessions).toHaveBeenCalledWith('/test', 'hello', 'all', undefined);
-			expect(result).toEqual(mockResults);
+			await expect(
+				handler!({} as any, 'claude-code', '/test', 'hello', 'all', 'ssh-remote-1')
+			).rejects.toThrow('SSH remote is unavailable');
+			expect(searchSessions).not.toHaveBeenCalled();
 		});
 	});
 

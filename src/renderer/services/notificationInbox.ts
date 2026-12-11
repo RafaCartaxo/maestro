@@ -1,5 +1,8 @@
 /** Shared entry activation and CLI history operations over the live notification store. */
-import { NOTIFICATION_HISTORY_PERSISTENCE_ERROR } from '../../shared/notificationInbox';
+import {
+	matchesNotificationOrigin,
+	NOTIFICATION_HISTORY_PERSISTENCE_ERROR,
+} from '../../shared/notificationInbox';
 import type {
 	NotificationInboxRequest,
 	NotificationInboxResult,
@@ -165,7 +168,9 @@ export async function performNotificationInboxAction(
 		expandedId: current.notificationCenterExpandedId,
 		unreadCount: selectUnreadNotificationCount(current),
 		notifications: current.history
-			.filter((n) => !request.unread || !n.read)
+			.filter(
+				(n) => (!request.unread || !n.read) && matchesNotificationOrigin(n.origin, request.origin)
+			)
 			.map(
 				({
 					id,
@@ -173,6 +178,7 @@ export async function performNotificationInboxAction(
 					message,
 					timestamp,
 					read,
+					origin,
 					project,
 					group,
 					tabName,
@@ -184,6 +190,7 @@ export async function performNotificationInboxAction(
 					message,
 					timestamp,
 					read,
+					origin,
 					project,
 					group,
 					tabName,

@@ -366,6 +366,7 @@ show
 	.command('agent <id>')
 	.description('Show agent details including history and usage stats')
 	.option('--json', 'Output as JSON (for scripting)')
+	.option('--sender <user>', 'Filter history by login name or unattributed')
 	.action(showAgent);
 
 show
@@ -2432,8 +2433,21 @@ inbox
 	.command('list')
 	.description('List retained notifications with stable IDs')
 	.option('--unread', 'Only list unread entries')
+	.option('--origin <origin>', 'Filter by User, Agent, Auto, Cue, or Unclassified')
 	.option('--json', 'Output as JSON')
-	.action((options) => notificationInbox({ action: 'list', unread: options.unread }, options));
+	.action((options) =>
+		notificationInbox(
+			{
+				action: 'list',
+				unread: options.unread,
+				origin:
+					options.origin?.toLowerCase() === 'unclassified'
+						? 'unclassified'
+						: options.origin?.toUpperCase(),
+			},
+			options
+		)
+	);
 for (const action of ['open', 'close', 'read-all', 'clear', 'collapse'] as const) {
 	inbox
 		.command(action)

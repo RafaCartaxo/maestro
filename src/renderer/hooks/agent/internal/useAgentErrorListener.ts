@@ -524,6 +524,7 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 
 					const errorTitle = getErrorTitleForType(agentError.type);
 					notifyToast({
+						origin: 'AUTO',
 						type: willAutoRetryBatch ? 'warning' : 'error',
 						title: willAutoRetryBatch
 							? `Auto Run: retrying (${errorTitle})`

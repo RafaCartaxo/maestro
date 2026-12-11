@@ -35,6 +35,7 @@ export interface CodexTokenCountInfo {
 	total_token_usage?: CodexUsageRecord | null;
 	last_token_usage?: CodexUsageRecord | null;
 	model_context_window?: number;
+	last_usage_includes_reasoning?: boolean;
 }
 
 /** Local rollout reading, including an API-equivalent estimate when calls were priceable. */
@@ -80,6 +81,14 @@ function num(value: unknown): number {
 	return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+/** Normalize output for both rollout formats and the live cost estimate. */
+export function codexOutputTokens(usage: CodexUsageRecord, includesReasoning?: boolean): number {
+	const output = num(usage.output_tokens);
+	const alreadyIncluded =
+		includesReasoning ?? usage.total_tokens === num(usage.input_tokens) + output;
+	return output + (alreadyIncluded ? 0 : num(usage.reasoning_output_tokens));
+}
+
 /**
  * Accumulates a Codex session's real token totals from its rollout events.
  *
@@ -96,10 +105,10 @@ export class CodexTokenCounts {
 	private previousTotal: CodexUsageRecord | null = null;
 
 	/** Add a per-turn usage record (`turn.completed.usage`). */
-	addTurn(usage: CodexUsageRecord | null | undefined): void {
+	addTurn(usage: CodexUsageRecord | null | undefined, includesReasoning?: boolean): void {
 		if (!usage) return;
 		this.input += num(usage.input_tokens);
-		this.output += num(usage.output_tokens) + num(usage.reasoning_output_tokens);
+		this.output += codexOutputTokens(usage, includesReasoning);
 		this.cached += num(usage.cached_input_tokens);
 		this.sawAny = true;
 	}
@@ -114,26 +123,30 @@ export class CodexTokenCounts {
 	addTokenCountEvent(info: CodexTokenCountInfo | null | undefined): void {
 		if (!info) return;
 
+		const total = info.total_token_usage;
+		const previous = this.previousTotal;
+		if (
+			total &&
+			previous &&
+			num(total.input_tokens) === num(previous.input_tokens) &&
+			num(total.output_tokens) === num(previous.output_tokens) &&
+			num(total.reasoning_output_tokens) === num(previous.reasoning_output_tokens) &&
+			num(total.cached_input_tokens) === num(previous.cached_input_tokens)
+		)
+			return;
+
 		if (info.last_token_usage) {
-			this.addTurn(info.last_token_usage);
-			// Keep the baseline current so a later event that drops
-			// `last_token_usage` still produces a correct delta.
-			if (info.total_token_usage) this.previousTotal = info.total_token_usage;
+			this.addTurn(info.last_token_usage, info.last_usage_includes_reasoning);
+			if (total) this.previousTotal = total;
 			return;
 		}
 
-		const total = info.total_token_usage;
 		if (!total) return;
-
-		const previous = this.previousTotal;
 		const restarted = previous !== null && num(total.input_tokens) < num(previous.input_tokens);
 		const base = restarted ? null : previous;
 
 		this.input += num(total.input_tokens) - num(base?.input_tokens);
-		this.output +=
-			num(total.output_tokens) -
-			num(base?.output_tokens) +
-			(num(total.reasoning_output_tokens) - num(base?.reasoning_output_tokens));
+		this.output += codexOutputTokens(total) - (base ? codexOutputTokens(base) : 0);
 		this.cached += num(total.cached_input_tokens) - num(base?.cached_input_tokens);
 		this.sawAny = true;
 		this.previousTotal = total;

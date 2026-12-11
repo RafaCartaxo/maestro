@@ -252,3 +252,15 @@ export function tokenUsageQueryForRange(
 	if (range === 'all') return {};
 	return { sinceMs: getTimeRangeStart(range, nowMs) };
 }
+
+/** Historical metrics carried alongside a provider session summary. */
+export interface SessionUsageDetails {
+	toolCallCount?: number;
+	costEstimated?: boolean;
+	costPartial?: boolean;
+	/** Last measurable call in the parent conversation, never the accumulated totals. */
+	lastContext?: {
+		tokens: number;
+		window?: number;
+	};
+}

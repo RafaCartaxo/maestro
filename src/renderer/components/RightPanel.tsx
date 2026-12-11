@@ -136,7 +136,6 @@ interface RightPanelProps {
 	onSkipCurrentDocument?: () => void;
 	onAbortBatchOnError?: () => void;
 	onResumeAfterError?: () => void;
-	onJumpToAgentSession?: (agentSessionId: string) => void;
 	onResumeSession?: (agentSessionId: string) => void;
 	onOpenSessionAsTab?: (agentSessionId: string, projectPath?: string, sessionName?: string) => void;
 
@@ -247,7 +246,6 @@ export const RightPanel = memo(
 			onSkipCurrentDocument,
 			onAbortBatchOnError,
 			onResumeAfterError,
-			onJumpToAgentSession,
 			onResumeSession,
 			onOpenSessionAsTab,
 			onOpenAboutModal,
@@ -682,10 +680,10 @@ export const RightPanel = memo(
 					{activeRightTab === 'history' && (
 						<div data-tour="history-panel" className="h-full">
 							<HistoryPanel
+								key={session.id}
 								ref={historyPanelRef}
 								session={session}
 								theme={theme}
-								onJumpToAgentSession={onJumpToAgentSession}
 								onResumeSession={onResumeSession}
 								onOpenSessionAsTab={onOpenSessionAsTab}
 								onOpenAboutModal={onOpenAboutModal}

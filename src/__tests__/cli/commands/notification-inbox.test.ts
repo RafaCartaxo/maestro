@@ -21,9 +21,9 @@ describe('notification inbox CLI', () => {
 			notifications: [{ id: 'n1', read: false }],
 		};
 		sendCommand.mockResolvedValue(result);
-		await notificationInbox({ action: 'list', unread: true }, { json: true });
+		await notificationInbox({ action: 'list', unread: true, origin: 'CUE' }, { json: true });
 		expect(sendCommand).toHaveBeenCalledWith(
-			{ type: 'notification_inbox', action: 'list', unread: true },
+			{ type: 'notification_inbox', action: 'list', unread: true, origin: 'CUE' },
 			'notification_inbox_result'
 		);
 		expect(console.log).toHaveBeenCalledWith(JSON.stringify(result));

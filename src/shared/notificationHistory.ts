@@ -1,3 +1,4 @@
+import { isHistoryEntryType } from './history';
 import { parseToastClickAction, type ToastClickAction } from './toastClickAction';
 
 /**
@@ -19,6 +20,7 @@ export type ToastColor = 'green' | 'yellow' | 'orange' | 'red' | 'theme';
 export type ToastType = 'success' | 'info' | 'warning' | 'error';
 
 export interface ToastData {
+	origin?: import('./types').HistoryEntryType;
 	id: string;
 	/** Resolved color used for icon, accent, and progress bar. */
 	color: ToastColor;
@@ -107,6 +109,7 @@ function isNotificationRecord(value: unknown): value is NotificationHistoryRecor
 		) &&
 		v.onClick === undefined &&
 		!parseToastClickAction(v.clickAction).error &&
+		(v.origin === undefined || isHistoryEntryType(v.origin)) &&
 		typeof v.read === 'boolean'
 	);
 }

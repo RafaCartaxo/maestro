@@ -120,12 +120,12 @@ describe('SessionListStatsBar', () => {
 		expect(screen.getByText(/\$0\.00/)).toBeTruthy();
 	});
 
-	it('hides cost when totalCost is 0 AND isComplete', () => {
+	it('hides cost when the estimate is unavailable', () => {
 		const { container } = render(
 			<SessionListStatsBar
 				loading={false}
 				sessionsCount={5}
-				stats={makeStats({ totalCost: 0, isComplete: true })}
+				stats={makeStats({ totalCost: undefined, isComplete: true })}
 				sessionSinceDate={null}
 				theme={theme}
 			/>
@@ -198,7 +198,7 @@ describe('SessionListStatsBar layout', () => {
 		expect(screen.getByText('30 messages').parentElement).toHaveClass('whitespace-nowrap');
 	});
 
-	it('breaks the token total down by kind on hover, including tokens with no record of their kind', () => {
+	it('breaks the token total down by kind on hover', () => {
 		render(
 			<SessionListStatsBar
 				loading={false}
@@ -211,7 +211,6 @@ describe('SessionListStatsBar layout', () => {
 						cacheReadTokens: 1_000_000,
 						cacheCreationTokens: 97_000,
 					},
-					unsplitTokens: 200_000,
 				})}
 				sessionSinceDate={null}
 				theme={theme}
@@ -219,8 +218,7 @@ describe('SessionListStatsBar layout', () => {
 		);
 		const title = screen.getByTestId('session-stats-tokens').getAttribute('title') ?? '';
 		expect(title).toMatch(/Cache reads 1(\.0)?M/);
-		expect(title).toContain('Input');
+		expect(title).toContain('Uncached input');
 		expect(title).toContain('Cache writes');
-		expect(title).toMatch(/Archived sessions, no breakdown 200(\.0)?K/);
 	});
 });

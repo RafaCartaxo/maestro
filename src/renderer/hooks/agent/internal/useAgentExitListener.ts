@@ -902,6 +902,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 					const historyOnly = !!queuedItemToProcess || isViewingCompletedTab;
 					notifyToast({
 						historyOnly,
+						origin: 'USER',
 						type: 'success',
 						title: toastData!.title,
 						message: toastData!.summary,

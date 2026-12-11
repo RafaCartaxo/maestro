@@ -120,7 +120,8 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 
 	abstract listSessions(
 		projectPath: string,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): Promise<AgentSessionInfo[]>;
 
 	abstract readSessionMessages(
@@ -156,7 +157,8 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 	protected abstract getSearchableMessages(
 		sessionId: string,
 		projectPath: string,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): Promise<SearchableMessage[]>;
 
 	/**
@@ -180,20 +182,26 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 		projectPath: string,
 		query: string,
 		searchMode: SessionSearchMode,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): Promise<SessionSearchResult[]> {
 		if (!query.trim()) {
 			return [];
 		}
 
-		const sessions = await this.listSessions(projectPath, sshConfig);
+		const sessions = await this.listSessions(projectPath, sshConfig, configDir);
 		const searchLower = query.toLowerCase();
 		const results: SessionSearchResult[] = [];
 
 		for (const session of sessions) {
 			let messages: SearchableMessage[];
 			try {
-				messages = await this.getSearchableMessages(session.sessionId, projectPath, sshConfig);
+				messages = await this.getSearchableMessages(
+					session.sessionId,
+					projectPath,
+					sshConfig,
+					configDir
+				);
 			} catch (error) {
 				const errMsg = error instanceof Error ? error.message : String(error);
 				logger.warn(

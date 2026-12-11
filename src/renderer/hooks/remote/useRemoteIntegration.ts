@@ -264,7 +264,7 @@ async function buildSessionGistBody(session: Session, agentSessionId: string): P
 			session.toolType,
 			projectPathForSessions,
 			agentSessionId,
-			{ offset: 0, limit: GIST_SESSION_MESSAGE_LIMIT },
+			{ offset: 0, limit: GIST_SESSION_MESSAGE_LIMIT, ownerAgentId: session.id },
 			sshRemoteId
 		);
 	} catch {
@@ -1333,6 +1333,7 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 	useEffect(() => {
 		const unsubscribe = window.maestro.process.onRemoteNotifyToast((params) => {
 			const {
+				origin,
 				title,
 				message,
 				color,
@@ -1367,6 +1368,7 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 				}
 			}
 			notifyToast({
+				origin,
 				color,
 				title,
 				message,

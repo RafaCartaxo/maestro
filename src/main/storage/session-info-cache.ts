@@ -52,7 +52,7 @@ const LOG_CONTEXT = '[SessionInfoCache]';
  * v4: Claude messages counted as prompts and responses, not transcript lines.
  * v5: Claude sessions carry per-call token speed buckets (`speed`).
  */
-export const SESSION_INFO_CACHE_VERSION = 5;
+export const SESSION_INFO_CACHE_VERSION = 6;
 
 /** One source file to resolve: its identity within the scope plus its fingerprint. */
 export interface SessionFileRef {

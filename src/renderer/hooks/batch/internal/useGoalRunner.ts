@@ -231,6 +231,7 @@ export function useGoalRunner({
 					{ sessionId }
 				);
 				notifyToast({
+					origin: 'AUTO',
 					type: 'warning',
 					title: 'Auto Run Disabled',
 					message: 'Auto Run is disabled. Enable it in Settings to use this feature.',
@@ -290,6 +291,7 @@ export function useGoalRunner({
 					error: String(err),
 				});
 				notifyToast({
+					origin: 'AUTO',
 					type: 'error',
 					title: 'Goal Run Failed',
 					message: 'Could not load the Goal-Driven Auto Run prompt.',
@@ -335,6 +337,7 @@ export function useGoalRunner({
 			if (!claimedStart) {
 				timeTracking.stopTracking(sessionId);
 				notifyToast({
+					origin: 'AUTO',
 					type: 'warning',
 					title: 'Auto Run Already Active',
 					message: 'Another Maestro window already started Auto Run for this agent.',
@@ -418,6 +421,7 @@ export function useGoalRunner({
 				? truncateCommand(goalConfig.exitCriteria, 140)
 				: '';
 			notifyToast({
+				origin: 'AUTO',
 				type: 'info',
 				title: 'Goal-Driven Auto Run Started',
 				message: exitPreview ? `Goal: ${goalPreview} · Exit: ${exitPreview}` : goalPreview,

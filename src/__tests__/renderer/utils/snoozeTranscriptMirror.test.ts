@@ -65,7 +65,14 @@ describe('mirrorSnoozedTranscript', () => {
 	it('takes a copy for a snoozed conversation', () => {
 		mirrorSnoozedTranscript(session(), aiEntry());
 		expect(snapshot()).toHaveBeenCalledTimes(1);
-		expect(snapshot()).toHaveBeenCalledWith('claude-code', '/repo', 'sess-a', 'Alpha', 'snoozed');
+		expect(snapshot()).toHaveBeenCalledWith(
+			'claude-code',
+			'/repo',
+			'sess-a',
+			'Alpha',
+			'snoozed',
+			'session-1'
+		);
 	});
 
 	it('takes one copy per AI pane of a parked group', () => {

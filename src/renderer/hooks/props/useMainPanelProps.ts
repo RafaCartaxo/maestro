@@ -1,3 +1,4 @@
+import type { UseAgentSessionManagementReturn } from '../agent/useAgentSessionManagement';
 /**
  * useMainPanelProps Hook
  *
@@ -16,8 +17,6 @@ import type {
 	Session,
 	Theme,
 	BatchRunState,
-	LogEntry,
-	UsageStats,
 	AITab,
 	AgentError,
 	QueuedItem,
@@ -129,13 +128,7 @@ export interface UseMainPanelPropsDeps {
 	terminalOutputRef: React.RefObject<HTMLDivElement>;
 
 	// Handlers (should be memoized with useCallback at definition site)
-	handleResumeSession: (
-		agentSessionId: string,
-		messages: LogEntry[],
-		sessionName?: string,
-		starred?: boolean,
-		usageStats?: UsageStats
-	) => void;
+	handleResumeSession: UseAgentSessionManagementReturn['handleResumeSession'];
 	handleNewAgentSession: () => void;
 	toggleInputMode: () => void;
 	processInput: () => void;

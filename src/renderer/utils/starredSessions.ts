@@ -41,12 +41,18 @@ export function persistTabStarred(session: Session, tab: AITab, starred: boolean
 	const agentId = session.toolType || 'claude-code';
 	const persist =
 		agentId === 'claude-code'
-			? window.maestro.claude.updateSessionStarred(session.projectRoot, tab.agentSessionId, starred)
+			? window.maestro.claude.updateSessionStarred(
+					session.projectRoot,
+					tab.agentSessionId,
+					starred,
+					session.id
+				)
 			: window.maestro.agentSessions.setSessionStarred(
 					agentId,
 					session.projectRoot,
 					tab.agentSessionId,
-					starred
+					starred,
+					session.id
 				);
 
 	persist

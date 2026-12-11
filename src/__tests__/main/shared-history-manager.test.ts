@@ -159,6 +159,7 @@ describe('SharedHistoryManager', () => {
 				JSON.stringify({
 					id: 'remote-1',
 					type: 'AUTO',
+					sourceAgentName: 'Caller',
 					timestamp: 1000,
 					summary: 'remote',
 					projectPath: '/test',
@@ -171,6 +172,7 @@ describe('SharedHistoryManager', () => {
 			expect(entries).toHaveLength(1);
 			expect(entries[0].id).toBe('remote-1');
 			expect(entries[0].hostname).toBe('other-host');
+			expect(entries[0].type).toBe('AGENT');
 		});
 
 		it('should skip malformed JSONL lines gracefully', () => {

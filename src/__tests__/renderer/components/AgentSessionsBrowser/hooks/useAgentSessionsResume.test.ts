@@ -1,11 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useAgentSessionsResume } from '../../../../../renderer/components/AgentSessionsBrowser/hooks/useAgentSessionsResume';
 import { FALLBACK_CONTEXT_WINDOW } from '../../../../../shared/agentConstants';
-import type {
-	AgentSession,
-	SessionMessage,
-} from '../../../../../renderer/hooks/agent/useSessionViewer';
+import type { AgentSession } from '../../../../../renderer/hooks/agent/useSessionViewer';
 
 function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
 	return {
@@ -26,22 +23,12 @@ function makeSession(overrides: Partial<AgentSession> = {}): AgentSession {
 	};
 }
 
-function makeMsg(overrides: Partial<SessionMessage> = {}): SessionMessage {
-	return {
-		type: 'user',
-		content: 'hello',
-		timestamp: '2024-01-01T10:00:00Z',
-		uuid: 'u1',
-		...overrides,
-	};
-}
-
 describe('useAgentSessionsResume', () => {
 	const onResumeSession = vi.fn();
 	const onClose = vi.fn();
 
 	beforeEach(() => {
-		onResumeSession.mockClear();
+		onResumeSession.mockReset().mockResolvedValue(true);
 		onClose.mockClear();
 	});
 
@@ -49,7 +36,7 @@ describe('useAgentSessionsResume', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: null,
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -59,63 +46,33 @@ describe('useAgentSessionsResume', () => {
 		expect(onResumeSession).not.toHaveBeenCalled();
 	});
 
-	it('handleResume converts messages via messagesToLogEntries', () => {
-		const messages = [makeMsg({ uuid: 'u1', type: 'user', content: 'ask' })];
-		const { result } = renderHook(() =>
-			useAgentSessionsResume({
-				viewingSession: makeSession(),
-				messages,
-				starredSessions: new Set(),
-				onResumeSession,
-				onClose,
-			})
-		);
-		result.current.handleResume();
-		const logEntries = onResumeSession.mock.calls[0][1];
-		expect(logEntries).toHaveLength(1);
-		expect(logEntries[0].source).toBe('user');
-		expect(logEntries[0].text).toBe('ask');
-	});
-
-	it('handleResume filters out tool-call messages', () => {
-		const messages = [
-			makeMsg({ uuid: 'u1', type: 'user', content: 'ask' }),
-			makeMsg({ uuid: 'u2', type: 'assistant', toolUse: [{ name: 'bash' }] }),
-			makeMsg({ uuid: 'u3', type: 'assistant', content: 'response' }),
-		];
-		const { result } = renderHook(() =>
-			useAgentSessionsResume({
-				viewingSession: makeSession(),
-				messages,
-				starredSessions: new Set(),
-				onResumeSession,
-				onClose,
-			})
-		);
-		result.current.handleResume();
-		const logEntries = onResumeSession.mock.calls[0][1];
-		expect(logEntries).toHaveLength(2);
-	});
-
 	it('handleResume preserves sessionName from viewingSession', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: makeSession({ sessionName: 'My Work' }),
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
 			})
 		);
 		result.current.handleResume();
-		expect(onResumeSession).toHaveBeenCalledWith('sess-1', [], 'My Work', false, undefined);
+		expect(onResumeSession).toHaveBeenCalledWith(
+			'sess-1',
+			undefined,
+			'My Work',
+			false,
+			undefined,
+			undefined,
+			{ targetSessionId: 'owner-1' }
+		);
 	});
 
 	it('handleResume preserves starred from starredSessions Set', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: makeSession(),
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(['sess-1']),
 				onResumeSession,
 				onClose,
@@ -129,7 +86,7 @@ describe('useAgentSessionsResume', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: makeSession({ costUsd: 2.5 }),
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -142,25 +99,64 @@ describe('useAgentSessionsResume', () => {
 		expect(usageStats?.inputTokens).toBe(0);
 	});
 
-	it('handleResume calls onClose after onResumeSession', () => {
+	it('handleResume calls onClose after onResumeSession', async () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: makeSession(),
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
 			})
 		);
 		result.current.handleResume();
-		expect(onClose).toHaveBeenCalled();
+		await waitFor(() => expect(onClose).toHaveBeenCalled());
+	});
+
+	it('keeps the browser open when the session is unavailable', async () => {
+		onResumeSession.mockResolvedValueOnce(false);
+		const { result } = renderHook(() =>
+			useAgentSessionsResume({
+				viewingSession: makeSession(),
+				ownerAgentId: 'owner-1',
+				starredSessions: new Set(),
+				onResumeSession,
+				onClose,
+			})
+		);
+		result.current.handleResume();
+		await Promise.resolve();
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('does not close the next agent browser when a previous resume finishes', async () => {
+		let finish!: (result: boolean) => void;
+		onResumeSession.mockReturnValueOnce(
+			new Promise<boolean>((resolve) => {
+				finish = resolve;
+			})
+		);
+		const { result, unmount } = renderHook(() =>
+			useAgentSessionsResume({
+				viewingSession: makeSession(),
+				ownerAgentId: 'owner-1',
+				starredSessions: new Set(),
+				onResumeSession,
+				onClose,
+			})
+		);
+		result.current.handleResume();
+		unmount();
+		finish(true);
+		await Promise.resolve();
+		expect(onClose).not.toHaveBeenCalled();
 	});
 
 	it('handleResume passes undefined usageStats when no cost', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: makeSession({ costUsd: undefined }),
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -170,12 +166,12 @@ describe('useAgentSessionsResume', () => {
 		expect(onResumeSession.mock.calls[0][4]).toBeUndefined();
 	});
 
-	it('handleQuickResume passes empty messages array', () => {
+	it('handleQuickResume loads messages through the same resume path as the detail', () => {
 		const session = makeSession();
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: null,
-				messages: [makeMsg()],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -183,7 +179,8 @@ describe('useAgentSessionsResume', () => {
 		);
 		const e = { stopPropagation: vi.fn() } as any;
 		result.current.handleQuickResume(session, e);
-		expect(onResumeSession.mock.calls[0][1]).toEqual([]);
+		expect(onResumeSession.mock.calls[0][1]).toBeUndefined();
+		expect(onResumeSession.mock.calls[0][6]).toEqual({ targetSessionId: 'owner-1' });
 	});
 
 	it('handleQuickResume stops propagation', () => {
@@ -191,7 +188,7 @@ describe('useAgentSessionsResume', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: null,
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -207,7 +204,7 @@ describe('useAgentSessionsResume', () => {
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: null,
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(['my-sess']),
 				onResumeSession,
 				onClose,
@@ -218,12 +215,12 @@ describe('useAgentSessionsResume', () => {
 		expect(onResumeSession.mock.calls[0][3]).toBe(true);
 	});
 
-	it('handleQuickResume calls onResumeSession + onClose', () => {
+	it('handleQuickResume calls onResumeSession + onClose', async () => {
 		const session = makeSession();
 		const { result } = renderHook(() =>
 			useAgentSessionsResume({
 				viewingSession: null,
-				messages: [],
+				ownerAgentId: 'owner-1',
 				starredSessions: new Set(),
 				onResumeSession,
 				onClose,
@@ -232,6 +229,6 @@ describe('useAgentSessionsResume', () => {
 		const e = { stopPropagation: vi.fn() } as any;
 		result.current.handleQuickResume(session, e);
 		expect(onResumeSession).toHaveBeenCalled();
-		expect(onClose).toHaveBeenCalled();
+		await waitFor(() => expect(onClose).toHaveBeenCalled());
 	});
 });

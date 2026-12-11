@@ -115,6 +115,13 @@ describe('notification inbox operations', () => {
 		}
 	);
 
+	it('lists the same origin subset as the notification center', async () => {
+		const cue = notifyToast({ title: 'Cue', message: '', origin: 'CUE', historyOnly: true });
+		notifyToast({ title: 'Older notification', message: '', historyOnly: true });
+		const result = await performNotificationInboxAction({ action: 'list', origin: 'CUE' });
+		expect(result.notifications).toEqual([expect.objectContaining({ id: cue, origin: 'CUE' })]);
+	});
+
 	it('keeps browser source navigation local instead of focusing the desktop host', async () => {
 		vi.mocked(isWebDesktop).mockReturnValue(true);
 		useSessionStore.setState({ sessions: [createMockSession({ id: 'source', name: 'Source' })] });

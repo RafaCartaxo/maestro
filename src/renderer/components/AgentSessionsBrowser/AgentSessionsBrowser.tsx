@@ -11,7 +11,7 @@ import {
 	useClickOutside,
 } from '../../hooks';
 import type { AgentSessionsBrowserProps } from './types';
-import { resolveSessionProjectPath } from './utils/sessionProjectPath';
+import { resolveSessionProjectPath, type SessionProjectPath } from './utils/sessionProjectPath';
 import { useAgentSessionsAggregateStats } from './hooks/useAgentSessionsAggregateStats';
 import { useAgentSessionsSearch } from './hooks/useAgentSessionsSearch';
 import { useAgentSessionsRename } from './hooks/useAgentSessionsRename';
@@ -30,9 +30,24 @@ import { SessionListView } from './components/SessionListView';
 import type { SearchMode } from './types';
 import { FIXED_SHORTCUTS } from '../../constants/shortcuts';
 import { eventMatchesShortcutKeys } from '../../utils/shortcutMatch';
+import { getProviderProfileConfig } from '../../../shared/providerProfiles';
 import { trackShortcutUsage } from '../../utils/shortcutTracking';
 
-export function AgentSessionsBrowser({
+export function AgentSessionsBrowser(props: AgentSessionsBrowserProps) {
+	const { activeSession } = props;
+	const scope = resolveSessionProjectPath(activeSession);
+	const accountVariable = activeSession && getProviderProfileConfig(activeSession.toolType)?.envVar;
+	const key = JSON.stringify([
+		activeSession?.id,
+		activeSession?.toolType,
+		scope.projectPathForSessions,
+		scope.sshRemoteId,
+		accountVariable ? activeSession?.customEnvVars?.[accountVariable] : undefined,
+	]);
+	return <ScopedAgentSessionsBrowser key={key} {...props} {...scope} />;
+}
+
+function ScopedAgentSessionsBrowser({
 	theme,
 	activeSession,
 	activeAgentSessionId,
@@ -40,14 +55,16 @@ export function AgentSessionsBrowser({
 	onResumeSession,
 	onNewSession,
 	onUpdateTab,
-}: AgentSessionsBrowserProps) {
+	projectPathForSessions,
+	sshRemoteId,
+}: AgentSessionsBrowserProps & SessionProjectPath) {
 	const agentId = activeSession?.toolType || 'claude-code';
-	const { projectPathForSessions, sshRemoteId } = resolveSessionProjectPath(activeSession);
 
 	const {
 		viewingSession,
 		messages,
 		messagesLoading,
+		messagesError,
 		hasMoreMessages,
 		totalMessages,
 		messagesContainerRef,
@@ -56,7 +73,12 @@ export function AgentSessionsBrowser({
 		handleMessagesScroll,
 		clearViewingSession,
 		setViewingSession,
-	} = useSessionViewer({ cwd: projectPathForSessions, agentId, sshRemoteId });
+	} = useSessionViewer({
+		cwd: projectPathForSessions,
+		agentId,
+		sshRemoteId,
+		ownerAgentId: activeSession?.id,
+	});
 
 	const { starredSessions, setStarredSessions, toggleStar } = useAgentSessionsStar({
 		activeSession,
@@ -105,9 +127,7 @@ export function AgentSessionsBrowser({
 		setSelectedIndex(0);
 	}, []);
 
-	const { stats } = useAgentSessionsAggregateStats({
-		projectRoot: activeSession?.projectRoot,
-		projectPathForSessions,
+	const stats = useAgentSessionsAggregateStats({
 		agentId,
 		sessions,
 		loading,
@@ -120,6 +140,7 @@ export function AgentSessionsBrowser({
 		projectPathForSessions,
 		agentId,
 		sshRemoteId,
+		ownerAgentId: activeSession?.id,
 	});
 
 	const {
@@ -185,7 +206,7 @@ export function AgentSessionsBrowser({
 
 	const { handleResume, handleQuickResume } = useAgentSessionsResume({
 		viewingSession,
-		messages,
+		ownerAgentId: activeSession?.id,
 		starredSessions,
 		onResumeSession,
 		onClose,
@@ -292,10 +313,7 @@ export function AgentSessionsBrowser({
 		{ target: document }
 	);
 
-	const sessionSinceDate =
-		typeof activeSession?.createdAt === 'number' && activeSession.createdAt > 0
-			? new Date(activeSession.createdAt)
-			: stats.oldestSession;
+	const sessionSinceDate = stats.oldestSession;
 
 	const handleGraphBarClick = useCallback(
 		(bucketStart: number, bucketEnd: number) => {
@@ -392,10 +410,15 @@ export function AgentSessionsBrowser({
 
 			{viewingSession ? (
 				<div className="flex-1 flex flex-col overflow-hidden">
-					<SessionDetailStatsPanel viewingSession={viewingSession} theme={theme} />
+					<SessionDetailStatsPanel
+						viewingSession={viewingSession}
+						agentId={agentId}
+						theme={theme}
+					/>
 					<SessionMessagesView
 						messages={messages}
 						messagesLoading={messagesLoading}
+						messagesError={messagesError}
 						hasMoreMessages={hasMoreMessages}
 						theme={theme}
 						messagesContainerRef={messagesContainerRef}

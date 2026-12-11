@@ -10,7 +10,10 @@ export interface SessionProjectPath {
 export function resolveSessionProjectPath(activeSession: Session | undefined): SessionProjectPath {
 	// Never read `sshRemoteId` alone: it is runtime-only, cleared on restart and
 	// set again only when the agent next spawns.
-	const sshRemoteId = getSessionSshRemoteId(activeSession);
+	const sshRemoteId =
+		activeSession?.sessionSshRemoteConfig?.enabled === false
+			? undefined
+			: getSessionSshRemoteId(activeSession);
 	const isRemoteSession = !!sshRemoteId;
 
 	// For SSH sessions, Claude Code stores sessions based on the REMOTE path, not the local

@@ -1,3 +1,5 @@
+import type { HistoryEntryType } from './types';
+
 /** Shared warning for failed history writes, including a clear that could not be saved. */
 export const NOTIFICATION_HISTORY_PERSISTENCE_ERROR =
 	'Notification history could not be saved. Changes may be lost after restart.';
@@ -21,6 +23,7 @@ export interface NotificationInboxRequest {
 	action: NotificationInboxAction;
 	id?: string;
 	unread?: boolean;
+	origin?: HistoryEntryType | 'unclassified';
 }
 /** Serializable snapshot, without renderer callbacks or transient toast settings. */
 export interface NotificationInboxEntry {
@@ -29,6 +32,7 @@ export interface NotificationInboxEntry {
 	message: string;
 	timestamp: number;
 	read: boolean;
+	origin?: HistoryEntryType;
 	project?: string;
 	group?: string;
 	tabName?: string;
@@ -43,4 +47,11 @@ export interface NotificationInboxResult {
 	unreadCount?: number;
 	historyPersistenceFailed?: boolean;
 	notifications?: NotificationInboxEntry[];
+}
+
+export function matchesNotificationOrigin(
+	origin: HistoryEntryType | undefined,
+	filter: NotificationInboxRequest['origin']
+): boolean {
+	return filter === undefined || (origin ?? 'unclassified') === filter;
 }

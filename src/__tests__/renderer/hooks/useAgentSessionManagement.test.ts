@@ -93,7 +93,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef,
 				defaultSaveToHistory: true,
 			})
@@ -145,7 +144,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef,
 				defaultSaveToHistory: false,
 			})
@@ -187,7 +185,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef,
 				defaultSaveToHistory: false,
 			})
@@ -225,7 +222,6 @@ describe('useAgentSessionManagement', () => {
 				useAgentSessionManagement({
 					setSessions: vi.fn(),
 					setActiveAgentSessionId: vi.fn(),
-					setAgentSessionsOpen: vi.fn(),
 					rightPanelRef: createRightPanelRef(),
 					defaultSaveToHistory: false,
 				})
@@ -301,7 +297,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId,
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -342,7 +337,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -398,7 +392,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId,
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -450,7 +443,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -500,7 +492,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -541,7 +532,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -562,7 +552,7 @@ describe('useAgentSessionManagement', () => {
 			'claude-code',
 			'/remote/project',
 			'agent-remote',
-			{ offset: 0, limit: 500 },
+			{ offset: 0, limit: 500, ownerAgentId: 'session-1' },
 			'studio'
 		);
 	});
@@ -599,7 +589,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId,
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -613,7 +602,7 @@ describe('useAgentSessionManagement', () => {
 			'claude-code',
 			'/test/project',
 			'agent-456',
-			{ offset: 0, limit: 500 },
+			{ offset: 0, limit: 500, ownerAgentId: 'session-1' },
 			undefined
 		);
 		expect(window.maestro.claude.getSessionOrigins).toHaveBeenCalledOnce();
@@ -686,7 +675,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId,
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -718,7 +706,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -789,7 +776,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId,
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -828,7 +814,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 				showFlash,
@@ -880,7 +865,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions,
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 				showFlash,
@@ -912,7 +896,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 			})
@@ -941,7 +924,6 @@ describe('useAgentSessionManagement', () => {
 			useAgentSessionManagement({
 				setSessions: vi.fn(),
 				setActiveAgentSessionId: vi.fn(),
-				setAgentSessionsOpen: vi.fn(),
 				rightPanelRef: createRightPanelRef(),
 				defaultSaveToHistory: true,
 				showFlash,
@@ -1000,7 +982,6 @@ describe('useAgentSessionManagement', () => {
 				useAgentSessionManagement({
 					setSessions: vi.fn(),
 					setActiveAgentSessionId,
-					setAgentSessionsOpen: vi.fn(),
 					rightPanelRef: createRightPanelRef(),
 					defaultSaveToHistory: true,
 					defaultShowThinking: 'off',
@@ -1026,10 +1007,10 @@ describe('useAgentSessionManagement', () => {
 				'codex',
 				'/target/project',
 				'agent-x',
-				{ offset: 0, limit: 500 },
+				{ offset: 0, limit: 500, ownerAgentId: 'target-agent' },
 				undefined
 			);
-			expect(setActiveAgentSessionId).toHaveBeenCalledWith('agent-x');
+			expect(setActiveAgentSessionId).not.toHaveBeenCalled();
 		} finally {
 			useSessionStore.setState({ sessions: previousStore.sessions });
 		}

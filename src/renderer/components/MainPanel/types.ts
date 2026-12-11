@@ -1,3 +1,4 @@
+import type { UseAgentSessionManagementReturn } from '../../hooks/agent/useAgentSessionManagement';
 import type React from 'react';
 import type {
 	Theme,
@@ -100,13 +101,7 @@ export interface MainPanelProps {
 	setAgentSessionsOpen: (open: boolean) => void;
 	setMemoryViewerOpen: (open: boolean) => void;
 	setActiveAgentSessionId: (id: string | null) => void;
-	onResumeAgentSession: (
-		agentSessionId: string,
-		messages: import('../../types').LogEntry[],
-		sessionName?: string,
-		starred?: boolean,
-		usageStats?: import('../../types').UsageStats
-	) => void;
+	onResumeAgentSession: UseAgentSessionManagementReturn['handleResumeSession'];
 	onNewAgentSession: () => void;
 	setInputValue: (value: string) => void;
 	setStagedImages: React.Dispatch<React.SetStateAction<string[]>>;

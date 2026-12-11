@@ -76,8 +76,6 @@ export interface UseAgentSessionManagementDeps {
 	setSessions: React.Dispatch<React.SetStateAction<Session[]>>;
 	/** Agent session ID setter */
 	setActiveAgentSessionId: (id: string | null) => void;
-	/** Agent sessions browser open state setter */
-	setAgentSessionsOpen: (open: boolean) => void;
 	/** Ref to the right panel for refreshing history */
 	rightPanelRef: React.RefObject<RightPanelHandle | null>;
 	/** Default value for saveToHistory on new tabs */
@@ -96,8 +94,6 @@ export interface UseAgentSessionManagementReturn {
 	addHistoryEntry: (entry: HistoryEntryInput) => Promise<void>;
 	/** Ref to addHistoryEntry for use in callbacks that need latest version */
 	addHistoryEntryRef: React.MutableRefObject<((entry: HistoryEntryInput) => Promise<void>) | null>;
-	/** Jump to a specific agent session in the browser */
-	handleJumpToAgentSession: (agentSessionId: string) => void;
 	/**
 	 * Resume a Agent session, opening as a new tab or switching to existing.
 	 * Resolves to `true` when a tab was opened or switched, `false` when the
@@ -139,7 +135,6 @@ export interface ResumeSessionOptions {
  *
  * Handles:
  * - Adding history entries with session metadata
- * - Jumping to Agent sessions in the browser
  * - Resuming saved Agent sessions as tabs
  *
  * The active session is not passed in as a dep; each callback resolves it
@@ -155,7 +150,6 @@ export function useAgentSessionManagement(
 	const {
 		setSessions,
 		setActiveAgentSessionId,
-		setAgentSessionsOpen,
 		rightPanelRef,
 		defaultSaveToHistory,
 		defaultShowThinking,
@@ -268,23 +262,6 @@ export function useAgentSessionManagement(
 	);
 
 	/**
-	 * Jump to a specific agent session in the agent sessions browser.
-	 */
-	const handleJumpToAgentSession = useCallback(
-		(agentSessionId: string) => {
-			const activeSession = selectActiveSession(useSessionStore.getState());
-
-			// Set the agent session ID and load its messages
-			if (activeSession) {
-				setActiveAgentSessionId(agentSessionId);
-				// Open the agent sessions browser to show the selected session
-				setAgentSessionsOpen(true);
-			}
-		},
-		[setActiveAgentSessionId, setAgentSessionsOpen]
-	);
-
-	/**
 	 * Resume an agent session - opens as a new tab or switches to existing tab.
 	 * Loads messages from the session and looks up metadata (starred, name).
 	 */
@@ -335,7 +312,7 @@ export function useAgentSessionManagement(
 				setSessions((prev) =>
 					prev.map((s) => (s.id === targetSession.id ? focusAiTabInSession(s, existingTab.id) : s))
 				);
-				setActiveAgentSessionId(agentSessionId);
+				if (!opts?.targetSessionId) setActiveAgentSessionId(agentSessionId);
 				return true;
 			}
 
@@ -353,7 +330,7 @@ export function useAgentSessionManagement(
 						agentId,
 						resolvedProjectRoot,
 						agentSessionId,
-						{ offset: 0, limit: TRANSCRIPT_RESUME_READ_LIMIT },
+						{ offset: 0, limit: TRANSCRIPT_RESUME_READ_LIMIT, ownerAgentId: targetSession.id },
 						sshRemoteId
 					);
 
@@ -430,6 +407,17 @@ export function useAgentSessionManagement(
 					};
 				}
 
+				const currentTarget = selectSessionById(targetSession.id)(useSessionStore.getState());
+				const currentScope = resolveSessionProjectPath(currentTarget);
+				if (
+					!currentTarget ||
+					currentTarget.toolType !== targetSession.toolType ||
+					currentScope.projectPathForSessions !== projectPathForSessions ||
+					currentScope.sshRemoteId !== sshRemoteId
+				) {
+					return false;
+				}
+
 				// Update the session and switch to AI mode
 				// IMPORTANT: Use functional update to get fresh session state and avoid race conditions
 				setSessions((prev) =>
@@ -477,7 +465,7 @@ export function useAgentSessionManagement(
 						return { ...result.session, activeFileTabId: null, inputMode: 'ai' };
 					})
 				);
-				setActiveAgentSessionId(agentSessionId);
+				if (!opts?.targetSessionId) setActiveAgentSessionId(agentSessionId);
 				return true;
 			} catch (error) {
 				logger.error('Failed to resume session:', undefined, error);
@@ -500,7 +488,6 @@ export function useAgentSessionManagement(
 	return {
 		addHistoryEntry,
 		addHistoryEntryRef,
-		handleJumpToAgentSession,
 		handleResumeSession,
 	};
 }

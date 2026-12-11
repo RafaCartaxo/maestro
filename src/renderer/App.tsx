@@ -1696,16 +1696,14 @@ function MaestroConsoleInner() {
 
 	// --- AGENT SESSION MANAGEMENT ---
 	// Extracted hook for agent-specific session operations (history, session clear, resume)
-	const { addHistoryEntry, addHistoryEntryRef, handleJumpToAgentSession, handleResumeSession } =
-		useAgentSessionManagement({
-			setSessions,
-			setActiveAgentSessionId,
-			setAgentSessionsOpen,
-			rightPanelRef,
-			defaultSaveToHistory,
-			defaultShowThinking,
-			showFlash: showSuccessFlash,
-		});
+	const { addHistoryEntry, addHistoryEntryRef, handleResumeSession } = useAgentSessionManagement({
+		setSessions,
+		setActiveAgentSessionId,
+		rightPanelRef,
+		defaultSaveToHistory,
+		defaultShowThinking,
+		showFlash: showSuccessFlash,
+	});
 
 	// handleDirectorNotesResumeSession - extracted to useModalHandlers (Tier 3C)
 	// Bridge: keep handleResumeSessionRef in sync for useModalHandlers
@@ -3222,7 +3220,6 @@ function MaestroConsoleInner() {
 		handleSkipCurrentDocument,
 		handleAbortBatchOnError,
 		handleResumeAfterError,
-		handleJumpToAgentSession,
 		handleResumeSession,
 
 		// Modal handlers

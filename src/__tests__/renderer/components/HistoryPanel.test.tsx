@@ -178,6 +178,7 @@ describe('HistoryPanel', () => {
 				pagination?: { offset?: number; limit?: number };
 				lookbackHours?: number | null;
 				types?: string[];
+				senderKey?: string | null;
 			}) => {
 				const all = await mockHistoryGetAll();
 				const arr = Array.isArray(all) ? all : [];
@@ -197,13 +198,25 @@ describe('HistoryPanel', () => {
 				);
 				const offset = options?.pagination?.offset ?? 0;
 				const limit = options?.pagination?.limit ?? 100;
-				const slice = filtered.slice(offset, offset + limit);
+				const senders = new Map<string, { key: string; count: number; label?: string }>();
+				for (const entry of filtered) {
+					const key = entry.userName ?? '__desktop__';
+					const count = (senders.get(key)?.count ?? 0) + 1;
+					senders.set(key, { key, count, label: entry.userDisplayName });
+				}
+				const visible = options?.senderKey
+					? filtered.filter(
+							(entry: HistoryEntry) => (entry.userName ?? '__desktop__') === options.senderKey
+						)
+					: filtered;
+				const slice = visible.slice(offset, offset + limit);
 				return {
+					senders: [...senders.values()],
 					entries: slice,
-					total: filtered.length,
+					total: visible.length,
 					limit,
 					offset,
-					hasMore: offset + limit < filtered.length,
+					hasMore: offset + limit < visible.length,
 				};
 			}
 		);
@@ -2179,29 +2192,6 @@ describe('HistoryPanel', () => {
 
 	// ===== CALLBACKS =====
 	describe('callbacks', () => {
-		it('should call onJumpToAgentSession from detail modal', async () => {
-			const onJumpToAgentSession = vi.fn();
-			const entry = createMockEntry({
-				agentSessionId: 'jump-session-id',
-			});
-			mockHistoryGetAll.mockResolvedValue([entry]);
-
-			render(
-				<HistoryPanel
-					session={createMockSession()}
-					theme={mockTheme}
-					onJumpToAgentSession={onJumpToAgentSession}
-				/>
-			);
-
-			await waitFor(() => {
-				expect(screen.getByText('Test summary')).toBeInTheDocument();
-			});
-
-			// The callback is passed to the modal component
-			// Our mock doesn't invoke it, but we verify it's passed correctly
-		});
-
 		it('should call onResumeSession from detail modal', async () => {
 			const onResumeSession = vi.fn();
 			const entry = createMockEntry({

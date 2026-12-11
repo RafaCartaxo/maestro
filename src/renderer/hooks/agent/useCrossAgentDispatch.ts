@@ -1,3 +1,4 @@
+import { notifyToast } from '../../stores/notificationStore';
 /**
  * useCrossAgentDispatch
  *
@@ -473,26 +474,38 @@ function recordConsultHistory(
 	const entryId = generateId();
 	const historySessionId = chunk.targetSessionId;
 
-	void window.maestro.history
-		.add(
-			buildConsultHistoryEntry({
-				entryId,
-				timestamp: Date.now(),
-				sourceAgentName,
-				subject: tracked.subject?.trim() || '',
-				accumulated: tracked.accumulated,
-				error: chunk.error,
-				canceled: chunk.canceled,
-				agentSessionId: chunk.targetAgentSessionId ?? consultTab?.agentSessionId ?? undefined,
-				consultTabName: consultTab?.name,
-				targetName: target.name,
-				historySessionId,
-				projectPath: target.cwd,
-			})
-		)
-		.catch((err) => {
-			logger.warn('[useCrossAgentDispatch] Failed to record consult history', undefined, err);
-		});
+	const entry = buildConsultHistoryEntry({
+		entryId,
+		timestamp: Date.now(),
+		sourceAgentName,
+		subject: tracked.subject?.trim() || '',
+		accumulated: tracked.accumulated,
+		error: chunk.error,
+		canceled: chunk.canceled,
+		agentSessionId: chunk.targetAgentSessionId ?? consultTab?.agentSessionId ?? undefined,
+		consultTabName: consultTab?.name,
+		targetName: target.name,
+		historySessionId,
+		projectPath: target.cwd,
+	});
+	notifyToast({
+		historyOnly: true,
+		origin: entry.type,
+		type: chunk.error ? 'error' : 'info',
+		title: chunk.canceled
+			? 'Consult stopped'
+			: chunk.error
+				? 'Consult failed'
+				: 'Consult completed',
+		message: entry.summary,
+		project: target.name,
+		sessionId: historySessionId,
+		tabId: consultTab?.id,
+		agentSessionId: entry.agentSessionId,
+	});
+	void window.maestro.history.add(entry).catch((err) => {
+		logger.warn('[useCrossAgentDispatch] Failed to record consult history', undefined, err);
+	});
 
 	void enrichConsultDetail({
 		spawnBackgroundSynopsis,

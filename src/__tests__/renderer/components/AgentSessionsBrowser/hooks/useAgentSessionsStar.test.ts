@@ -112,7 +112,7 @@ describe('useAgentSessionsStar', () => {
 		await act(async () => {
 			await result.current.toggleStar('s1', mockEvent());
 		});
-		expect(mockUpdateSessionStarred).toHaveBeenCalledWith('/project', 's1', true);
+		expect(mockUpdateSessionStarred).toHaveBeenCalledWith('/project', 's1', true, 'session-1');
 		expect(mockSetSessionStarred).not.toHaveBeenCalled();
 	});
 
@@ -127,7 +127,13 @@ describe('useAgentSessionsStar', () => {
 		await act(async () => {
 			await result.current.toggleStar('s1', mockEvent());
 		});
-		expect(mockSetSessionStarred).toHaveBeenCalledWith('codex', '/project', 's1', true);
+		expect(mockSetSessionStarred).toHaveBeenCalledWith(
+			'codex',
+			'/project',
+			's1',
+			true,
+			'session-1'
+		);
 		expect(mockUpdateSessionStarred).not.toHaveBeenCalled();
 	});
 

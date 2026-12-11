@@ -179,13 +179,19 @@ export function createClaudeApi() {
 				sessionName
 			);
 		},
-		updateSessionStarred: (projectPath: string, agentSessionId: string, starred: boolean) => {
+		updateSessionStarred: (
+			projectPath: string,
+			agentSessionId: string,
+			starred: boolean,
+			ownerAgentId?: string
+		) => {
 			logDeprecationWarning('updateSessionStarred');
 			return ipcRenderer.invoke(
 				'claude:updateSessionStarred',
 				projectPath,
 				agentSessionId,
-				starred
+				starred,
+				...(ownerAgentId === undefined ? [] : [ownerAgentId])
 			);
 		},
 		updateSessionContextUsage: (
@@ -247,7 +253,7 @@ export function createAgentSessionsApi() {
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
-			options?: { offset?: number; limit?: number },
+			options?: { offset?: number; limit?: number; ownerAgentId?: string },
 			sshRemoteId?: string
 		) =>
 			ipcRenderer.invoke(
@@ -264,7 +270,8 @@ export function createAgentSessionsApi() {
 			projectPath: string,
 			query: string,
 			searchMode: 'title' | 'user' | 'assistant' | 'all',
-			sshRemoteId?: string
+			sshRemoteId?: string,
+			ownerAgentId?: string
 		) =>
 			ipcRenderer.invoke(
 				'agentSessions:search',
@@ -272,7 +279,8 @@ export function createAgentSessionsApi() {
 				projectPath,
 				query,
 				searchMode,
-				sshRemoteId
+				sshRemoteId,
+				...(ownerAgentId === undefined ? [] : [ownerAgentId])
 			),
 
 		getPath: (agentId: string, projectPath: string, sessionId: string, sshRemoteId?: string) =>
@@ -351,14 +359,16 @@ export function createAgentSessionsApi() {
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
-			starred: boolean
+			starred: boolean,
+			ownerAgentId?: string
 		) =>
 			ipcRenderer.invoke(
 				'agentSessions:setSessionStarred',
 				agentId,
 				projectPath,
 				sessionId,
-				starred
+				starred,
+				...(ownerAgentId === undefined ? [] : [ownerAgentId])
 			),
 
 		/**
@@ -372,7 +382,8 @@ export function createAgentSessionsApi() {
 			projectPath: string,
 			sessionId: string,
 			sessionName?: string,
-			reason?: 'starred' | 'snoozed'
+			reason?: 'starred' | 'snoozed',
+			ownerAgentId?: string
 		): Promise<void> =>
 			ipcRenderer.invoke(
 				'agentSessions:snapshotStarredTranscript',
@@ -380,7 +391,8 @@ export function createAgentSessionsApi() {
 				projectPath,
 				sessionId,
 				sessionName,
-				reason
+				reason,
+				...(ownerAgentId === undefined ? [] : [ownerAgentId])
 			),
 
 		/**

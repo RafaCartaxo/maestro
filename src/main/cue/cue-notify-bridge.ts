@@ -70,6 +70,7 @@ export function emitCueNotifyToast(
 	// intact.
 	try {
 		safeSend('remote:notifyToast', {
+			origin: 'CUE',
 			title: params.title,
 			message: params.message,
 			color: params.color ?? ('theme' as const),

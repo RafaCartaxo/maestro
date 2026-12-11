@@ -44,6 +44,40 @@ const assistantLine = (seconds: number, id: string, inputTokens: number, text = 
 		},
 	});
 
+it('uses final Claude response usage and only parent calls for context', () => {
+	const tool = { type: 'tool_use', id: 'tool-id', name: 'Read', input: {} };
+	const first = JSON.parse(assistantLine(5, 'repeated', 100));
+	first.message.model += '[1m]';
+	first.message.usage = {
+		input_tokens: 100,
+		cache_read_input_tokens: 900,
+		cache_creation_input_tokens: 50,
+		output_tokens: 10,
+	};
+	const final = JSON.parse(JSON.stringify(first));
+	final.timestamp = at(6);
+	final.message.usage.output_tokens = 30;
+	final.message.content = [tool];
+	const side = assistantLine(7, 'side', 90000);
+	const session = parseClaudeSessionInfo(
+		[userLine(0, 'task'), JSON.stringify(first), JSON.stringify(final)].join('\n'),
+		'abc',
+		'/project',
+		{ size: 1000, mtimeMs: BASE },
+		[side]
+	);
+	expect(session).toMatchObject({
+		inputTokens: 90100,
+		outputTokens: 530,
+		cacheReadTokens: 900,
+		cacheCreationTokens: 50,
+		lastContext: { tokens: 1050, window: 1000000 },
+		messageCount: 2,
+		toolCallCount: 1,
+		costEstimated: true,
+	});
+});
+
 describe('transcript parse tasks', () => {
 	let dir: string;
 	let sessionFile: string;

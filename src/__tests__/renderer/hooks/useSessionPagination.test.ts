@@ -105,21 +105,6 @@ describe('useSessionPagination', () => {
 			expect(onStarredSessionsLoaded).toHaveBeenCalledWith(new Set(['session-1']));
 		});
 
-		it('uses projectPath for loading project stats', async () => {
-			const { result } = renderHook(() =>
-				useSessionPagination({
-					projectPath: '/path/to/project',
-					agentId: 'claude-code',
-				})
-			);
-
-			await waitFor(() => {
-				expect(result.current.loading).toBe(false);
-			});
-
-			expect(mockGetProjectStats).toHaveBeenCalledWith('/path/to/project', undefined);
-		});
-
 		it("scopes the list and the totals to the browsing agent's account", async () => {
 			const { result } = renderHook(() =>
 				useSessionPagination({
@@ -141,7 +126,7 @@ describe('useSessionPagination', () => {
 				expect.objectContaining({ ownerAgentId: 'agent-7' }),
 				undefined
 			);
-			expect(mockGetProjectStats).toHaveBeenCalledWith('/path/to/project', 'agent-7');
+			expect(mockGetProjectStats).not.toHaveBeenCalled();
 		});
 
 		it('does not load sessions when projectPath is undefined', async () => {

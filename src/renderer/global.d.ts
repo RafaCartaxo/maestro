@@ -551,6 +551,7 @@ interface MaestroAPI {
 		onRemoteRefreshFileTree: (callback: (sessionId: string) => void) => () => void;
 		onRemoteNotifyToast: (
 			callback: (params: {
+				origin?: import('../shared/types').HistoryEntryType;
 				title: string;
 				message: string;
 				color: 'green' | 'yellow' | 'orange' | 'red' | 'theme';
@@ -1995,24 +1996,26 @@ interface MaestroAPI {
 			options?: { cursor?: string; limit?: number; ownerAgentId?: string },
 			sshRemoteId?: string
 		) => Promise<{
-			sessions: Array<{
-				sessionId: string;
-				projectPath: string;
-				timestamp: string;
-				modifiedAt: string;
-				firstMessage: string;
-				messageCount: number;
-				sizeBytes: number;
-				costUsd?: number;
-				inputTokens: number;
-				outputTokens: number;
-				cacheReadTokens: number;
-				cacheCreationTokens: number;
-				durationSeconds: number;
-				origin?: 'user' | 'auto';
-				sessionName?: string;
-				starred?: boolean;
-			}>;
+			sessions: Array<
+				import('../shared/tokenUsage').SessionUsageDetails & {
+					sessionId: string;
+					projectPath: string;
+					timestamp: string;
+					modifiedAt: string;
+					firstMessage: string;
+					messageCount: number;
+					sizeBytes: number;
+					costUsd?: number;
+					inputTokens: number;
+					outputTokens: number;
+					cacheReadTokens: number;
+					cacheCreationTokens: number;
+					durationSeconds: number;
+					origin?: 'user' | 'auto';
+					sessionName?: string;
+					starred?: boolean;
+				}
+			>;
 			hasMore: boolean;
 			totalCount: number;
 			nextCursor: string | null;
@@ -2021,7 +2024,7 @@ interface MaestroAPI {
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
-			options?: { offset?: number; limit?: number },
+			options?: { offset?: number; limit?: number; ownerAgentId?: string },
 			sshRemoteId?: string
 		) => Promise<{
 			messages: Array<{
@@ -2040,7 +2043,8 @@ interface MaestroAPI {
 			projectPath: string,
 			query: string,
 			searchMode: 'title' | 'user' | 'assistant' | 'all',
-			sshRemoteId?: string
+			sshRemoteId?: string,
+			ownerAgentId?: string
 		) => Promise<
 			Array<{
 				sessionId: string;
@@ -2125,6 +2129,7 @@ interface MaestroAPI {
 				sessionName: string;
 				starred?: boolean;
 				lastActivityAt?: number;
+				ownerAgentId?: string;
 			}>
 		>;
 		registerSessionOrigin: (
@@ -2155,14 +2160,16 @@ interface MaestroAPI {
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
-			starred: boolean
+			starred: boolean,
+			ownerAgentId?: string
 		) => Promise<void>;
 		snapshotStarredTranscript: (
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
 			sessionName?: string,
-			reason?: 'starred' | 'snoozed'
+			reason?: 'starred' | 'snoozed',
+			ownerAgentId?: string
 		) => Promise<void>;
 		releaseSnoozedTranscript: (
 			agentId: string,
@@ -2520,7 +2527,8 @@ interface MaestroAPI {
 		updateSessionStarred: (
 			projectPath: string,
 			agentSessionId: string,
-			starred: boolean
+			starred: boolean,
+			ownerAgentId?: string
 		) => Promise<boolean>;
 		updateSessionContextUsage: (
 			projectPath: string,
@@ -2598,6 +2606,7 @@ interface MaestroAPI {
 			sharedContext?: { sshRemoteId: string; remoteCwd: string };
 			types?: HistoryEntryType[];
 			hostKey?: string | null;
+			senderKey?: string | null;
 			/** Collapse Cue runs to one row per trigger (`groupCueEntries`). */
 			groupCue?: boolean;
 		}) => Promise<{
@@ -2622,6 +2631,7 @@ interface MaestroAPI {
 			limit: number;
 			offset: number;
 			hasMore: boolean;
+			senders?: Array<{ key: string; count: number; label?: string }>;
 		}>;
 		/**
 		 * The individual runs behind one collapsed Cue row (`cueGroup.key`),
@@ -4586,25 +4596,7 @@ interface MaestroAPI {
 		) => () => void;
 		/** Subscribe to new history entries as they are added in real-time. Returns cleanup function. */
 		onHistoryEntryAdded: (
-			callback: (
-				entry: {
-					id: string;
-					type: HistoryEntryType;
-					timestamp: number;
-					summary: string;
-					fullResponse?: string;
-					agentSessionId?: string;
-					sessionName?: string;
-					projectPath: string;
-					sessionId?: string;
-					contextUsage?: number;
-					success?: boolean;
-					elapsedTimeMs?: number;
-					validated?: boolean;
-					usageStats?: UsageStats;
-				},
-				sourceSessionId: string
-			) => void
+			callback: (entry: import('../shared/types').HistoryEntry, sourceSessionId: string) => void
 		) => () => void;
 	};
 

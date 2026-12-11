@@ -100,6 +100,17 @@ afterEach(() => {
 });
 
 describe('snapshotStarredTranscript', () => {
+	it('restores a mirror only into the account where it was recorded', async () => {
+		const source = await writeProviderFile(SESSION, 'scoped transcript');
+		const scope = { agentId: AGENT, projectPath: PROJECT, sessionId: SESSION };
+		await snapshotStarredTranscript({ ...scope, configDir: '/account-a' });
+		await fsp.unlink(source);
+		expect(await restoreStarredTranscript({ ...scope, configDir: '/account-b' })).toBe(false);
+		expect(await readMaybe(source)).toBeNull();
+		expect(await restoreStarredTranscript({ ...scope, configDir: '/account-a' })).toBe(true);
+		expect(await readMaybe(source)).toBe('scoped transcript');
+	});
+
 	it('copies the provider transcript into the mirror and records the index', async () => {
 		await writeProviderFile(SESSION, 'line1\nline2\n');
 		await snapshotStarredTranscript({

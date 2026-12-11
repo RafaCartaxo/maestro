@@ -109,6 +109,7 @@ export function useHistoryPagination<T>({
 	// Single in-flight guard shared across loadMoreOlder / jumpToOffset /
 	// jumpToTop so a fast scroll into a click-to-jump can't race.
 	const inFlightRef = useRef(false);
+	const generationRef = useRef(0);
 
 	// Latest values for the prepend handler - keeping it stable means
 	// caller-side effect deps don't change every render.
@@ -125,6 +126,9 @@ export function useHistoryPagination<T>({
 	// the canonical signal that the upstream filters (lookback, etc.)
 	// shifted, so the offset semantics no longer match.
 	useEffect(() => {
+		generationRef.current += 1;
+		setIsLoadingMore(false);
+		setIsJumping(false);
 		let cancelled = false;
 		setIsLoading(true);
 		inFlightRef.current = true;
@@ -151,45 +155,56 @@ export function useHistoryPagination<T>({
 			});
 		return () => {
 			cancelled = true;
+			generationRef.current += 1;
 		};
 	}, [loadPage, pageSize]);
 
 	const loadMoreOlder = useCallback(async () => {
 		if (inFlightRef.current || !hasMoreOlder) return;
+		const generation = generationRef.current;
 		inFlightRef.current = true;
 		setIsLoadingMore(true);
 		try {
 			const offset = startOffset + entries.length;
 			const result = await loadPage(offset, pageSize);
+			if (generation !== generationRef.current) return;
 			setEntries((prev) => [...prev, ...result.entries]);
 			setHasMoreOlder(result.hasMore);
 			setTotalCount(result.total);
 		} catch (err) {
+			if (generation !== generationRef.current) return;
 			logger.error('loadMoreOlder failed', LOG_CONTEXT, err);
 			setHasMoreOlder(false);
 		} finally {
-			inFlightRef.current = false;
-			setIsLoadingMore(false);
+			if (generation === generationRef.current) {
+				inFlightRef.current = false;
+				setIsLoadingMore(false);
+			}
 		}
 	}, [hasMoreOlder, startOffset, entries.length, loadPage, pageSize]);
 
 	const jumpToOffset = useCallback(
 		async (targetOffset: number) => {
 			if (inFlightRef.current) return;
+			const generation = generationRef.current;
 			inFlightRef.current = true;
 			setIsJumping(true);
 			try {
 				const pageStart = Math.max(0, Math.floor(targetOffset / pageSize) * pageSize);
 				const result = await loadPage(pageStart, pageSize);
+				if (generation !== generationRef.current) return;
 				setEntries(result.entries);
 				setStartOffset(pageStart);
 				setHasMoreOlder(result.hasMore);
 				setTotalCount(result.total);
 			} catch (err) {
+				if (generation !== generationRef.current) return;
 				logger.error('jumpToOffset failed', LOG_CONTEXT, err);
 			} finally {
-				inFlightRef.current = false;
-				setIsJumping(false);
+				if (generation === generationRef.current) {
+					inFlightRef.current = false;
+					setIsJumping(false);
+				}
 			}
 		},
 		[loadPage, pageSize]

@@ -12,13 +12,18 @@
  * inside the header.
  */
 
-import { NOTIFICATION_HISTORY_PERSISTENCE_ERROR } from '../../shared/notificationInbox';
+import {
+	matchesNotificationOrigin,
+	NOTIFICATION_HISTORY_PERSISTENCE_ERROR,
+	type NotificationInboxRequest,
+} from '../../shared/notificationInbox';
 import { shortcutSuffix } from './ui/ShortcutHint';
 import { useSettingsStore } from '../stores/settingsStore';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, X } from 'lucide-react';
 import type { Theme } from '../types';
+import { ALL_HISTORY_ENTRY_TYPES, isHistoryEntryType } from '../../shared/history';
 import { selectUnreadNotificationCount, useNotificationStore } from '../stores/notificationStore';
 import {
 	activateNotification,
@@ -177,10 +182,17 @@ function NotificationCenterPopover({ theme, anchorRef, onClose }: NotificationCe
 	const [filter, setFilter] = useState<NotificationFilter>(() =>
 		unreadCount > 0 ? 'unread' : 'all'
 	);
-	const visible =
-		filter === 'unread'
-			? history.filter((n) => !n.read || (details && n.id === expandedId))
-			: history;
+	const [origin, setOrigin] = useState<NotificationInboxRequest['origin']>();
+	const visible = useMemo(
+		() =>
+			history.filter(
+				(record) =>
+					matchesNotificationOrigin(record.origin, origin) &&
+					(filter === 'all' || !record.read || (details && record.id === expandedId))
+			),
+		[history, origin, filter, details, expandedId]
+	);
+
 	const canClearHistory = history.length > 0 || historyPersistenceFailed;
 
 	const { selectedIndex, setSelectedIndex, handleKeyDown } = useListNavigation({
@@ -293,6 +305,28 @@ function NotificationCenterPopover({ theme, anchorRef, onClose }: NotificationCe
 					ariaLabel="Filter notifications"
 					testId="notification-center-filter"
 				/>
+				<select
+					aria-label="Notification origin"
+					value={origin ?? ''}
+					onChange={(event) => {
+						const value = event.currentTarget.value;
+						setOrigin(value === 'unclassified' || isHistoryEntryType(value) ? value : undefined);
+					}}
+					className="rounded border px-2 py-1 text-xs"
+					style={{
+						backgroundColor: theme.colors.bgSidebar,
+						color: theme.colors.textMain,
+						borderColor: theme.colors.border,
+					}}
+				>
+					<option value="">All origins</option>
+					{ALL_HISTORY_ENTRY_TYPES.map((type) => (
+						<option key={type} value={type}>
+							{type}
+						</option>
+					))}
+					<option value="unclassified">Unclassified</option>
+				</select>
 			</div>
 
 			{historyPersistenceFailed && (
@@ -317,7 +351,7 @@ function NotificationCenterPopover({ theme, anchorRef, onClose }: NotificationCe
 					{visible.map((record, index) => {
 						const expanded = details && expandedId === record.id;
 						const accent = toastAccentColor(record.color, theme);
-						const source = [record.group, record.project, record.tabName]
+						const source = [record.origin, record.group, record.project, record.tabName]
 							.filter(Boolean)
 							.join(' · ');
 						return (

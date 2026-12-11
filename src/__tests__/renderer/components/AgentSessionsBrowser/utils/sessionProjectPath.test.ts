@@ -90,6 +90,18 @@ describe('resolveSessionProjectPath', () => {
 		expect(result.sshRemoteId).toBe('config-remote');
 	});
 
+	it('uses the local project when SSH is disabled even if the host is still saved', () => {
+		const result = resolveSessionProjectPath(
+			makeSession({
+				sshRemoteId: 'config-remote',
+				remoteCwd: '/old/remote',
+				sessionSshRemoteConfig: { enabled: false, remoteId: 'config-remote' },
+			})
+		);
+		expect(result.sshRemoteId).toBeUndefined();
+		expect(result.projectPathForSessions).toBe('/local/project');
+	});
+
 	it('returns undefined sshRemoteId when neither source is set', () => {
 		const result = resolveSessionProjectPath(makeSession());
 		expect(result.sshRemoteId).toBeUndefined();

@@ -124,7 +124,7 @@ export interface SessionStatsCache {
  *       about 1% of what a session is billed for), and `tokenSplit` is stored.
  *       Upgraded in place; archived sessions keep a rescaled total, no split.
  */
-export const STATS_CACHE_VERSION = 6;
+export const STATS_CACHE_VERSION = 7;
 
 /**
  * Oldest per-project cache version with the CURRENT shape. Anything from here up
@@ -275,7 +275,7 @@ export interface GlobalStatsCache {
  * v6: Claude subagent transcripts priced into their parent session.
  * v7: Claude messages counted as prompts and responses, not transcript lines.
  */
-export const GLOBAL_STATS_CACHE_VERSION = 7;
+export const GLOBAL_STATS_CACHE_VERSION = 8;
 
 /**
  * Oldest global cache version with the current shape whose CLAUDE entries can be

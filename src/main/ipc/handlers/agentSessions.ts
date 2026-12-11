@@ -65,7 +65,7 @@ import {
 	LOCAL_SESSION_READ_CONCURRENCY,
 	LOCAL_SESSION_PARSE_CONCURRENCY,
 } from '../../utils/concurrency';
-import { resolveAgentAccountDir } from '../../agents/provider-account-dirs';
+import { localTranscriptAccount, resolveAgentAccountDir } from '../../agents/provider-account-dirs';
 
 // Re-export for backwards compatibility
 export type { GlobalAgentStats, ProviderStats };
@@ -360,6 +360,9 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 
 				// Get SSH config if provided
 				const sshConfig = sshRemoteId ? getSshRemoteById(sshRemoteId) : undefined;
+				if (sshRemoteId && !sshConfig) {
+					throw new Error(`SSH remote is unavailable: ${sshRemoteId}`);
+				}
 
 				// List the pool of the account this agent actually runs under: its
 				// provider only resumes sessions from that config dir.
@@ -390,7 +393,7 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				agentId: string,
 				projectPath: string,
 				sessionId: string,
-				options?: SessionReadOptions,
+				options?: Omit<SessionReadOptions, 'configDir'> & { ownerAgentId?: string },
 				sshRemoteId?: string
 			): Promise<SessionMessagesResult> => {
 				const storage = getSessionStorage(agentId);
@@ -401,19 +404,23 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 
 				// Get SSH config if provided
 				const sshConfig = sshRemoteId ? getSshRemoteById(sshRemoteId) : undefined;
+				if (sshRemoteId && !sshConfig) {
+					throw new Error(`SSH remote is unavailable: ${sshRemoteId}`);
+				}
 
 				// Rehydrate an aged-out starred session: on the initial load of a LOCAL
 				// session, if the provider transcript is gone but we hold a mirror, copy
 				// it back to the provider's path so the read below (and a later native
 				// --resume) finds it. No-op/cheap when the provider file still exists.
-				if (!sshConfig && !options?.offset) {
-					await restoreStarredTranscript({ agentId, projectPath, sessionId });
+				const configDir = options?.ownerAgentId && resolveAgentAccountDir(options.ownerAgentId);
+				if (!sshRemoteId && !options?.offset) {
+					await restoreStarredTranscript({ agentId, projectPath, sessionId, configDir });
 				}
 
 				const result = await storage.readSessionMessages(
 					projectPath,
 					sessionId,
-					options,
+					options ? { offset: options.offset, limit: options.limit, configDir } : undefined,
 					sshConfig
 				);
 				logger.info(
@@ -436,7 +443,8 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				projectPath: string,
 				query: string,
 				searchMode: SessionSearchMode,
-				sshRemoteId?: string
+				sshRemoteId?: string,
+				ownerAgentId?: string
 			): Promise<SessionSearchResult[]> => {
 				const storage = getSessionStorage(agentId);
 				if (!storage) {
@@ -446,8 +454,14 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 
 				// Get SSH config if provided
 				const sshConfig = sshRemoteId ? getSshRemoteById(sshRemoteId) : undefined;
+				if (sshRemoteId && !sshConfig) {
+					throw new Error(`SSH remote is unavailable: ${sshRemoteId}`);
+				}
 
-				const results = await storage.searchSessions(projectPath, query, searchMode, sshConfig);
+				const configDir = ownerAgentId && resolveAgentAccountDir(ownerAgentId);
+				const results = configDir
+					? await storage.searchSessions(projectPath, query, searchMode, sshConfig, configDir)
+					: await storage.searchSessions(projectPath, query, searchMode, sshConfig);
 				logger.info(
 					`Found ${results.length} matching sessions for query "${query}" (agent: ${agentId})${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
@@ -532,6 +546,7 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					sessionName: string;
 					starred?: boolean;
 					lastActivityAt?: number;
+					ownerAgentId?: string;
 				}>
 			> => {
 				// Aggregate named sessions from all providers that support it
@@ -542,6 +557,7 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					sessionName: string;
 					starred?: boolean;
 					lastActivityAt?: number;
+					ownerAgentId?: string;
 				}> = [];
 
 				const storages = getAllSessionStorages();
@@ -681,13 +697,16 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				// the row survive (and rehydrate on click). Keyed by projectPath:sessionId
 				// to match the dedupe used above.
 				try {
-					const seenFinal = new Set(
-						allNamedSessions.map((s) => `${s.projectPath}:${s.agentSessionId}`)
+					const bySession = new Map(
+						allNamedSessions.map((s) => [`${s.agentId}:${s.projectPath}:${s.agentSessionId}`, s])
 					);
 					for (const entry of await listMirroredStarredSessions()) {
-						const key = `${entry.projectPath}:${entry.sessionId}`;
-						if (seenFinal.has(key)) continue;
-						seenFinal.add(key);
+						const key = `${entry.agentId}:${entry.projectPath}:${entry.sessionId}`;
+						const existing = bySession.get(key);
+						if (existing) {
+							existing.ownerAgentId = entry.ownerAgentId;
+							continue;
+						}
 						allNamedSessions.push({
 							agentId: entry.agentId,
 							agentSessionId: entry.sessionId,
@@ -695,6 +714,7 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 							sessionName: entry.sessionName ?? entry.sessionId,
 							starred: true,
 							lastActivityAt: entry.mirroredAtMs,
+							ownerAgentId: entry.ownerAgentId,
 						});
 					}
 				} catch (error) {
@@ -790,7 +810,8 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				agentId: string,
 				projectPath: string,
 				sessionId: string,
-				starred: boolean
+				starred: boolean,
+				ownerAgentId?: string
 			): Promise<void> => {
 				if (!originsStore) {
 					logger.warn('Origins store not available', LOG_CONTEXT);
@@ -825,7 +846,16 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				// star toggle must not block on disk I/O.
 				if (starred) {
 					const sessionName = allOrigins[agentId]?.[projectPath]?.[sessionId]?.sessionName;
-					void snapshotStarredTranscript({ agentId, projectPath, sessionId, sessionName });
+					const account = localTranscriptAccount(agentId, ownerAgentId);
+					if (account)
+						void snapshotStarredTranscript({
+							agentId,
+							projectPath,
+							sessionId,
+							sessionName,
+							ownerAgentId,
+							...account,
+						});
 				} else {
 					void releaseTranscriptMirror({ agentId, sessionId });
 				}
@@ -844,9 +874,20 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				projectPath: string,
 				sessionId: string,
 				sessionName?: string,
-				reason?: MirrorRetainReason
+				reason?: MirrorRetainReason,
+				ownerAgentId?: string
 			): Promise<void> => {
-				await snapshotStarredTranscript({ agentId, projectPath, sessionId, sessionName, reason });
+				const account = localTranscriptAccount(agentId, ownerAgentId);
+				if (account)
+					await snapshotStarredTranscript({
+						agentId,
+						projectPath,
+						sessionId,
+						sessionName,
+						reason,
+						ownerAgentId,
+						...account,
+					});
 			}
 		)
 	);

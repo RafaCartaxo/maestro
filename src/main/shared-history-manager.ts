@@ -17,7 +17,7 @@ import * as path from 'path';
 import { logger } from './utils/logger';
 import { captureException } from './utils/sentry';
 import { SHARED_HISTORY_DIR } from '../shared/maestro-paths';
-import { MAX_ENTRIES_PER_SESSION } from '../shared/history';
+import { MAX_ENTRIES_PER_SESSION, normalizeHistoryEntryType } from '../shared/history';
 import type { HistoryEntry, SshRemoteConfig } from '../shared/types';
 import {
 	readFileRemote,
@@ -115,7 +115,7 @@ function parseJsonl(content: string, sourceHostname: string): HistoryEntry[] {
 			if (!entry.hostname) {
 				entry.hostname = sourceHostname;
 			}
-			entries.push(entry);
+			entries.push({ ...entry, type: normalizeHistoryEntryType(entry) });
 		} catch {
 			logger.warn(`Skipping malformed JSONL line from ${sourceHostname}`, LOG_CONTEXT);
 		}

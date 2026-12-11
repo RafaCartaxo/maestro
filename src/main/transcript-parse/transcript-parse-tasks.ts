@@ -1,3 +1,6 @@
+import { claudeContextSample } from '../../shared/claudeSessionUsage';
+import { getModelContextWindowOverride } from '../../shared/agentConstants';
+import type { SessionUsageDetails } from '../../shared/tokenUsage';
 /**
  * Transcript parse tasks: read one session transcript from disk and derive the
  * numbers a stats cache stores for it.
@@ -344,11 +347,43 @@ function claudeSessionInfoFold(
 	// the tail is ever parsed, so a long transcript is not parsed twice.
 	const tail: string[] = [];
 
+	let lastContext: SessionUsageDetails['lastContext'];
+	let contextTimestamp = -Infinity;
+	const tools = new Set<string>();
+
 	return {
 		parentLine(line) {
 			messages.addLine(line);
 			usage.addLine(line);
 			sampler.addLine(line);
+
+			if (line.includes('"assistant"')) {
+				try {
+					const entry = JSON.parse(line);
+					if (entry.type === 'assistant' && !entry.isSidechain && !entry.parent_tool_use_id) {
+						const model = entry.message?.model;
+						const sample = model !== '<synthetic>' && claudeContextSample(entry.message?.usage);
+						const time = Date.parse(entry.timestamp);
+						if (sample && time >= contextTimestamp) {
+							contextTimestamp = time;
+							lastContext = {
+								tokens:
+									sample.inputTokens +
+									sample.cacheReadInputTokens +
+									sample.cacheCreationInputTokens,
+								window: getModelContextWindowOverride(model) ?? undefined,
+							};
+						}
+						if (Array.isArray(entry.message?.content)) {
+							for (const block of entry.message.content) {
+								if (block?.type === 'tool_use' && typeof block.id === 'string') tools.add(block.id);
+							}
+						}
+					}
+				} catch {
+					// Ignore incomplete records in historical transcripts.
+				}
+			}
 
 			// Extract first meaningful message content. Prefer the first assistant
 			// response as preview (more meaningful than system context); fall back
@@ -424,7 +459,9 @@ function claudeSessionInfoFold(
 				),
 				messageCount: messages.count(),
 				sizeBytes: stats.size,
-				costUsd,
+				...(byModel.length > 0 && { costUsd, costEstimated: true }),
+				lastContext,
+				toolCallCount: tools.size,
 				inputTokens,
 				outputTokens,
 				cacheReadTokens,

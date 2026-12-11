@@ -274,7 +274,7 @@ function toInt(value: unknown): number {
  *
  * Claude Code writes ONE line per content block (thinking, text, each tool_use)
  * and repeats the whole API response's `usage` on every one of them, so a
- * response is counted once per `message.id` + `requestId`. Summing every line
+ * response is counted once per `message.id` + `requestId`, using its latest usage fields. Summing every line
  * overstated cost and tokens by roughly 1.5x on real transcripts. A line with no
  * message id cannot be matched to its siblings and is counted as-is.
  */
@@ -309,7 +309,21 @@ export interface ClaudeUsageAccumulator {
 export function createClaudeUsageAccumulator(): ClaudeUsageAccumulator {
 	const totals = emptyBucket();
 	const byModel = new Map<string, TokenBucket>();
-	const seenResponses = new Set<string>();
+	const responses = new Map<string, { model: string; tokens: TokenBucket }>();
+
+	const fields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheCreationTokens'] as const;
+	const accumulate = (model: string, tokens: TokenBucket, direction: 1 | -1) => {
+		let bucket = byModel.get(model);
+		if (!bucket) {
+			bucket = emptyBucket();
+			byModel.set(model, bucket);
+		}
+		for (const field of fields) {
+			const delta = direction * tokens[field];
+			totals[field] += delta;
+			bucket[field] += delta;
+		}
+	};
 
 	const addLine = (line: string): void => {
 		if (line.indexOf('"usage"') === -1) return;
@@ -329,36 +343,28 @@ export function createClaudeUsageAccumulator(): ClaudeUsageAccumulator {
 		const usage = entry?.message?.usage ?? entry?.usage;
 		if (!usage || typeof usage !== 'object') return;
 
-		const input = toInt(usage.input_tokens);
-		const output = toInt(usage.output_tokens);
-		const cacheRead = toInt(usage.cache_read_input_tokens);
-		const cacheCreation = toInt(usage.cache_creation_input_tokens);
-		if (input === 0 && output === 0 && cacheRead === 0 && cacheCreation === 0) return;
-
 		const messageId = entry.message?.id;
-		if (typeof messageId === 'string' && messageId) {
-			const requestId = typeof entry.requestId === 'string' ? entry.requestId : '';
-			const responseKey = `${messageId}:${requestId}`;
-			if (seenResponses.has(responseKey)) return;
-			seenResponses.add(responseKey);
-		}
-
-		totals.inputTokens += input;
-		totals.outputTokens += output;
-		totals.cacheReadTokens += cacheRead;
-		totals.cacheCreationTokens += cacheCreation;
-
+		const requestId = typeof entry.requestId === 'string' ? entry.requestId : '';
+		const responseKey =
+			typeof messageId === 'string' && messageId ? `${messageId}:${requestId}` : null;
+		const previous = responseKey ? responses.get(responseKey) : undefined;
 		const rawModel = entry.message?.model ?? entry.model;
-		const model = typeof rawModel === 'string' ? rawModel : '';
-		let bucket = byModel.get(model);
-		if (!bucket) {
-			bucket = emptyBucket();
-			byModel.set(model, bucket);
+		const model = typeof rawModel === 'string' && rawModel ? rawModel : (previous?.model ?? '');
+		const tokens = {
+			inputTokens: toInt(usage.input_tokens ?? previous?.tokens.inputTokens),
+			outputTokens: toInt(usage.output_tokens ?? previous?.tokens.outputTokens),
+			cacheReadTokens: toInt(usage.cache_read_input_tokens ?? previous?.tokens.cacheReadTokens),
+			cacheCreationTokens: toInt(
+				usage.cache_creation_input_tokens ?? previous?.tokens.cacheCreationTokens
+			),
+		};
+		if (previous) accumulate(previous.model, previous.tokens, -1);
+		if (!fields.some((field) => tokens[field] !== 0)) {
+			if (responseKey) responses.delete(responseKey);
+			return;
 		}
-		bucket.inputTokens += input;
-		bucket.outputTokens += output;
-		bucket.cacheReadTokens += cacheRead;
-		bucket.cacheCreationTokens += cacheCreation;
+		if (responseKey) responses.set(responseKey, { model, tokens });
+		accumulate(model, tokens, 1);
 	};
 
 	const add = (content: string): void => {
@@ -369,6 +375,7 @@ export function createClaudeUsageAccumulator(): ClaudeUsageAccumulator {
 		let costUsd = 0;
 		const byModelCosts: ModelCost[] = [];
 		for (const [model, bucket] of byModel) {
+			if (fields.every((field) => bucket[field] === 0)) continue;
 			const modelCost = calculateModelCost(bucket, model || undefined);
 			costUsd += modelCost;
 			byModelCosts.push({

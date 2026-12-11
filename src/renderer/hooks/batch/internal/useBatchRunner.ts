@@ -174,6 +174,7 @@ export function useBatchRunner({
 					{ sessionId }
 				);
 				notifyToast({
+					origin: 'AUTO',
 					type: 'warning',
 					title: 'Auto Run Disabled',
 					message: 'Auto Run is disabled. Enable it in Settings to use this feature.',
@@ -254,6 +255,7 @@ export function useBatchRunner({
 			}
 			if (!claimedStart) {
 				notifyToast({
+					origin: 'AUTO',
 					type: 'warning',
 					title: 'Auto Run Already Active',
 					message: 'Another Maestro window already started Auto Run for this agent.',
@@ -376,6 +378,7 @@ export function useBatchRunner({
 						}
 					);
 					notifyToast({
+						origin: 'AUTO',
 						type: 'warning',
 						title: 'Auto Run Not Started',
 						message: describeUnresolvedHaltMarker(staleHalt.document, staleHalt.halt),
@@ -490,6 +493,7 @@ export function useBatchRunner({
 
 			// Notify user that Auto Run has started
 			notifyToast({
+				origin: 'AUTO',
 				type: 'info',
 				title: 'Auto Run Started',
 				message: `${initialTotalTasks} ${initialTotalTasks === 1 ? 'task' : 'tasks'} across ${documents.length} ${documents.length === 1 ? 'document' : 'documents'}`,
@@ -906,6 +910,7 @@ export function useBatchRunner({
 								// so the user can see the AutoRunErrorBanner with the
 								// Resume/Abort buttons.
 								notifyToast({
+									origin: 'AUTO',
 									type: 'info',
 									title: 'Auto Run paused for review',
 									message: hitlGate.artifact
@@ -1221,6 +1226,7 @@ export function useBatchRunner({
 							// Optional per-task inbox entries never alter the existing popup/audio policy.
 							if (useSettingsStore.getState().notificationHistoryAutoRunTasks) {
 								notifyToast({
+									origin: 'AUTO',
 									type: success ? 'success' : 'error',
 									title: success ? 'Auto Run task complete' : 'Auto Run task failed',
 									message: fullSynopsis || shortSummary,
@@ -1310,6 +1316,7 @@ export function useBatchRunner({
 								// could go unnoticed for hours. Yellow/warning conveys "we noticed
 								// something is wrong and stopped this doc," click jumps to the session.
 								notifyToast({
+									origin: 'AUTO',
 									type: 'warning',
 									title: isWatchdogFailure ? 'Auto Run agent stalled' : 'Auto Run document stalled',
 									message: hasNextDocument
@@ -1470,6 +1477,7 @@ export function useBatchRunner({
 				if (haltRequest) {
 					addFinalLoopSummary(`Halted by agent: ${haltRequest.reason}`);
 					notifyToast({
+						origin: 'AUTO',
 						color: 'theme',
 						title: 'Auto Run halted by agent',
 						message: haltRequest.reason,

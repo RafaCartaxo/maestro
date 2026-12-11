@@ -30,7 +30,7 @@ function mirrorTarget(
 	session: Session | null | undefined,
 	tab: AITab | undefined
 ): { agentId: string; projectPath: string; sessionId: string; sessionName?: string } | null {
-	if (!session?.projectRoot) return null;
+	if (!session?.projectRoot || session.sessionSshRemoteConfig?.enabled) return null;
 	const sessionId = tab?.agentSessionId;
 	if (!sessionId) return null;
 	return {
@@ -63,7 +63,8 @@ export function mirrorSnoozedTranscript(
 				target.projectPath,
 				target.sessionId,
 				target.sessionName,
-				'snoozed'
+				'snoozed',
+				session?.id
 			)
 			.catch((err) => {
 				logger.warn(`Failed to mirror snoozed transcript ${target.sessionId}: ${err}`);

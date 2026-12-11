@@ -45,7 +45,6 @@ interface HistoryDetailModalProps {
 	theme: Theme;
 	entry: HistoryEntry;
 	onClose: () => void;
-	onJumpToAgentSession?: (agentSessionId: string) => void;
 	/**
 	 * Restore this entry's provider session as a tab. `sessionName` is the label
 	 * the entry displays; without it the restored tab falls back to the id octet
@@ -75,7 +74,6 @@ export function HistoryDetailModal({
 	theme,
 	entry,
 	onClose,
-	onJumpToAgentSession: _onJumpToAgentSession,
 	onResumeSession,
 	onDelete,
 	onUpdate,

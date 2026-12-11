@@ -78,7 +78,14 @@ describe('useAgentSessionsSearch', () => {
 		});
 		await vi.runAllTimersAsync();
 		expect(mockSearch).toHaveBeenCalledTimes(1);
-		expect(mockSearch).toHaveBeenCalledWith('claude-code', '/project', 'world', 'user', undefined);
+		expect(mockSearch).toHaveBeenCalledWith(
+			'claude-code',
+			'/project',
+			'world',
+			'user',
+			undefined,
+			undefined
+		);
 	});
 
 	it('IPC call includes all required parameters', async () => {
@@ -87,7 +94,14 @@ describe('useAgentSessionsSearch', () => {
 			vi.runAllTimers();
 		});
 		await vi.runAllTimersAsync();
-		expect(mockSearch).toHaveBeenCalledWith('claude-code', '/project', 'hello', 'user', 'ssh-1');
+		expect(mockSearch).toHaveBeenCalledWith(
+			'claude-code',
+			'/project',
+			'hello',
+			'user',
+			'ssh-1',
+			undefined
+		);
 	});
 
 	it('passes undefined sshRemoteId when not set', async () => {
@@ -96,7 +110,14 @@ describe('useAgentSessionsSearch', () => {
 			vi.runAllTimers();
 		});
 		await vi.runAllTimersAsync();
-		expect(mockSearch).toHaveBeenCalledWith('claude-code', '/project', 'hello', 'user', undefined);
+		expect(mockSearch).toHaveBeenCalledWith(
+			'claude-code',
+			'/project',
+			'hello',
+			'user',
+			undefined,
+			undefined
+		);
 	});
 
 	it('sets isSearching true during debounce + IPC', async () => {

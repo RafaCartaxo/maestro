@@ -45,14 +45,16 @@ export function useAgentSessionsStar({
 						await window.maestro.claude.updateSessionStarred(
 							activeSession.projectRoot,
 							sessionId,
-							isNowStarred
+							isNowStarred,
+							activeSession.id
 						);
 					} else {
 						await window.maestro.agentSessions.setSessionStarred(
 							agentId,
 							activeSession.projectRoot,
 							sessionId,
-							isNowStarred
+							isNowStarred,
+							activeSession.id
 						);
 					}
 				} catch (error) {

@@ -805,7 +805,7 @@ export class ClaudeSessionStorage extends BaseSessionStorage {
 		};
 
 		if (sshConfig) {
-			const projectDir = this.getRemoteEncodedProjectDir(projectPath);
+			const projectDir = this.getRemoteEncodedProjectDir(projectPath, options?.configDir);
 			const sessionFile = `${projectDir}/${sessionId}.jsonl`;
 			const result = await readFileRemote(sessionFile, sshConfig);
 			if (!result.success || !result.data) {
@@ -820,7 +820,11 @@ export class ClaudeSessionStorage extends BaseSessionStorage {
 			}
 		} else {
 			// Streamed, never read whole: a transcript can be hundreds of MB (#1862).
-			const sessionFile = await this.locateLocalSessionFile(projectPath, sessionId);
+			const sessionFile = await this.findLocalSessionPath(
+				projectPath,
+				sessionId,
+				options?.configDir
+			);
 			await forEachJsonlLine(sessionFile, collect);
 		}
 
@@ -830,19 +834,23 @@ export class ClaudeSessionStorage extends BaseSessionStorage {
 	protected async getSearchableMessages(
 		sessionId: string,
 		projectPath: string,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): Promise<SearchableMessage[]> {
 		let content: string;
 
 		try {
 			if (sshConfig) {
-				const projectDir = this.getRemoteEncodedProjectDir(projectPath);
+				const projectDir = this.getRemoteEncodedProjectDir(projectPath, configDir);
 				const sessionFile = `${projectDir}/${sessionId}.jsonl`;
 				const result = await readFileRemote(sessionFile, sshConfig);
 				if (!result.success || !result.data) return [];
 				content = result.data;
 			} else {
-				const sessionFile = await this.locateLocalSessionFile(projectPath, sessionId);
+				const sessionFile = path.join(
+					this.getEncodedProjectDir(projectPath, configDir),
+					`${sessionId}.jsonl`
+				);
 				content = await fs.readFile(sessionFile, 'utf-8');
 			}
 		} catch {
@@ -872,16 +880,27 @@ export class ClaudeSessionStorage extends BaseSessionStorage {
 		return searchableMessages;
 	}
 
+	async findLocalSessionPath(
+		projectPath: string,
+		sessionId: string,
+		configDir?: string
+	): Promise<string> {
+		return configDir
+			? path.join(this.getEncodedProjectDir(projectPath, configDir), `${sessionId}.jsonl`)
+			: this.locateLocalSessionFile(projectPath, sessionId);
+	}
+
 	getSessionPath(
 		projectPath: string,
 		sessionId: string,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): string | null {
 		if (sshConfig) {
-			const projectDir = this.getRemoteEncodedProjectDir(projectPath);
+			const projectDir = this.getRemoteEncodedProjectDir(projectPath, configDir);
 			return `${projectDir}/${sessionId}.jsonl`;
 		}
-		const projectDir = this.getEncodedProjectDir(projectPath);
+		const projectDir = this.getEncodedProjectDir(projectPath, configDir);
 		return path.join(projectDir, `${sessionId}.jsonl`);
 	}
 

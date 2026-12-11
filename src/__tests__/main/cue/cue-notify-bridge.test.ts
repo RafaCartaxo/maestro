@@ -45,6 +45,7 @@ function destroyedWindow(): { win: BrowserWindow; send: ReturnType<typeof vi.fn>
 }
 
 const EXPECTED_PAYLOAD = {
+	origin: 'CUE',
 	title: 'My Agent',
 	message: 'standup time',
 	color: 'theme',

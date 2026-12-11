@@ -1,4 +1,8 @@
-import { FALLBACK_CONTEXT_WINDOW } from '../../../../shared/agentConstants';
+import {
+	COMBINED_CONTEXT_AGENTS,
+	FALLBACK_CONTEXT_WINDOW,
+} from '../../../../shared/agentConstants';
+import type { AgentId } from '../../../../shared/agentIds';
 import type { UsageStats } from '../../../types';
 import type { AgentSession } from '../../../hooks/agent/useSessionViewer';
 
@@ -7,7 +11,7 @@ import type { AgentSession } from '../../../hooks/agent/useSessionViewer';
 // restored tabs start at 0% context and get updated when Claude Code sends fresh
 // usage data. This prevents the bug where resumed sessions showed 100% context.
 export function buildUsageStats(session: AgentSession): UsageStats | undefined {
-	if (!session.costUsd) return undefined;
+	if (!session.costUsd || session.costEstimated || session.costPartial) return undefined;
 	return {
 		inputTokens: 0,
 		outputTokens: 0,
@@ -15,5 +19,18 @@ export function buildUsageStats(session: AgentSession): UsageStats | undefined {
 		cacheCreationInputTokens: 0,
 		totalCostUsd: session.costUsd,
 		contextWindow: FALLBACK_CONTEXT_WINDOW,
+	};
+}
+
+/** Normalize provider totals so every token category can be added exactly once. */
+export function getSessionTokenBreakdown(session: AgentSession, agentId: string) {
+	const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = session;
+	return {
+		inputTokens: COMBINED_CONTEXT_AGENTS.has(agentId as AgentId)
+			? Math.max(0, inputTokens - cacheReadTokens)
+			: inputTokens,
+		outputTokens,
+		cacheReadTokens,
+		cacheCreationTokens,
 	};
 }

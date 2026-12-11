@@ -141,6 +141,31 @@ describe('NotificationCenter', () => {
 		expect(screen.getByText('Read one')).toBeInTheDocument();
 	});
 
+	it('filters by origin independently of read status and includes legacy records under Unclassified', () => {
+		seed(
+			[
+				record({ id: 'agent', title: 'Consult notice', origin: 'AGENT', read: true }),
+				record({ id: 'cue', title: 'Cue notice', origin: 'CUE' }),
+				record({ id: 'legacy', title: 'Legacy notice' }),
+			],
+			true
+		);
+		render(
+			<>
+				<NotificationCenter theme={mockTheme} />
+				<NotificationCenterHost theme={mockTheme} />
+			</>
+		);
+		const filter = screen.getByRole('combobox', { name: 'Notification origin' });
+		fireEvent.change(filter, { target: { value: 'AGENT' } });
+		expect(items()).toHaveLength(0);
+		fireEvent.click(screen.getByTestId('notification-center-filter-all'));
+		expect(screen.getByText('Consult notice')).toBeInTheDocument();
+		fireEvent.change(filter, { target: { value: 'unclassified' } });
+		expect(screen.getByText('Legacy notice')).toBeInTheDocument();
+		expect(items()).toHaveLength(1);
+	});
+
 	it('opens on All when nothing is unread', () => {
 		seed([record({ id: 'b', read: true })], true);
 		render(

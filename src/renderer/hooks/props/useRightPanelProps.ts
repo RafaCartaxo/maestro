@@ -87,7 +87,6 @@ export interface UseRightPanelPropsDeps {
 	handleSkipCurrentDocument: () => void;
 	handleAbortBatchOnError: () => void;
 	handleResumeAfterError: () => void;
-	handleJumpToAgentSession: (agentSessionId: string) => void;
 	handleResumeSession: (
 		agentSessionId: string,
 		providedMessages?: LogEntry[],
@@ -158,7 +157,6 @@ export function useRightPanelProps(deps: UseRightPanelPropsDeps) {
 			onSkipCurrentDocument: deps.handleSkipCurrentDocument,
 			onAbortBatchOnError: deps.handleAbortBatchOnError,
 			onResumeAfterError: deps.handleResumeAfterError,
-			onJumpToAgentSession: deps.handleJumpToAgentSession,
 			onResumeSession: deps.handleResumeSession,
 			// `sessionName` is the name the history entry already shows on its pill.
 			// It has to travel: the resume fallback reads the session-origins store,
@@ -217,7 +215,6 @@ export function useRightPanelProps(deps: UseRightPanelPropsDeps) {
 			deps.handleSkipCurrentDocument,
 			deps.handleAbortBatchOnError,
 			deps.handleResumeAfterError,
-			deps.handleJumpToAgentSession,
 			deps.handleResumeSession,
 			deps.handleOpenAboutModal,
 			deps.handleOpenMarketplace,

@@ -44,7 +44,10 @@ import { app } from 'electron';
 import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
 import * as path from 'path';
+import os from 'os';
+import { getProviderProfileConfig } from '../../shared/providerProfiles';
 import { getSessionStorage } from '../agents/session-storage';
+import { resolveAgentAccountDir } from '../agents/provider-account-dirs';
 import { createKeyedWriteQueue } from '../utils/atomic-json-store';
 import { logger } from '../utils/logger';
 import { captureException } from '../utils/sentry';
@@ -69,6 +72,9 @@ export interface MirrorIndexEntry {
 	sessionName?: string;
 	/** Provider file mtime at the time of the last copy (drives the mtime gate). */
 	sourceMtimeMs: number;
+	configDir?: string;
+	sourcePath?: string;
+	ownerAgentId?: string;
 	/** Wall-clock ms of the last copy (used as lastActivityAt for aged-out rows). */
 	mirroredAtMs: number;
 	/**
@@ -170,12 +176,15 @@ async function writeIndex(index: MirrorIndex): Promise<void> {
 function resolveLocalSourcePath(
 	agentId: string,
 	projectPath: string,
-	sessionId: string
+	sessionId: string,
+	configDir?: string
 ): string | null {
 	const storage = getSessionStorage(agentId);
 	if (!storage) return null;
 	// No sshConfig: only mirror local transcripts.
-	return storage.getSessionPath(projectPath, sessionId);
+	return configDir
+		? storage.getSessionPath(projectPath, sessionId, undefined, configDir)
+		: storage.getSessionPath(projectPath, sessionId);
 }
 
 /**
@@ -193,10 +202,24 @@ export async function snapshotStarredTranscript(args: {
 	sessionId: string;
 	sessionName?: string;
 	reason?: MirrorRetainReason;
+	configDir?: string;
+	ownerAgentId?: string;
 }): Promise<void> {
-	const { agentId, projectPath, sessionId, sessionName, reason = 'starred' } = args;
+	const {
+		agentId,
+		projectPath,
+		sessionId,
+		sessionName,
+		reason = 'starred',
+		configDir,
+		ownerAgentId,
+	} = args;
 	try {
-		const src = resolveLocalSourcePath(agentId, projectPath, sessionId);
+		const storage = getSessionStorage(agentId);
+		const src =
+			storage?.findLocalSessionPath && (configDir || agentId === 'codex')
+				? await storage.findLocalSessionPath(projectPath, sessionId, configDir)
+				: resolveLocalSourcePath(agentId, projectPath, sessionId);
 		if (!src) return;
 
 		let srcMtimeMs: number;
@@ -212,12 +235,15 @@ export async function snapshotStarredTranscript(args: {
 			const index = await readIndex();
 			const key = indexKey(agentId, sessionId);
 			const existing = index[key];
+			if (existing?.sourcePath && existing.sourcePath !== src) return;
 			const retain = withReason(existing, reason);
 			// Nothing to do only when the bytes, the name, AND the retention set are
 			// all already current - a newly-snoozed starred tab has an unchanged
 			// transcript but still needs its new reason recorded.
 			const unchanged =
 				existing &&
+				existing.sourcePath === src &&
+				(!ownerAgentId || existing.ownerAgentId === ownerAgentId) &&
 				existing.sourceMtimeMs === srcMtimeMs &&
 				(sessionName === undefined || existing.sessionName === sessionName) &&
 				retain.length === getRetainReasons(existing).length;
@@ -234,6 +260,9 @@ export async function snapshotStarredTranscript(args: {
 				sessionId,
 				sessionName: sessionName ?? existing?.sessionName,
 				sourceMtimeMs: srcMtimeMs,
+				configDir,
+				sourcePath: src,
+				ownerAgentId: ownerAgentId ?? existing?.ownerAgentId,
 				mirroredAtMs: Date.now(),
 				retain,
 			};
@@ -303,8 +332,16 @@ export async function releaseSnoozedTranscriptMirror(args: {
 	projectPath: string;
 	sessionId: string;
 }): Promise<void> {
-	const { agentId, projectPath, sessionId } = args;
-	await restoreStarredTranscript({ agentId, projectPath, sessionId });
+	const { agentId, sessionId } = args;
+	const entry = (await readIndex())[indexKey(agentId, sessionId)];
+	const restored = await restoreStarredTranscript({ ...args, configDir: entry?.configDir });
+	if (!restored && entry?.sourcePath) {
+		try {
+			await fs.access(entry.sourcePath);
+		} catch {
+			return;
+		}
+	}
 	await releaseTranscriptMirror({ agentId, sessionId, reason: 'snoozed' });
 }
 
@@ -318,10 +355,17 @@ export async function restoreStarredTranscript(args: {
 	agentId: string;
 	projectPath: string;
 	sessionId: string;
+	configDir?: string;
 }): Promise<boolean> {
-	const { agentId, projectPath, sessionId } = args;
+	const { agentId, projectPath, sessionId, configDir } = args;
+	const profile = getProviderProfileConfig(agentId);
+	const defaultDir = profile && path.join(os.homedir(), profile.defaultSubdir);
 	try {
-		const dest = resolveLocalSourcePath(agentId, projectPath, sessionId);
+		const entry = (await readIndex())[indexKey(agentId, sessionId)];
+		if (entry?.sourcePath && entry.projectPath !== projectPath) return false;
+		if ((entry?.configDir ?? defaultDir) !== (configDir ?? defaultDir)) return false;
+		const dest =
+			entry?.sourcePath ?? resolveLocalSourcePath(agentId, projectPath, sessionId, configDir);
 		if (!dest) return false;
 
 		// Provider file already present -> nothing to restore.
@@ -369,6 +413,8 @@ export async function listMirroredStarredSessions(): Promise<MirrorIndexEntry[]>
 
 /** One session's transcript to flush at quit, with the reasons it's retained. */
 interface PendingFlush {
+	ownerAgentId?: string;
+	configDir?: string;
 	agentId: string;
 	projectPath: string;
 	sessionId: string;
@@ -390,7 +436,9 @@ function collectPendingFlushes(
 		agentId: string,
 		projectPath: string,
 		tab: Record<string, unknown> | undefined,
-		reason: MirrorRetainReason
+		reason: MirrorRetainReason,
+		configDir?: string,
+		ownerAgentId?: string
 	) => {
 		const sessionId = tab?.agentSessionId as string | undefined;
 		if (!sessionId) return;
@@ -401,6 +449,8 @@ function collectPendingFlushes(
 			return;
 		}
 		pending.set(key, {
+			ownerAgentId,
+			configDir,
 			agentId,
 			projectPath,
 			sessionId,
@@ -410,14 +460,18 @@ function collectPendingFlushes(
 	};
 
 	for (const session of sessions) {
+		if ((session.sessionSshRemoteConfig as { enabled?: boolean } | undefined)?.enabled) continue;
 		const agentId = (session.toolType as string) || 'claude-code';
 		const projectPath = session.projectRoot as string;
 		if (!projectPath) continue;
+		const ownerAgentId = typeof session.id === 'string' ? session.id : undefined;
+		const configDir = ownerAgentId ? resolveAgentAccountDir(ownerAgentId, { sessions }) : undefined;
 
 		const aiTabs = session.aiTabs as Array<Record<string, unknown>> | undefined;
 		if (Array.isArray(aiTabs)) {
 			for (const tab of aiTabs) {
-				if (tab.starred === true) add(agentId, projectPath, tab, 'starred');
+				if (tab.starred === true)
+					add(agentId, projectPath, tab, 'starred', configDir, ownerAgentId);
 			}
 		}
 
@@ -428,8 +482,9 @@ function collectPendingFlushes(
 		if (Array.isArray(snoozedTabs)) {
 			for (const entry of snoozedTabs) {
 				const tab = entry?.tab as Record<string, unknown> | undefined;
-				add(agentId, projectPath, tab, 'snoozed');
-				if (tab?.starred === true) add(agentId, projectPath, tab, 'starred');
+				add(agentId, projectPath, tab, 'snoozed', configDir, ownerAgentId);
+				if (tab?.starred === true)
+					add(agentId, projectPath, tab, 'starred', configDir, ownerAgentId);
 			}
 		}
 	}
@@ -459,8 +514,10 @@ export function flushTranscriptMirrorsSync(sessions: Array<Record<string, unknow
 
 		let dirty = false;
 		for (const [key, item] of collectPendingFlushes(sessions)) {
-			const { agentId, projectPath, sessionId } = item;
-			const src = resolveLocalSourcePath(agentId, projectPath, sessionId);
+			const { agentId, projectPath, sessionId, configDir } = item;
+			const existing = index[key];
+			const src =
+				existing?.sourcePath ?? resolveLocalSourcePath(agentId, projectPath, sessionId, configDir);
 			if (!src) continue;
 
 			let srcMtimeMs: number;
@@ -470,7 +527,6 @@ export function flushTranscriptMirrorsSync(sessions: Array<Record<string, unknow
 				continue; // provider file gone; keep existing mirror
 			}
 
-			const existing = index[key];
 			const sessionName = item.sessionName ?? existing?.sessionName;
 			const retain = item.reasons.reduce<MirrorRetainReason[]>(
 				(acc, reason) => (acc.includes(reason) ? acc : [...acc, reason]),
@@ -499,6 +555,9 @@ export function flushTranscriptMirrorsSync(sessions: Array<Record<string, unknow
 					sessionId,
 					sessionName,
 					sourceMtimeMs: srcMtimeMs,
+					configDir: existing?.sourcePath ? existing.configDir : configDir,
+					sourcePath: src,
+					ownerAgentId: existing?.ownerAgentId ?? item.ownerAgentId,
 					mirroredAtMs: Date.now(),
 					retain,
 				};

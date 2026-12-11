@@ -117,7 +117,7 @@ export function useTranscriptBackfill(
 		setIsLoading(false);
 		setReachedStart(false);
 		setError(null);
-	}, [tabId, agentSessionId]);
+	}, [sessionId, tabId, agentSessionId, projectRoot, toolType, sshRemoteId]);
 
 	const loadEarlier = useCallback(() => {
 		if (inFlightRef.current || reachedStart) return;
@@ -149,7 +149,7 @@ export function useTranscriptBackfill(
 						toolType || 'claude-code',
 						projectRoot,
 						agentSessionId,
-						{ offset: 0, limit: nextWindow },
+						{ offset: 0, limit: nextWindow, ownerAgentId: sessionId },
 						sshRemoteId
 					);
 					// The tab may have changed while that read was outstanding. Anything

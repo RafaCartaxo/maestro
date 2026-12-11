@@ -78,6 +78,22 @@ describe('CodexTokenCounts', () => {
 		expect(counts.outputTokens).toBe(10);
 	});
 
+	it('deduplicates a repeated total and does not add reasoning already in output', () => {
+		const counts = new CodexTokenCounts();
+		const usage = {
+			input_tokens: 305207,
+			cached_input_tokens: 304512,
+			output_tokens: 627,
+			reasoning_output_tokens: 91,
+			total_tokens: 305834,
+		};
+		counts.addTokenCountEvent({ total_token_usage: usage, last_token_usage: usage });
+		counts.addTokenCountEvent({ total_token_usage: usage, last_token_usage: usage });
+		expect(counts.inputTokens).toBe(305207);
+		expect(counts.cachedTokens).toBe(304512);
+		expect(counts.outputTokens).toBe(627);
+	});
+
 	it('sums turn.completed usage, which is already per-turn', () => {
 		const counts = new CodexTokenCounts();
 		counts.addTurn({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 40 });

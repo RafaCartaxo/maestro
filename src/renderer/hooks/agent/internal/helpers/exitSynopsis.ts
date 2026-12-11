@@ -86,7 +86,6 @@ export async function runExitSynopsis(
 	if (!spawn || !addHistoryEntry) return;
 
 	const SYNOPSIS_PROMPT = buildSynopsisPrompt(synopsisData, deps.getAutorunSynopsisPrompt);
-	const startTime = Date.now();
 	const synopsisTime = Date.now();
 
 	try {
@@ -98,8 +97,6 @@ export async function runExitSynopsis(
 			synopsisData.toolType,
 			synopsisData.sessionConfig
 		);
-
-		const duration = Date.now() - startTime;
 
 		if (!result.success || !result.response) {
 			if (!result.success) {
@@ -120,6 +117,7 @@ export async function runExitSynopsis(
 				// here, so the next successful synopsis still covers this turn.
 				if (result.error) {
 					notifyToast({
+						origin: 'USER',
 						color: 'yellow',
 						title: 'Synopsis failed',
 						message: result.error,
@@ -174,19 +172,6 @@ export async function runExitSynopsis(
 		if (synopsisData.tabId) {
 			deps.updateLastSynopsisTime(synopsisData.sessionId, synopsisData.tabId, synopsisTime);
 		}
-
-		notifyToast({
-			type: 'info',
-			title: 'Synopsis',
-			message: parsed.shortSummary,
-			group: synopsisData.groupName,
-			project: synopsisData.projectName,
-			taskDuration: duration,
-			sessionId: synopsisData.sessionId,
-			tabId: synopsisData.tabId,
-			tabName: synopsisData.tabName,
-			skipCustomNotification: true,
-		});
 
 		deps.rightPanelRef.current?.refreshHistoryPanel();
 	} catch (err) {

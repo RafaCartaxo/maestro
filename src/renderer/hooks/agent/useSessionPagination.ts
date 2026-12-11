@@ -176,12 +176,6 @@ export function useSessionPagination({
 				setHasMoreSessions(result.hasMore);
 				setTotalSessionCount(result.totalCount);
 				nextCursorRef.current = result.nextCursor;
-
-				// Start fetching aggregate stats for ALL sessions (runs in background with progressive updates)
-				// Note: Stats tracking is currently Claude-specific; other agents will need their own implementation
-				if (agentId === 'claude-code') {
-					window.maestro.claude.getProjectStats(projectPath, ownerAgentId);
-				}
 			} catch (error) {
 				logger.error('Failed to load sessions:', undefined, error);
 			} finally {

@@ -49,11 +49,11 @@ describe('SessionDetailStatsPanel', () => {
 		expect(screen.getByText('$0.00')).toBeTruthy();
 	});
 
-	it('displays $0.00 when costUsd is null/undefined', () => {
+	it('shows an unavailable cost rather than manufacturing a zero', () => {
 		render(
 			<SessionDetailStatsPanel viewingSession={makeSession({ costUsd: undefined })} theme={theme} />
 		);
-		expect(screen.getByText('$0.00')).toBeTruthy();
+		expect(screen.getByText('Unavailable')).toBeTruthy();
 	});
 
 	it('formats duration <60s as Ns', () => {
@@ -84,6 +84,34 @@ describe('SessionDetailStatsPanel', () => {
 			/>
 		);
 		expect(screen.getByText('1h 2m')).toBeTruthy();
+	});
+
+	it('separates the last Codex context sample from lifetime tokens', () => {
+		render(
+			<SessionDetailStatsPanel
+				viewingSession={makeSession({
+					inputTokens: 37986060,
+					outputTokens: 71082,
+					cacheReadTokens: 37657216,
+					lastContext: { tokens: 305834, window: 475000 },
+				})}
+				agentId="codex"
+				theme={theme}
+			/>
+		);
+		expect(screen.getByText(/64.4%/)).toBeTruthy();
+		expect(screen.queryByText(/200k context/)).toBeNull();
+	});
+
+	it('shows a measured Claude context without guessing a window', () => {
+		render(
+			<SessionDetailStatsPanel
+				viewingSession={makeSession({ lastContext: { tokens: 1050 } })}
+				theme={theme}
+			/>
+		);
+		expect(screen.getByText(/Last context:/)).toBeTruthy();
+		expect(screen.queryByText(/%/)).toBeNull();
 	});
 
 	it('displays messages count', () => {
@@ -137,7 +165,7 @@ describe('SessionDetailStatsPanel', () => {
 				theme={theme}
 			/>
 		);
-		expect(screen.getByText(/Input:/)).toBeTruthy();
+		expect(screen.getByText(/Uncached input:/i)).toBeTruthy();
 		expect(screen.getByText(/Output:/)).toBeTruthy();
 	});
 });

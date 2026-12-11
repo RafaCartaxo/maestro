@@ -38,6 +38,7 @@ export function createNotificationRemoteApi() {
 		 */
 		onRemoteNotifyToast: (
 			callback: (params: {
+				origin?: import('../../../shared/types').HistoryEntryType;
 				title: string;
 				message: string;
 				color: 'green' | 'yellow' | 'orange' | 'red' | 'theme';

@@ -232,6 +232,19 @@ function readGlobalShellEnvVars(): Record<string, string> {
 	return vars && typeof vars === 'object' ? (vars as Record<string, string>) : {};
 }
 
+/** Resolve account scope for disk mirrors, which only support local agents. */
+export function localTranscriptAccount(
+	agentId: string,
+	ownerAgentId?: string
+): { configDir?: string } | null {
+	if (!ownerAgentId) return {};
+	const sessions = readStoredSessions();
+	const owner = sessions.find((session) => session.id === ownerAgentId);
+	const sshConfig = owner?.sessionSshRemoteConfig as { enabled?: boolean } | undefined;
+	if (!owner || owner.toolType !== agentId || sshConfig?.enabled) return null;
+	return { configDir: resolveAgentAccountDir(ownerAgentId, { sessions }) };
+}
+
 /**
  * The account dir one STORED agent runs under, read from the stores. The rule
  * itself lives in `shared/agentAccountDir.ts`, shared with the CLI.

@@ -94,6 +94,7 @@ export function createHistoryApi() {
 			sharedContext?: { sshRemoteId: string; remoteCwd: string };
 			types?: HistoryEntryType[];
 			hostKey?: string | null;
+			senderKey?: string | null;
 			/** Collapse Cue runs to one row per trigger (`groupCueEntries`). */
 			groupCue?: boolean;
 		}) => ipcRenderer.invoke('history:getAllPaginated', options),

@@ -1,3 +1,4 @@
+import { isHistoryEntryType } from '../../../../shared/history';
 import {
 	NOTIFICATION_INBOX_ACTIONS,
 	type NotificationInboxRequest,
@@ -258,7 +259,10 @@ export async function handleNotificationInbox(
 	if (
 		!NOTIFICATION_INBOX_ACTIONS.includes(message.action as NotificationInboxRequest['action']) ||
 		(message.id !== undefined && typeof message.id !== 'string') ||
-		(message.unread !== undefined && typeof message.unread !== 'boolean')
+		(message.unread !== undefined && typeof message.unread !== 'boolean') ||
+		(message.origin !== undefined &&
+			message.origin !== 'unclassified' &&
+			!isHistoryEntryType(message.origin))
 	) {
 		result = { success: false, error: 'Invalid notification inbox request' };
 	} else {
@@ -267,6 +271,9 @@ export async function handleNotificationInbox(
 				action: message.action as NotificationInboxRequest['action'],
 				id: message.id as string | undefined,
 				unread: message.unread as boolean | undefined,
+				...(message.origin !== undefined && {
+					origin: message.origin as NotificationInboxRequest['origin'],
+				}),
 			})) ?? { success: false, error: 'Notification inbox unavailable' };
 		} catch (error) {
 			result = { success: false, error: error instanceof Error ? error.message : String(error) };

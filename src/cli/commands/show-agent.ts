@@ -1,3 +1,4 @@
+import { historySenderKey, UNATTRIBUTED_HISTORY_SENDER } from '../../shared/history';
 // Show agent command
 // Displays detailed information about a specific agent including history and usage stats
 
@@ -7,6 +8,7 @@ import { getClaudeTokenMode } from '../../shared/claudeTokenMode';
 
 interface ShowAgentOptions {
 	json?: boolean;
+	sender?: string;
 }
 
 export function showAgent(agentId: string, options: ShowAgentOptions): void {
@@ -22,7 +24,10 @@ export function showAgent(agentId: string, options: ShowAgentOptions): void {
 		const group = agent.groupId ? groups.find((g) => g.id === agent.groupId) : undefined;
 
 		// Get history entries for this agent
-		const history = readHistory(undefined, agent.id);
+		const sender = options.sender === 'unattributed' ? UNATTRIBUTED_HISTORY_SENDER : options.sender;
+		const history = readHistory(undefined, agent.id).filter(
+			(entry) => !sender || historySenderKey(entry) === sender
+		);
 
 		// Calculate aggregate stats from history
 		let totalInputTokens = 0;

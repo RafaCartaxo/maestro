@@ -141,14 +141,17 @@ export function useAITabHandlers(
 				sessionBeforeClose &&
 				tabBeforeClose?.starred &&
 				tabBeforeClose.agentSessionId &&
-				sessionBeforeClose.projectRoot
+				sessionBeforeClose.projectRoot &&
+				!sessionBeforeClose.sessionSshRemoteConfig?.enabled
 			) {
 				window.maestro.agentSessions
 					.snapshotStarredTranscript(
 						sessionBeforeClose.toolType || 'claude-code',
 						sessionBeforeClose.projectRoot,
 						tabBeforeClose.agentSessionId,
-						getTabDisplayName(tabBeforeClose)
+						getTabDisplayName(tabBeforeClose),
+						undefined,
+						sessionBeforeClose.id
 					)
 					.catch((error) =>
 						logger.warn(

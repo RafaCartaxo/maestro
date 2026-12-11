@@ -291,6 +291,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 			}
 
 			notifyToast({
+				origin: 'AUTO',
 				type: toastType,
 				title: 'Auto-Run Complete',
 				message,
@@ -446,6 +447,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 										}
 
 										notifyToast({
+											origin: 'AUTO',
 											type: 'success',
 											title: 'Leaderboard Updated',
 											message: rankMessage,
@@ -505,6 +507,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 						});
 						if (result.prUrl) {
 							notifyToast({
+								origin: 'AUTO',
 								type: 'success',
 								title: 'Symphony: PR Ready for Review',
 								message: `PR opened: ${result.prUrl}`,
@@ -541,6 +544,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 								status: 'completed',
 							});
 							notifyToast({
+								origin: 'AUTO',
 								type: 'warning',
 								title: 'Symphony: Manual Finalization Needed',
 								message: result.error || 'Could not auto-finalize PR. Open Symphony to finalize.',
@@ -561,6 +565,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 							extra: { operation: 'symphony-auto-finalize', contributionId },
 						});
 						notifyToast({
+							origin: 'AUTO',
 							type: 'warning',
 							title: 'Symphony: Auto-Finalize Failed',
 							message: 'PR remains as draft. Open Symphony to finalize manually.',
@@ -583,6 +588,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 						logger.error('[GroupChat] Failed to report auto run complete:', undefined, err);
 						// Surface the failure so the user knows synthesis will not trigger automatically.
 						notifyToast({
+							origin: 'AUTO',
 							type: 'error',
 							title: 'Group Chat Auto Run',
 							message: `Failed to notify the group chat that Auto Run finished for ${gcAutoRun.participantName}. The moderator may not receive the results automatically.`,
@@ -600,6 +606,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 
 			if (info.success) {
 				notifyToast({
+					origin: 'AUTO',
 					type: 'success',
 					title: 'PR Created',
 					message: info.prUrl || 'Pull request created successfully',
@@ -609,6 +616,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 				});
 			} else {
 				notifyToast({
+					origin: 'AUTO',
 					type: 'warning',
 					title: 'PR Creation Failed',
 					message: info.error || 'Failed to create pull request',

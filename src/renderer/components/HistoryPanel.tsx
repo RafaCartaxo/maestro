@@ -24,7 +24,6 @@ import {
 	HostSourceFilter,
 	LOCAL_HOST_KEY,
 	UserSourceFilter,
-	DESKTOP_USER_KEY,
 	ESTIMATED_ROW_HEIGHT,
 	estimateHistoryRowHeight,
 	LOOKBACK_OPTIONS,
@@ -42,13 +41,16 @@ import { trackShortcutUsage } from '../utils/shortcutTracking';
 import { notifyCenterFlash } from '../stores/centerFlashStore';
 import { logger } from '../utils/logger';
 import { RIGHT_PANEL_COMPACT_THRESHOLD } from '../constants/rightPanel';
-import { visibleHistoryEntryTypes } from '../../shared/history';
+import {
+	historySenderKey,
+	UNATTRIBUTED_HISTORY_SENDER,
+	visibleHistoryEntryTypes,
+} from '../../shared/history';
 import { EscCloseButton } from './ui/EscCloseButton';
 
 interface HistoryPanelProps {
 	session: Session;
 	theme: Theme;
-	onJumpToAgentSession?: (agentSessionId: string) => void;
 	onResumeSession?: (agentSessionId: string) => void;
 	onOpenSessionAsTab?: (agentSessionId: string, projectPath?: string, sessionName?: string) => void;
 	onOpenAboutModal?: () => void; // For opening About/achievements panel from history entries
@@ -87,7 +89,6 @@ export const HistoryPanel = React.memo(
 		{
 			session,
 			theme,
-			onJumpToAgentSession,
 			onResumeSession,
 			onOpenSessionAsTab,
 			onOpenAboutModal,
@@ -107,7 +108,7 @@ export const HistoryPanel = React.memo(
 		const compact = rightPanelWidth < RIGHT_PANEL_COMPACT_THRESHOLD;
 		const visibleTypes: HistoryEntryType[] = visibleHistoryEntryTypes(maestroCueEnabled);
 
-		// History source-type filters (USER/AUTO/CUE) are persisted per-agent so
+		// History origin filters are persisted per-agent so
 		// each agent keeps its own selection across switches and app restarts.
 		// The legacy global key is passed as a fallback so an existing selection
 		// carries over the first time an agent is resolved.
@@ -133,12 +134,11 @@ export const HistoryPanel = React.memo(
 		// Source/host filter - null means "All Sources". When set, both the
 		// entry list and the activity graph narrow to entries from that host.
 		const [selectedHost, setSelectedHost] = useState<string | null>(null);
-		// Sender filter - null means "All Senders". Unlike the host filter this
-		// one runs purely client-side over the loaded window: there is no
-		// server-side aggregate of Web Login accounts to count against, and the
-		// picker only appears once the window actually holds more than one
-		// sender, so what it offers is exactly what it can narrow.
+		// The server counts senders before applying the selected sender and paging.
+		// Null means "All Senders".
 		const [selectedUser, setSelectedUser] = useState<string | null>(null);
+		const [senders, setSenders] = useState<Array<{ key: string; count: number; label?: string }>>();
+		const senderRequest = useRef(0);
 		const searchFilterOpen = useUIStore((s) => s.historySearchFilterOpen);
 		const setSearchFilterOpen = useUIStore((s) => s.setHistorySearchFilterOpen);
 		const [graphViewportRange, setGraphViewportRange] = useState<
@@ -163,7 +163,6 @@ export const HistoryPanel = React.memo(
 		const [graphHostCounts, setGraphHostCounts] = useState<Record<string, number> | undefined>(
 			undefined
 		);
-		const graphRefreshScheduled = useRef(false);
 
 		const listRef = useRef<HTMLDivElement>(null);
 		const searchInputRef = useRef<HTMLInputElement>(null);
@@ -200,6 +199,7 @@ export const HistoryPanel = React.memo(
 		const projectPathForHistory = session.projectRoot || session.cwd || undefined;
 		const loadPage = useCallback(
 			async (offset: number, limit: number): Promise<PaginatedPage<HistoryEntry>> => {
+				const request = ++senderRequest.current;
 				const result = await window.maestro.history.getAllPaginated({
 					sessionId: session.id,
 					projectPath: projectPathForHistory,
@@ -219,6 +219,7 @@ export const HistoryPanel = React.memo(
 					// client-side. Changing the host changes this callback's
 					// identity, resetting the window to the newest N of that host.
 					hostKey: selectedHost,
+					senderKey: selectedUser,
 					// Cue grouping also runs server-side: the panel only ever
 					// holds a page of entries, so grouping here would report a
 					// page's worth of runs for a trigger that ran thousands of
@@ -237,6 +238,7 @@ export const HistoryPanel = React.memo(
 					groupCue: groupCueEntries && !isSearching,
 					pagination: { offset, limit },
 				});
+				if (senderRequest.current === request) setSenders(result.senders);
 				return {
 					entries: result.entries as HistoryEntry[],
 					hasMore: result.hasMore,
@@ -250,6 +252,7 @@ export const HistoryPanel = React.memo(
 				graphLookbackHours,
 				activeFilters,
 				selectedHost,
+				selectedUser,
 				groupCueEntries,
 				isSearching,
 			]
@@ -310,29 +313,48 @@ export const HistoryPanel = React.memo(
 			refreshGraphData();
 		}, [refreshGraphData]);
 
-		// Subscribe to real-time history entry additions. Entries are only
-		// inserted when the loaded window is at the top - when jumped, they're
-		// silently dropped (the next pagination call will pick them up).
+		// Refresh sender counts even when a live entry belongs to another sender.
+		// Only insert rows that belong in the current result set.
 		useEffect(() => {
+			let frame: number | undefined;
 			const cleanup = window.maestro.directorNotes.onHistoryEntryAdded((entry, sourceSessionId) => {
 				if (sourceSessionId !== session.id) return;
-
-				const inserted = prependLiveEntry(entry);
-
-				// Coalesce graph refreshes - a burst of streamed entries
-				// shouldn't trigger a refetch per entry. Only refresh when
-				// the entry actually landed in view.
-				if (inserted && !graphRefreshScheduled.current) {
-					graphRefreshScheduled.current = true;
-					requestAnimationFrame(() => {
-						graphRefreshScheduled.current = false;
+				const cutoff =
+					graphLookbackHours && graphLookbackHours > 0
+						? Date.now() - graphLookbackHours * 60 * 60 * 1000
+						: 0;
+				const matches =
+					entry.timestamp >= cutoff &&
+					activeFilters.has(entry.type) &&
+					(!selectedHost || (entry.hostname ?? LOCAL_HOST_KEY) === selectedHost);
+				if (matches && (!selectedUser || historySenderKey(entry) === selectedUser)) {
+					prependLiveEntry(entry);
+				}
+				if (frame === undefined) {
+					frame = requestAnimationFrame(() => {
+						frame = undefined;
 						refreshGraphData();
+						void loadPage(0, 1).catch((error) =>
+							logger.error('Failed to refresh history senders', undefined, error)
+						);
 					});
 				}
 			});
 
-			return cleanup;
-		}, [session.id, refreshGraphData, prependLiveEntry]);
+			return () => {
+				cleanup();
+				if (frame !== undefined) cancelAnimationFrame(frame);
+			};
+		}, [
+			session.id,
+			refreshGraphData,
+			prependLiveEntry,
+			activeFilters,
+			selectedHost,
+			selectedUser,
+			graphLookbackHours,
+			loadPage,
+		]);
 
 		// Load persisted graph lookback preference for this session
 		useEffect(() => {
@@ -418,10 +440,8 @@ export const HistoryPanel = React.memo(
 			});
 		};
 
-		// Client-side filters applied to the loaded window. Lookback is
-		// now server-side (part of the page loader), so it doesn't appear
-		// here - entries arriving from the IPC are already inside the
-		// window. Type + search + host all stay client-side over loaded pages.
+		// Text search narrows the loaded window. Reapply the server-side filters
+		// while a changed page is loading and to account for live entries.
 		const allFilteredEntries = useMemo(() => {
 			return historyEntries.filter((entry) => {
 				if (!entry || !entry.type) return false;
@@ -433,7 +453,7 @@ export const HistoryPanel = React.memo(
 				}
 
 				if (selectedUser !== null) {
-					const entryUser = entry.userName ?? DESKTOP_USER_KEY;
+					const entryUser = historySenderKey(entry);
 					if (entryUser !== selectedUser) return false;
 				}
 
@@ -515,36 +535,20 @@ export const HistoryPanel = React.memo(
 			}
 		}, [hostCounts, selectedHost]);
 
-		// Tally senders over the loaded window. There is no server-side
-		// aggregate to prefer here (unlike hosts), so this is always the
-		// client-side count - which is also what the filter narrows, so the
-		// parenthesized numbers and the resulting list cannot disagree.
-		// `DESKTOP_USER_KEY` sorts first, then accounts alphabetically.
 		const { userCounts, userLabels } = useMemo(() => {
-			const raw = new Map<string, number>();
+			const counts = new Map<string, number>();
 			const labels = new Map<string, string>();
-			for (const entry of historyEntries) {
-				const key = entry?.userName ?? DESKTOP_USER_KEY;
-				raw.set(key, (raw.get(key) ?? 0) + 1);
-				if (entry?.userName && entry.userDisplayName) {
-					labels.set(entry.userName, entry.userDisplayName);
-				}
+			const ordered = [...(senders ?? [])].sort((a, b) => {
+				if (a.key === UNATTRIBUTED_HISTORY_SENDER) return -1;
+				if (b.key === UNATTRIBUTED_HISTORY_SENDER) return 1;
+				return (a.label ?? a.key).localeCompare(b.label ?? b.key);
+			});
+			for (const sender of ordered) {
+				counts.set(sender.key, sender.count);
+				if (sender.label) labels.set(sender.key, sender.label);
 			}
-			const sorted = new Map<string, number>();
-			if (raw.has(DESKTOP_USER_KEY)) sorted.set(DESKTOP_USER_KEY, raw.get(DESKTOP_USER_KEY)!);
-			for (const key of [...raw.keys()].filter((k) => k !== DESKTOP_USER_KEY).sort()) {
-				sorted.set(key, raw.get(key)!);
-			}
-			return { userCounts: sorted, userLabels: labels };
-		}, [historyEntries]);
-
-		// Clear the sender filter if the selected sender falls out of the
-		// loaded window (e.g. session switch, lookback narrowed).
-		useEffect(() => {
-			if (selectedUser !== null && !userCounts.has(selectedUser)) {
-				setSelectedUser(null);
-			}
-		}, [userCounts, selectedUser]);
+			return { userCounts: counts, userLabels: labels };
+		}, [senders]);
 
 		// Note: With virtualization, we no longer need to slice entries
 		// The virtualizer handles rendering only visible items efficiently
@@ -671,6 +675,7 @@ export const HistoryPanel = React.memo(
 					return;
 				}
 
+				if (selectedHost || selectedUser) return;
 				try {
 					const targetOffset = await window.maestro.history.getOffsetForTimestamp(
 						session.id,
@@ -688,6 +693,8 @@ export const HistoryPanel = React.memo(
 			},
 			[
 				allFilteredEntries,
+				selectedHost,
+				selectedUser,
 				session.id,
 				graphLookbackHours,
 				activeFilters,
@@ -950,7 +957,7 @@ export const HistoryPanel = React.memo(
 						    with the list below. */}
 						{visibleTypes.length <= 2 && (
 							<ActivityGraph
-								entries={selectedHost ? allFilteredEntries : historyEntries}
+								entries={selectedHost || selectedUser ? allFilteredEntries : historyEntries}
 								theme={theme}
 								viewportRange={graphViewportRange}
 								onBarClick={handleGraphBarClickVirtualized}
@@ -979,14 +986,14 @@ export const HistoryPanel = React.memo(
 					    forces client-side bucketing from the filtered window. */}
 					{visibleTypes.length > 2 && (
 						<ActivityGraph
-							entries={selectedHost ? allFilteredEntries : historyEntries}
+							entries={selectedHost || selectedUser ? allFilteredEntries : historyEntries}
 							theme={theme}
 							viewportRange={graphViewportRange}
 							onBarClick={handleGraphBarClickVirtualized}
 							lookbackHours={graphLookbackHours}
 							onLookbackChange={handleLookbackChange}
-							precomputedBuckets={selectedHost ? undefined : graphBuckets}
-							precomputedRange={selectedHost ? undefined : graphRange}
+							precomputedBuckets={selectedHost || selectedUser ? undefined : graphBuckets}
+							precomputedRange={selectedHost || selectedUser ? undefined : graphRange}
 							alwaysShowViewportLabel
 							activeFilters={activeFilters}
 						/>
@@ -1100,10 +1107,8 @@ export const HistoryPanel = React.memo(
 					</div>
 				)}
 
-				{/* Sender picker - only shown when the loaded window contains
-				    more than one sender (a Web Login account plus the desktop,
-				    or several accounts). Same rule as the host picker above. */}
-				{userCounts.size > 1 && (
+				{/* Keep the picker visible while a sender is selected so it can be cleared. */}
+				{(userCounts.size > 1 || selectedUser !== null) && (
 					<div className="mt-2 flex-shrink-0">
 						<UserSourceFilter
 							userCounts={userCounts}
@@ -1122,7 +1127,6 @@ export const HistoryPanel = React.memo(
 						entry={detailModalEntry}
 						agentId={session.toolType}
 						onClose={closeDetailModal}
-						onJumpToAgentSession={onJumpToAgentSession}
 						// Prefer the open-as-tab path: it carries the entry's projectPath and
 						// sessionName, so a resume from the modal names the tab exactly like a
 						// resume from the row behind it.

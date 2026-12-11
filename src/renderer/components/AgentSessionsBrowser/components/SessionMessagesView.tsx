@@ -8,6 +8,7 @@ import { SessionMessageBubble } from './SessionMessageBubble';
 interface SessionMessagesViewProps {
 	messages: SessionMessage[];
 	messagesLoading: boolean;
+	messagesError?: boolean;
 	hasMoreMessages: boolean;
 	theme: Theme;
 	messagesContainerRef: RefObject<HTMLDivElement>;
@@ -19,6 +20,7 @@ interface SessionMessagesViewProps {
 export const SessionMessagesView = React.memo(function SessionMessagesView({
 	messages,
 	messagesLoading,
+	messagesError,
 	hasMoreMessages,
 	theme,
 	messagesContainerRef,
@@ -58,6 +60,14 @@ export const SessionMessagesView = React.memo(function SessionMessagesView({
 			{messages.map((msg, idx) => (
 				<SessionMessageBubble key={msg.uuid || idx} message={msg} index={idx} theme={theme} />
 			))}
+
+			{!messagesLoading && (messagesError || messages.length === 0) && (
+				<p role="status" className="text-center text-sm" style={{ color: theme.colors.textDim }}>
+					{messagesError
+						? 'Could not load session messages.'
+						: 'No messages available for this session.'}
+				</p>
+			)}
 
 			{messagesLoading && messages.length === 0 && (
 				<div className="flex items-center justify-center py-8">

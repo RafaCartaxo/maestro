@@ -127,7 +127,7 @@ export const SessionDetailHeader = React.memo(function SessionDetailHeader({
 						</div>
 					)}
 					<div className="text-xs flex items-center gap-1" style={{ color: theme.colors.textDim }}>
-						<span>{totalMessages} messages</span>
+						<span>{totalMessages} transcript entries</span>
 						<span>•</span>
 						<span
 							className="relative group cursor-default"

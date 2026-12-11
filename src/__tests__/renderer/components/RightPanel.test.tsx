@@ -202,7 +202,6 @@ describe('RightPanel', () => {
 		onOpenBatchRunner: vi.fn(),
 		onStopBatchRun: vi.fn(),
 		onKillBatchRun: vi.fn(),
-		onJumpToAgentSession: vi.fn(),
 		onResumeSession: vi.fn(),
 		onOpenSessionAsTab: vi.fn(),
 		...overrides,

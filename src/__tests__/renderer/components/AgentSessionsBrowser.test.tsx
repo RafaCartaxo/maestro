@@ -152,9 +152,6 @@ const createMockActiveSession = (overrides: Partial<Session> = {}): Session => (
 	...overrides,
 });
 
-// Store unsubscribe function from onProjectStatsUpdate
-let projectStatsCallback: ((stats: unknown) => void) | null = null;
-
 // Default props
 const createDefaultProps = (
 	overrides: Partial<Parameters<typeof AgentSessionsBrowser>[0]> = {}
@@ -178,7 +175,6 @@ describe('AgentSessionsBrowser', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.useFakeTimers();
-		projectStatsCallback = null;
 
 		// Setup mock implementations for generic agentSessions API
 		vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
@@ -197,12 +193,6 @@ describe('AgentSessionsBrowser', () => {
 		// Setup mock implementations for Claude-specific features (origins, stats)
 		vi.mocked(window.maestro.claude.getSessionOrigins).mockResolvedValue({});
 		vi.mocked(window.maestro.claude.getProjectStats).mockResolvedValue(undefined);
-		vi.mocked(window.maestro.claude.onProjectStatsUpdate).mockImplementation((callback) => {
-			projectStatsCallback = callback;
-			return () => {
-				projectStatsCallback = null;
-			};
-		});
 		vi.mocked(window.maestro.claude.updateSessionStarred).mockResolvedValue(undefined);
 		vi.mocked(window.maestro.claude.updateSessionName).mockResolvedValue(undefined);
 		vi.mocked(window.maestro.agentSessions.updateSessionName).mockResolvedValue(undefined);
@@ -232,7 +222,7 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			expect(screen.getByText(/500 B/i)).toBeInTheDocument();
+			expect(screen.getAllByText(/500 B/i)).toHaveLength(2);
 		});
 
 		it('formats kilobytes correctly', async () => {
@@ -249,7 +239,7 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			expect(screen.getByText(/2\.0 KB/i)).toBeInTheDocument();
+			expect(screen.getAllByText(/2\.0 KB/i)).toHaveLength(2);
 		});
 
 		it('formats megabytes correctly', async () => {
@@ -266,7 +256,7 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			expect(screen.getByText(/5\.0 MB/i)).toBeInTheDocument();
+			expect(screen.getAllByText(/5\.0 MB/i)).toHaveLength(2);
 		});
 
 		it('formats gigabytes correctly', async () => {
@@ -283,7 +273,7 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			expect(screen.getByText(/2\.0 GB/i)).toBeInTheDocument();
+			expect(screen.getAllByText(/2\.0 GB/i)).toHaveLength(2);
 		});
 	});
 
@@ -319,8 +309,8 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			// Total tokens = 500 + 200 = 700
-			expect(screen.getByText('700')).toBeInTheDocument();
+			// Claude has separate cache reads and writes in addition to the 700 uncached/output tokens.
+			expect(screen.getByText('2.2K')).toBeInTheDocument();
 		});
 
 		it('formats thousands with k suffix', async () => {
@@ -349,8 +339,8 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			// Total = 8000, should be 8.0K
-			expect(screen.getByText('8.0K')).toBeInTheDocument();
+			// Total includes the fixture cache reads and writes.
+			expect(screen.getByText('9.5K')).toBeInTheDocument();
 		});
 
 		it('formats millions with M suffix', async () => {
@@ -630,10 +620,10 @@ describe('AgentSessionsBrowser', () => {
 	// ============================================================================
 
 	describe('stats panel', () => {
-		it('displays aggregate stats', async () => {
-			const sessions = [createMockClaudeSession()];
+		it('derives the Claude totals and dates from the scoped list', async () => {
+			const timestamp = '2024-06-15T00:00:00Z';
 			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
-				sessions,
+				sessions: [createMockClaudeSession({ timestamp, messageCount: 100, costUsd: 2.5 })],
 				hasMore: false,
 				totalCount: 1,
 				nextCursor: null,
@@ -644,203 +634,44 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			// Trigger stats update
-			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/project',
-					totalSessions: 5,
-					totalMessages: 100,
-					totalCostUsd: 2.5,
-					totalSizeBytes: 50000,
-					oldestTimestamp: '2025-01-01T00:00:00Z',
-					isComplete: true,
-				});
-				await vi.runAllTimersAsync();
-			});
-
-			expect(screen.getByText('5 sessions')).toBeInTheDocument();
 			expect(screen.getByText('100 messages')).toBeInTheDocument();
 			expect(screen.getByText('$2.50')).toBeInTheDocument();
+			expect(
+				screen.getByText(`Since ${new Date(timestamp).toLocaleDateString()}`)
+			).toBeInTheDocument();
+			expect(window.maestro.claude.getProjectStats).not.toHaveBeenCalled();
 		});
 
-		it('shows loading indicator while stats incomplete', async () => {
-			const sessions = [createMockClaudeSession()];
-			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
-				sessions,
-				hasMore: false,
-				totalCount: 1,
-				nextCursor: null,
+		it('shows partial totals until the remaining page of sessions arrives', async () => {
+			const list = vi.mocked(window.maestro.agentSessions.listPaginated);
+			list.mockResolvedValueOnce({
+				sessions: [createMockClaudeSession({ messageCount: 10 })],
+				hasMore: true,
+				totalCount: 2,
+				nextCursor: 'next',
 			});
+			let finish!: (page: Awaited<ReturnType<typeof list>>) => void;
+			list.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finish = resolve;
+				})
+			);
 
 			await act(async () => {
 				renderWithProvider(<AgentSessionsBrowser {...createDefaultProps()} />);
 				await vi.runAllTimersAsync();
 			});
-
-			// Trigger incomplete stats update
+			expect(screen.getByText('10 messages')).toHaveClass('animate-pulse');
 			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/project',
-					totalSessions: 3,
-					totalMessages: 50,
-					totalCostUsd: 1.0,
-					totalSizeBytes: 25000,
-					oldestTimestamp: null,
-					isComplete: false,
+				finish({
+					sessions: [createMockClaudeSession({ sessionId: 'other', messageCount: 5 })],
+					hasMore: false,
+					totalCount: 2,
+					nextCursor: null,
 				});
 				await vi.runAllTimersAsync();
 			});
-
-			// Stats should have animate-pulse class when incomplete
-			const statsText = screen.getByText('3 sessions');
-			expect(statsText).toHaveClass('animate-pulse');
-		});
-
-		it('shows the active session creation date in the since label', async () => {
-			const sessions = [createMockClaudeSession()];
-			const createdAt = Date.parse('2026-04-09T12:00:00Z');
-			const oldestTimestamp = '2024-06-15T00:00:00Z';
-			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
-				sessions,
-				hasMore: false,
-				totalCount: 1,
-				nextCursor: null,
-			});
-
-			await act(async () => {
-				renderWithProvider(
-					<AgentSessionsBrowser
-						{...createDefaultProps({
-							activeSession: createMockActiveSession({ createdAt }),
-						})}
-					/>
-				);
-				await vi.runAllTimersAsync();
-			});
-
-			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/project',
-					totalSessions: 1,
-					totalMessages: 10,
-					totalCostUsd: 0.5,
-					totalSizeBytes: 5000,
-					oldestTimestamp,
-					isComplete: true,
-				});
-				await vi.runAllTimersAsync();
-			});
-
-			expect(
-				screen.getByText(`Since ${new Date(createdAt).toLocaleDateString()}`)
-			).toBeInTheDocument();
-			expect(
-				screen.queryByText(`Since ${new Date(oldestTimestamp).toLocaleDateString()}`)
-			).toBeNull();
-		});
-
-		it('ignores stats updates for different project paths', async () => {
-			// This tests the fix for the stats path mismatch bug
-			// When cwd changes, stats should use projectRoot for comparison
-			const sessions = [createMockClaudeSession()];
-			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
-				sessions,
-				hasMore: false,
-				totalCount: 1,
-				nextCursor: null,
-			});
-
-			// Session where cwd differs from projectRoot
-			const props = createDefaultProps({
-				activeSession: createMockActiveSession({
-					cwd: '/path/to/project/some/subdir', // Changed via cd
-					projectRoot: '/path/to/project', // Original project root
-				}),
-			});
-
-			await act(async () => {
-				renderWithProvider(<AgentSessionsBrowser {...props} />);
-				await vi.runAllTimersAsync();
-			});
-
-			// First, send stats for the CORRECT projectRoot - these should be accepted
-			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/project', // Matches projectRoot
-					totalSessions: 5,
-					totalMessages: 100,
-					totalCostUsd: 2.5,
-					totalSizeBytes: 50000,
-					oldestTimestamp: '2025-01-01T00:00:00Z',
-					isComplete: true,
-				});
-				await vi.runAllTimersAsync();
-			});
-
-			expect(screen.getByText('5 sessions')).toBeInTheDocument();
-			expect(screen.getByText('100 messages')).toBeInTheDocument();
-
-			// Now send stats for a DIFFERENT path - these should be IGNORED
-			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/different/project', // Does NOT match projectRoot
-					totalSessions: 999,
-					totalMessages: 9999,
-					totalCostUsd: 999.99,
-					totalSizeBytes: 999999,
-					oldestTimestamp: '2020-01-01T00:00:00Z',
-					isComplete: true,
-				});
-				await vi.runAllTimersAsync();
-			});
-
-			// Stats should NOT have changed to the wrong project's values
-			expect(screen.getByText('5 sessions')).toBeInTheDocument();
-			expect(screen.getByText('100 messages')).toBeInTheDocument();
-			expect(screen.queryByText('999 sessions')).not.toBeInTheDocument();
-		});
-
-		it('uses projectRoot (not cwd) for stats listener path comparison', async () => {
-			// This tests that the stats listener compares against projectRoot, not cwd
-			// Even when cwd has changed (e.g., user did 'cd' in terminal)
-			const sessions = [createMockClaudeSession()];
-			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
-				sessions,
-				hasMore: false,
-				totalCount: 1,
-				nextCursor: null,
-			});
-
-			// Session where cwd differs from projectRoot (simulates user did 'cd' in terminal)
-			const props = createDefaultProps({
-				activeSession: createMockActiveSession({
-					cwd: '/path/to/project/deeply/nested/subdir', // Changed via cd
-					projectRoot: '/path/to/project', // Original project root
-				}),
-			});
-
-			await act(async () => {
-				renderWithProvider(<AgentSessionsBrowser {...props} />);
-				await vi.runAllTimersAsync();
-			});
-
-			// Send stats for projectRoot - should be accepted even though cwd is different
-			await act(async () => {
-				projectStatsCallback?.({
-					projectPath: '/path/to/project', // Matches projectRoot, NOT cwd
-					totalSessions: 10,
-					totalMessages: 200,
-					totalCostUsd: 5.0,
-					totalSizeBytes: 100000,
-					oldestTimestamp: '2025-01-01T00:00:00Z',
-					isComplete: true,
-				});
-				await vi.runAllTimersAsync();
-			});
-
-			// Stats should be displayed (proves projectRoot was used, not cwd)
-			expect(screen.getByText('10 sessions')).toBeInTheDocument();
-			expect(screen.getByText('200 messages')).toBeInTheDocument();
+			expect(screen.getByText('15 messages')).not.toHaveClass('animate-pulse');
 		});
 	});
 
@@ -1075,7 +906,8 @@ describe('AgentSessionsBrowser', () => {
 				'/path/to/project',
 				'search term',
 				'all',
-				undefined // sshRemoteId - not set for local sessions
+				undefined, // sshRemoteId - not set for local sessions
+				'session-1'
 			);
 		});
 
@@ -1284,7 +1116,8 @@ describe('AgentSessionsBrowser', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/path/to/project',
 				'session-1',
-				true
+				true,
+				'session-1'
 			);
 			expect(onUpdateTab).toHaveBeenCalledWith('session-1', { starred: true });
 		});
@@ -1319,7 +1152,8 @@ describe('AgentSessionsBrowser', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/path/to/project',
 				'session-1',
-				false
+				false,
+				'session-1'
 			);
 			expect(onUpdateTab).toHaveBeenCalledWith('session-1', { starred: false });
 		});
@@ -1362,7 +1196,8 @@ describe('AgentSessionsBrowser', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/path/to/project', // projectRoot, not '/path/to/project/some/subdir'
 				'session-1',
-				true
+				true,
+				'session-1'
 			);
 		});
 
@@ -2046,7 +1881,7 @@ describe('AgentSessionsBrowser', () => {
 
 			expect(screen.getByText('$1.23')).toBeInTheDocument();
 			expect(screen.getByText('3m 5s')).toBeInTheDocument();
-			expect(screen.getByText('8.0K')).toBeInTheDocument(); // 5000 + 3000
+			expect(screen.getByText('9.5K')).toBeInTheDocument(); // 8000 uncached/output + 1500 cache
 			expect(screen.getByText('15')).toBeInTheDocument();
 		});
 
@@ -2078,7 +1913,7 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			expect(screen.getByText(/Input:/)).toBeInTheDocument();
+			expect(screen.getByText(/Uncached input:/i)).toBeInTheDocument();
 			expect(screen.getByText(/Output:/)).toBeInTheDocument();
 			expect(screen.getByText(/Cache Read:/)).toBeInTheDocument();
 			expect(screen.getByText(/Cache Write:/)).toBeInTheDocument();
@@ -2217,7 +2052,8 @@ describe('AgentSessionsBrowser', () => {
 			const session = createMockClaudeSession({
 				sessionId: 'session-1',
 				inputTokens: 10000,
-				outputTokens: 10000, // 20k total = 10%
+				outputTokens: 10000,
+				lastContext: { tokens: 47500, window: 475000 },
 			});
 			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
 				sessions: [session],
@@ -2239,16 +2075,17 @@ describe('AgentSessionsBrowser', () => {
 				await vi.runAllTimersAsync();
 			});
 
-			// Should show accent color (green-ish) for 10% usage
+			// Healthy context uses the same success color as the tab gauge.
 			const percentText = screen.getByText('10.0%');
-			expect(percentText).toHaveStyle({ color: defaultTheme.colors.accent });
+			expect(percentText).toHaveStyle({ color: defaultTheme.colors.success });
 		});
 
 		it('shows warning color for high usage', async () => {
 			const session = createMockClaudeSession({
 				sessionId: 'session-1',
 				inputTokens: 80000,
-				outputTokens: 70000, // 150k total = 75%
+				outputTokens: 70000,
+				lastContext: { tokens: 356250, window: 475000 },
 			});
 			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
 				sessions: [session],
@@ -2278,7 +2115,8 @@ describe('AgentSessionsBrowser', () => {
 			const session = createMockClaudeSession({
 				sessionId: 'session-1',
 				inputTokens: 100000,
-				outputTokens: 90000, // 190k total = 95%
+				outputTokens: 90000,
+				lastContext: { tokens: 451250, window: 475000 },
 			});
 			vi.mocked(window.maestro.agentSessions.listPaginated).mockResolvedValue({
 				sessions: [session],
@@ -2399,6 +2237,58 @@ describe('AgentSessionsBrowser', () => {
 	// Resume Session Tests
 	// ============================================================================
 
+	it('drops the previous agent detail when switching agents during a transcript read', async () => {
+		const resultFor = (id: string, label: string) => ({
+			sessions: [createMockClaudeSession({ sessionId: id, firstMessage: label })],
+			hasMore: false,
+			totalCount: 1,
+			nextCursor: null,
+		});
+		vi.mocked(window.maestro.agentSessions.listPaginated)
+			.mockResolvedValueOnce(resultFor('conversation-a', 'Conversation A'))
+			.mockResolvedValueOnce(resultFor('conversation-b', 'Conversation B'));
+		const read = vi.mocked(window.maestro.agentSessions.read);
+		let finishRead!: (page: Awaited<ReturnType<typeof read>>) => void;
+		read.mockReturnValueOnce(
+			new Promise((resolve) => {
+				finishRead = resolve;
+			})
+		);
+
+		const browser = renderWithProvider(<AgentSessionsBrowser {...createDefaultProps()} />);
+		await act(async () => {
+			await vi.runAllTimersAsync();
+		});
+		fireEvent.click(screen.getByText('Conversation A'));
+		expect(read).toHaveBeenCalledWith(
+			'claude-code',
+			'/path/to/project',
+			'conversation-a',
+			{ offset: 0, limit: 20, ownerAgentId: 'session-1' },
+			undefined
+		);
+
+		browser.rerender(
+			<LayerStackProvider>
+				<AgentSessionsBrowser
+					{...createDefaultProps({ activeSession: createMockActiveSession({ id: 'session-2' }) })}
+				/>
+			</LayerStackProvider>
+		);
+		await act(async () => {
+			finishRead({
+				messages: [{ type: 'user', content: 'Old transcript', timestamp: '', uuid: 'old' }],
+				total: 1,
+				hasMore: false,
+			});
+			await vi.runAllTimersAsync();
+		});
+
+		expect(screen.getByText('Conversation B')).toBeInTheDocument();
+		expect(screen.queryByText('Old transcript')).not.toBeInTheDocument();
+		expect(screen.queryByRole('region', { name: 'Session messages' })).not.toBeInTheDocument();
+	});
+
 	describe('resume session', () => {
 		it('calls onResumeSession when Resume button clicked', async () => {
 			const session = createMockClaudeSession({
@@ -2421,7 +2311,7 @@ describe('AgentSessionsBrowser', () => {
 				hasMore: false,
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const onClose = vi.fn();
 			const props = createDefaultProps({ onResumeSession, onClose });
 
@@ -2448,17 +2338,16 @@ describe('AgentSessionsBrowser', () => {
 			// The actual context usage will be looked up from session origins by handleResumeSession
 			expect(onResumeSession).toHaveBeenCalledWith(
 				'session-1',
-				expect.arrayContaining([
-					expect.objectContaining({ text: 'Hello', source: 'user' }),
-					expect.objectContaining({ text: 'Hi!', source: 'stdout' }),
-				]),
+				undefined,
 				'My Session',
 				false, // not starred
 				expect.objectContaining({
 					inputTokens: 0,
 					outputTokens: 0,
 					totalCostUsd: 0.15,
-				})
+				}),
+				undefined,
+				{ targetSessionId: 'session-1' }
 			);
 			expect(onClose).toHaveBeenCalled();
 		});
@@ -2475,7 +2364,7 @@ describe('AgentSessionsBrowser', () => {
 				'session-1': { origin: 'user', starred: true },
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const props = createDefaultProps({ onResumeSession });
 
 			await act(async () => {
@@ -2500,14 +2389,16 @@ describe('AgentSessionsBrowser', () => {
 			// buildUsageStats now only preserves cost (tokens are zeroed to avoid stale context display)
 			expect(onResumeSession).toHaveBeenCalledWith(
 				'session-1',
-				expect.any(Array),
+				undefined,
 				undefined,
 				true, // starred
 				expect.objectContaining({
 					inputTokens: 0,
 					outputTokens: 0,
 					totalCostUsd: 0.15,
-				})
+				}),
+				undefined,
+				{ targetSessionId: 'session-1' }
 			);
 		});
 
@@ -2520,7 +2411,7 @@ describe('AgentSessionsBrowser', () => {
 				nextCursor: null,
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const props = createDefaultProps({ onResumeSession });
 
 			await act(async () => {
@@ -2555,7 +2446,7 @@ describe('AgentSessionsBrowser', () => {
 				nextCursor: null,
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const props = createDefaultProps({ onResumeSession });
 
 			await act(async () => {
@@ -2589,7 +2480,7 @@ describe('AgentSessionsBrowser', () => {
 				nextCursor: null,
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const props = createDefaultProps({ onResumeSession });
 
 			await act(async () => {
@@ -2623,7 +2514,7 @@ describe('AgentSessionsBrowser', () => {
 				nextCursor: null,
 			});
 
-			const onResumeSession = vi.fn();
+			const onResumeSession = vi.fn().mockResolvedValue(true);
 			const onClose = vi.fn();
 			const props = createDefaultProps({ onResumeSession, onClose });
 
@@ -2643,14 +2534,16 @@ describe('AgentSessionsBrowser', () => {
 			// buildUsageStats now only preserves cost (tokens are zeroed to avoid stale context display)
 			expect(onResumeSession).toHaveBeenCalledWith(
 				'session-1',
-				[], // Empty messages for quick resume
+				undefined, // The tab loads the transcript
 				'Quick Session',
 				false,
 				expect.objectContaining({
 					inputTokens: 0,
 					outputTokens: 0,
 					totalCostUsd: 0.15,
-				})
+				}),
+				undefined,
+				{ targetSessionId: 'session-1' }
 			);
 			expect(onClose).toHaveBeenCalled();
 		});
@@ -3176,7 +3069,8 @@ describe('AgentSessionsBrowser', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/path/to/project',
 				'session-1',
-				true
+				true,
+				'session-1'
 			);
 			expect(onUpdateTab).toHaveBeenCalledWith('session-1', { starred: true });
 		});

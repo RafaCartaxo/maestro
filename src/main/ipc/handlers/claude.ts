@@ -54,7 +54,7 @@ import {
 	releaseTranscriptMirror,
 } from '../../storage/starred-transcript-mirror';
 import { countClaudeTranscriptMessages } from '../../../shared/claudeTranscriptMessages';
-import { resolveAgentAccountDir } from '../../agents/provider-account-dirs';
+import { localTranscriptAccount, resolveAgentAccountDir } from '../../agents/provider-account-dirs';
 
 /**
  * Legacy global stats cache structure for deprecated claude:getGlobalStats handler.
@@ -1778,7 +1778,12 @@ export function registerClaudeHandlers(deps: ClaudeHandlerDependencies): void {
 		'claude:updateSessionStarred',
 		withIpcErrorLogging(
 			handlerOpts('updateSessionStarred', ORIGINS_LOG_CONTEXT),
-			async (projectPath: string, agentSessionId: string, starred: boolean) => {
+			async (
+				projectPath: string,
+				agentSessionId: string,
+				starred: boolean,
+				ownerAgentId?: string
+			) => {
 				const starEntry = setClaudeSessionOrigin(
 					claudeSessionOriginsStore,
 					projectPath,
@@ -1796,12 +1801,16 @@ export function registerClaudeHandlers(deps: ClaudeHandlerDependencies): void {
 				// agentSessions:setSessionStarred handler for the rationale.
 				const starSessionName = typeof starEntry === 'object' ? starEntry.sessionName : undefined;
 				if (starred) {
-					void snapshotStarredTranscript({
-						agentId: 'claude-code',
-						projectPath,
-						sessionId: agentSessionId,
-						sessionName: starSessionName,
-					});
+					const account = localTranscriptAccount('claude-code', ownerAgentId);
+					if (account)
+						void snapshotStarredTranscript({
+							agentId: 'claude-code',
+							projectPath,
+							sessionId: agentSessionId,
+							sessionName: starSessionName,
+							ownerAgentId,
+							...account,
+						});
 				} else {
 					void releaseTranscriptMirror({ agentId: 'claude-code', sessionId: agentSessionId });
 				}

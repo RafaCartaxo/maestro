@@ -1,3 +1,4 @@
+import { getContextColor } from '../../../utils/theme';
 import React from 'react';
 import {
 	DollarSign,
@@ -10,7 +11,7 @@ import {
 	Hash,
 	HardDrive,
 } from 'lucide-react';
-import { FALLBACK_CONTEXT_WINDOW } from '../../../../shared/agentConstants';
+import { getSessionTokenBreakdown } from '../utils/buildUsageStats';
 import type { Theme } from '../../../types';
 import type { AgentSession } from '../../../hooks/agent/useSessionViewer';
 import { formatNumber, formatSize } from '../../../utils/formatters';
@@ -18,6 +19,7 @@ import { formatDurationHuman, DURATION_MS } from '../../../../shared/duration';
 
 interface SessionDetailStatsPanelProps {
 	viewingSession: AgentSession;
+	agentId?: string;
 	theme: Theme;
 }
 
@@ -28,16 +30,14 @@ function formatSessionDuration(seconds: number): string {
 
 export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPanel({
 	viewingSession,
+	agentId = 'claude-code',
 	theme,
 }: SessionDetailStatsPanelProps) {
-	const totalTokens = viewingSession.inputTokens + viewingSession.outputTokens;
-	const usagePercent = (totalTokens / FALLBACK_CONTEXT_WINDOW) * 100;
-	const contextColor =
-		usagePercent >= 90
-			? theme.colors.error
-			: usagePercent >= 70
-				? theme.colors.warning
-				: theme.colors.accent;
+	const tokens = getSessionTokenBreakdown(viewingSession, agentId);
+	const totalTokens =
+		tokens.inputTokens + tokens.outputTokens + tokens.cacheReadTokens + tokens.cacheCreationTokens;
+	const context = viewingSession.lastContext;
+	const percent = context?.window ? (context.tokens / context.window) * 100 : undefined;
 
 	return (
 		<div
@@ -55,11 +55,17 @@ export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPan
 							className="text-xs font-medium uppercase tracking-wider"
 							style={{ color: theme.colors.textDim }}
 						>
-							Cost
+							{viewingSession.costUsd !== undefined && viewingSession.costPartial
+								? 'Partial estimate'
+								: viewingSession.costEstimated
+									? 'Estimated cost'
+									: 'Cost'}
 						</span>
 					</div>
 					<span className="text-lg font-mono font-semibold" style={{ color: theme.colors.success }}>
-						${(viewingSession.costUsd ?? 0).toFixed(2)}
+						{viewingSession.costUsd === undefined
+							? 'Unavailable'
+							: `$${viewingSession.costUsd.toFixed(2)}`}
 					</span>
 				</div>
 
@@ -70,7 +76,7 @@ export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPan
 							className="text-xs font-medium uppercase tracking-wider"
 							style={{ color: theme.colors.textDim }}
 						>
-							Duration
+							Elapsed time
 						</span>
 					</div>
 					<span
@@ -97,12 +103,6 @@ export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPan
 							style={{ color: theme.colors.textMain }}
 						>
 							{formatNumber(totalTokens)}
-						</span>
-						<span className="text-2xs" style={{ color: theme.colors.textDim }}>
-							of 200k context{' '}
-							<span className="font-mono font-medium" style={{ color: contextColor }}>
-								{Math.min(100, usagePercent).toFixed(1)}%
-							</span>
 						</span>
 					</div>
 				</div>
@@ -133,9 +133,9 @@ export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPan
 				<div className="flex items-center gap-2">
 					<ArrowDownToLine className="w-3 h-3" style={{ color: theme.colors.textDim }} />
 					<span className="text-xs" style={{ color: theme.colors.textDim }}>
-						Input:{' '}
+						Uncached input:{' '}
 						<span className="font-mono font-medium" style={{ color: theme.colors.textMain }}>
-							{formatNumber(viewingSession.inputTokens)}
+							{formatNumber(tokens.inputTokens)}
 						</span>
 					</span>
 				</div>
@@ -148,6 +148,28 @@ export const SessionDetailStatsPanel = React.memo(function SessionDetailStatsPan
 						</span>
 					</span>
 				</div>
+				{context && (
+					<span title="Context from the last measured call" style={{ color: theme.colors.textDim }}>
+						Last context: {formatNumber(context.tokens)}
+						{context.window && percent !== undefined ? (
+							<>
+								{` / ${formatNumber(context.window)} (`}
+								<span style={{ color: getContextColor(percent, theme, 70, 90) }}>
+									{percent.toFixed(1)}%
+								</span>
+								)
+							</>
+						) : (
+							' tokens (limit unavailable)'
+						)}
+					</span>
+				)}
+				{!!viewingSession.toolCallCount && (
+					<span style={{ color: theme.colors.textDim }}>
+						Tool calls: {viewingSession.toolCallCount}
+					</span>
+				)}
+
 				{viewingSession.cacheReadTokens > 0 && (
 					<div className="flex items-center gap-2">
 						<Database className="w-3 h-3" style={{ color: theme.colors.success }} />

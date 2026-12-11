@@ -1187,7 +1187,8 @@ describe('useSessionLifecycle', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/projects/myapp',
 				'ag-1',
-				true
+				true,
+				'session-1'
 			);
 		});
 
@@ -1212,7 +1213,8 @@ describe('useSessionLifecycle', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/projects/myapp',
 				'ag-1',
-				false
+				false,
+				'session-1'
 			);
 		});
 
@@ -1237,7 +1239,8 @@ describe('useSessionLifecycle', () => {
 				'codex',
 				'/projects/myapp',
 				'ag-1',
-				true
+				true,
+				'session-1'
 			);
 			expect(window.maestro.claude.updateSessionStarred).not.toHaveBeenCalled();
 		});
@@ -1997,7 +2000,8 @@ describe('useSessionLifecycle', () => {
 			expect(window.maestro.claude.updateSessionStarred).toHaveBeenCalledWith(
 				'/projects/myapp',
 				'ag-1',
-				true
+				true,
+				'session-1'
 			);
 			expect(window.maestro.agentSessions.setSessionStarred).not.toHaveBeenCalled();
 		});

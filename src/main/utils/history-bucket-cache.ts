@@ -40,7 +40,7 @@ const LOG_CONTEXT = '[HistoryBucketCache]';
 // series here, the cue_events source on main), so a cache written by either one
 // is wrong for the other and the shared number could not tell them apart. This
 // bump is what discards both.
-export const HISTORY_BUCKET_CACHE_VERSION = 4;
+export const HISTORY_BUCKET_CACHE_VERSION = 5;
 
 /**
  * Single bucket of the activity graph - counts of each entry type within the

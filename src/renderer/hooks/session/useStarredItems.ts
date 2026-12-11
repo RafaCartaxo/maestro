@@ -128,6 +128,7 @@ export function useStarredItems(deps: UseStarredItemsDeps): UseStarredItemsRetur
 			projectPath: string;
 			sessionName: string;
 			lastActivityAt?: number;
+			ownerAgentId?: string;
 		}>
 	>([]);
 
@@ -144,6 +145,7 @@ export function useStarredItems(deps: UseStarredItemsDeps): UseStarredItemsRetur
 						projectPath: s.projectPath,
 						sessionName: s.sessionName,
 						lastActivityAt: s.lastActivityAt,
+						ownerAgentId: s.ownerAgentId,
 					}))
 			);
 		} catch (err) {
@@ -196,7 +198,10 @@ export function useStarredItems(deps: UseStarredItemsDeps): UseStarredItemsRetur
 		for (const closed of starredNamedSessions) {
 			if (openAgentSessionIds.has(closed.agentSessionId)) continue;
 			const parent = sessions.find(
-				(s) => s.toolType === closed.agentId && norm(s.projectRoot) === norm(closed.projectPath)
+				(s) =>
+					s.toolType === closed.agentId &&
+					norm(s.projectRoot) === norm(closed.projectPath) &&
+					(!closed.ownerAgentId || s.id === closed.ownerAgentId)
 			);
 			if (!parent) continue;
 			items.push({

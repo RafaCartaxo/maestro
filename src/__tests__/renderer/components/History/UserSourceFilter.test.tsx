@@ -3,7 +3,7 @@
  *
  * The picker answers "who sent these turns?" over the loaded window, and the
  * two things worth pinning are the ones a rename would break: the synthetic
- * `DESKTOP_USER_KEY` reads as "Desktop" rather than leaking the sentinel, and
+ * `DESKTOP_USER_KEY` reads as "No account recorded" rather than leaking the sentinel, and
  * an account is labelled by its DISPLAY name while the value handed back is
  * still the username the entries carry.
  */
@@ -48,7 +48,7 @@ describe('UserSourceFilter', () => {
 
 		fireEvent.click(screen.getByText('All Senders'));
 
-		expect(screen.getByText('Desktop (3)')).toBeInTheDocument();
+		expect(screen.getByText('No account recorded (3)')).toBeInTheDocument();
 		expect(screen.queryByText(new RegExp(DESKTOP_USER_KEY))).not.toBeInTheDocument();
 	});
 

@@ -1,59 +1,64 @@
-import { useCallback } from 'react';
-import type { AgentSession, SessionMessage } from '../../../hooks/agent/useSessionViewer';
-import type { LogEntry, UsageStats } from '../../../types';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import type { AgentSession } from '../../../hooks/agent/useSessionViewer';
 import { buildUsageStats } from '../utils/buildUsageStats';
-import { messagesToLogEntries } from '../utils/messagesToLogEntries';
+import type { AgentSessionsBrowserProps } from '../types';
 
 interface UseAgentSessionsResumeArgs {
 	viewingSession: AgentSession | null;
-	messages: SessionMessage[];
+	ownerAgentId?: string;
 	starredSessions: Set<string>;
-	onResumeSession: (
-		agentSessionId: string,
-		messages: LogEntry[],
-		sessionName?: string,
-		starred?: boolean,
-		usageStats?: UsageStats
-	) => void;
+	onResumeSession: AgentSessionsBrowserProps['onResumeSession'];
 	onClose: () => void;
 }
 
 export function useAgentSessionsResume({
 	viewingSession,
-	messages,
+	ownerAgentId,
 	starredSessions,
 	onResumeSession,
 	onClose,
-}: UseAgentSessionsResumeArgs): {
-	handleResume: () => void;
-	handleQuickResume: (session: AgentSession, e: React.MouseEvent) => void;
-} {
-	const handleResume = useCallback(() => {
-		if (!viewingSession) return;
+}: UseAgentSessionsResumeArgs) {
+	const mounted = useRef(false);
+	const pending = useRef(false);
+	useLayoutEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
-		const logEntries = messagesToLogEntries(messages, viewingSession.sessionId);
-		const isStarred = starredSessions.has(viewingSession.sessionId);
-		const usageStats = buildUsageStats(viewingSession);
-		onResumeSession(
-			viewingSession.sessionId,
-			logEntries,
-			viewingSession.sessionName,
-			isStarred,
-			usageStats
-		);
-		onClose();
-	}, [viewingSession, messages, onResumeSession, onClose, starredSessions]);
+	const resume = useCallback(
+		async (session: AgentSession) => {
+			if (!ownerAgentId || pending.current) return;
+			pending.current = true;
+			try {
+				const opened = await onResumeSession(
+					session.sessionId,
+					undefined,
+					session.sessionName,
+					starredSessions.has(session.sessionId),
+					buildUsageStats(session),
+					undefined,
+					{ targetSessionId: ownerAgentId }
+				);
+				if (opened && mounted.current) onClose();
+			} finally {
+				pending.current = false;
+			}
+		},
+		[ownerAgentId, starredSessions, onResumeSession, onClose]
+	);
+
+	const handleResume = useCallback(() => {
+		if (viewingSession) void resume(viewingSession);
+	}, [viewingSession, resume]);
 
 	const handleQuickResume = useCallback(
-		(session: AgentSession, e: React.MouseEvent) => {
-			e.stopPropagation();
-			const isStarred = starredSessions.has(session.sessionId);
-			const usageStats = buildUsageStats(session);
-			// Empty messages array - history loads lazily when the live tab opens
-			onResumeSession(session.sessionId, [], session.sessionName, isStarred, usageStats);
-			onClose();
+		(session: AgentSession, event: React.MouseEvent) => {
+			event.stopPropagation();
+			void resume(session);
 		},
-		[starredSessions, onResumeSession, onClose]
+		[resume]
 	);
 
 	return { handleResume, handleQuickResume };

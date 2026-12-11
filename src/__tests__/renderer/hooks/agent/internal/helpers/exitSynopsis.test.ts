@@ -252,9 +252,7 @@ describe('runExitSynopsis', () => {
 			expect.objectContaining({ type: 'USER', summary: 'short', fullResponse: 'full' })
 		);
 		expect(deps.updateLastSynopsisTime).toHaveBeenCalledWith('sess-1', 'tab-1', expect.any(Number));
-		expect(notifyToast).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'info', title: 'Synopsis', message: 'short' })
-		);
+		expect(notifyToast).not.toHaveBeenCalled();
 		expect(deps.refresh).toHaveBeenCalled();
 	});
 

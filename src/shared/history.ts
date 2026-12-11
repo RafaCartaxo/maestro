@@ -34,6 +34,12 @@ export const ALL_HISTORY_ENTRY_TYPES: readonly HistoryEntryType[] = [
 	'CUE',
 ] as const;
 
+export const UNATTRIBUTED_HISTORY_SENDER = '__desktop__';
+
+export function historySenderKey(entry: Pick<HistoryEntry, 'userName'>): string {
+	return entry.userName || UNATTRIBUTED_HISTORY_SENDER;
+}
+
 /** Type guard: is `value` a known history entry type? */
 export function isHistoryEntryType(value: unknown): value is HistoryEntryType {
 	return typeof value === 'string' && ALL_HISTORY_ENTRY_TYPES.includes(value as HistoryEntryType);

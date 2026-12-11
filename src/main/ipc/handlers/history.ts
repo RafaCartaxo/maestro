@@ -1,3 +1,4 @@
+import { historySenderKey } from '../../../shared/history';
 /**
  * History IPC Handlers
  *
@@ -403,6 +404,7 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 				sharedContext?: SharedHistoryContext;
 				types?: HistoryEntryType[];
 				hostKey?: string | null;
+				senderKey?: string | null;
 				groupCue?: boolean;
 			}) => {
 				const {
@@ -413,6 +415,7 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 					sharedContext,
 					types,
 					hostKey,
+					senderKey,
 					groupCue,
 				} = options || {};
 				const cutoffTime =
@@ -444,6 +447,31 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 						out = out.filter((e) => (e.hostname ?? LOCAL_HOST_AGG_KEY) === hostKey);
 					}
 					return out;
+				};
+
+				const pageFor = (entries: HistoryEntry[]) => {
+					const filtered = applyFilters(entries);
+					if (senderKey === undefined) return paginateEntries(filtered, pagination);
+
+					const senders = new Map<string, { key: string; count: number; label?: string }>();
+					for (const entry of filtered) {
+						const key = historySenderKey(entry);
+						const sender = senders.get(key);
+						if (sender) {
+							sender.count += entry.cueGroup?.runCount ?? 1;
+							sender.label ??= entry.userDisplayName;
+						} else {
+							senders.set(key, {
+								key,
+								count: entry.cueGroup?.runCount ?? 1,
+								label: entry.userDisplayName,
+							});
+						}
+					}
+					const visible = senderKey
+						? filtered.filter((entry) => historySenderKey(entry) === senderKey)
+						: filtered;
+					return { ...paginateEntries(visible, pagination), senders: [...senders.values()] };
 				};
 
 				// Cue runs come from `cue_events`, so they are merged in before
@@ -506,7 +534,7 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 						local = mergeEntriesById(local, sharedEntries);
 					}
 
-					return paginateEntries(applyFilters(mergeCueEntries(local)), pagination);
+					return pageFor(mergeCueEntries(local));
 				}
 
 				if (projectPath) {
@@ -514,11 +542,11 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 						projectPath,
 						undefined
 					);
-					return paginateEntries(applyFilters(mergeCueEntries(result.entries)), pagination);
+					return pageFor(mergeCueEntries(result.entries));
 				}
 
 				const result = await historyManager.getAllEntriesPaginated(undefined);
-				return paginateEntries(applyFilters(mergeCueEntries(result.entries)), pagination);
+				return pageFor(mergeCueEntries(result.entries));
 			}
 		)
 	);

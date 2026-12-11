@@ -1,3 +1,4 @@
+import type { SessionUsageDetails } from '../../../shared/tokenUsage';
 import { useState, useRef, useCallback } from 'react';
 import { logger } from '../../utils/logger';
 
@@ -18,7 +19,7 @@ export interface SessionMessage {
 /**
  * Agent session metadata (used for session browser)
  */
-export interface AgentSession {
+export interface AgentSession extends SessionUsageDetails {
 	sessionId: string;
 	projectPath: string;
 	timestamp: string;
@@ -51,6 +52,7 @@ export interface UseSessionViewerDeps {
 	agentId?: string;
 	/** Optional SSH remote ID for accessing sessions on a remote host */
 	sshRemoteId?: string;
+	ownerAgentId?: string;
 }
 
 /**
@@ -63,6 +65,7 @@ export interface UseSessionViewerReturn {
 	messages: SessionMessage[];
 	/** Whether messages are currently loading */
 	messagesLoading: boolean;
+	messagesError: boolean;
 	/** Whether there are more messages to load */
 	hasMoreMessages: boolean;
 	/** Total number of messages in the session */
@@ -115,14 +118,17 @@ export function useSessionViewer({
 	cwd,
 	agentId = 'claude-code',
 	sshRemoteId,
+	ownerAgentId,
 }: UseSessionViewerDeps): UseSessionViewerReturn {
 	const [viewingSession, setViewingSession] = useState<AgentSession | null>(null);
 	const [messages, setMessages] = useState<SessionMessage[]>([]);
 	const [messagesLoading, setMessagesLoading] = useState(false);
+	const [messagesError, setMessagesError] = useState(false);
 	const [hasMoreMessages, setHasMoreMessages] = useState(false);
 	const [totalMessages, setTotalMessages] = useState(0);
 	const [messagesOffset, setMessagesOffset] = useState(0);
 
+	const requestRef = useRef(0);
 	const messagesContainerRef = useRef<HTMLDivElement>(null);
 
 	/**
@@ -134,7 +140,9 @@ export function useSessionViewer({
 		async (session: AgentSession, offset: number = 0) => {
 			if (!cwd) return;
 
+			const request = ++requestRef.current;
 			setMessagesLoading(true);
+			setMessagesError(false);
 			try {
 				// Use the generic agentSessions API with agentId parameter
 				// Pass sshRemoteId for SSH remote session access
@@ -142,15 +150,16 @@ export function useSessionViewer({
 					agentId,
 					cwd,
 					session.sessionId,
-					{ offset, limit: 20 },
+					{ offset, limit: 20, ownerAgentId },
 					sshRemoteId
 				);
 
+				if (request !== requestRef.current) return;
 				if (offset === 0) {
 					setMessages(result.messages);
 					// Scroll to bottom after initial load and focus the container for keyboard nav
 					requestAnimationFrame(() => {
-						if (messagesContainerRef.current) {
+						if (request === requestRef.current && messagesContainerRef.current) {
 							messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
 							messagesContainerRef.current.focus();
 						}
@@ -163,12 +172,14 @@ export function useSessionViewer({
 				setHasMoreMessages(result.hasMore);
 				setMessagesOffset(offset + result.messages.length);
 			} catch (error) {
+				if (request !== requestRef.current) return;
+				setMessagesError(true);
 				logger.error('Failed to load messages:', undefined, error);
 			} finally {
-				setMessagesLoading(false);
+				if (request === requestRef.current) setMessagesLoading(false);
 			}
 		},
-		[cwd, agentId, sshRemoteId]
+		[cwd, agentId, sshRemoteId, ownerAgentId]
 	);
 
 	/**
@@ -177,6 +188,8 @@ export function useSessionViewer({
 	const handleViewSession = useCallback(
 		(session: AgentSession) => {
 			setViewingSession(session);
+			setHasMoreMessages(false);
+			setTotalMessages(0);
 			setMessages([]);
 			setMessagesOffset(0);
 			loadMessages(session, 0);
@@ -219,6 +232,8 @@ export function useSessionViewer({
 	 * Clear viewing session and return to list view
 	 */
 	const clearViewingSession = useCallback(() => {
+		requestRef.current += 1;
+		setMessagesLoading(false);
 		setViewingSession(null);
 		setMessages([]);
 	}, []);
@@ -227,6 +242,7 @@ export function useSessionViewer({
 		viewingSession,
 		messages,
 		messagesLoading,
+		messagesError,
 		hasMoreMessages,
 		totalMessages,
 		messagesOffset,

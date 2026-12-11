@@ -1,3 +1,4 @@
+import type { SessionUsageDetails } from '../../shared/tokenUsage';
 /**
  * Agent Session Storage Interface
  *
@@ -51,7 +52,7 @@ export interface SessionMessage {
  * Agent session metadata
  * Contains summary information about a session without loading all messages
  */
-export interface AgentSessionInfo {
+export interface AgentSessionInfo extends SessionUsageDetails {
 	sessionId: string;
 	projectPath: string;
 	timestamp: string;
@@ -137,6 +138,7 @@ export interface SessionListOptions {
  * Options for reading session messages
  */
 export interface SessionReadOptions {
+	configDir?: string;
 	offset?: number;
 	limit?: number;
 }
@@ -235,7 +237,8 @@ export interface AgentSessionStorage {
 		projectPath: string,
 		query: string,
 		searchMode: SessionSearchMode,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): Promise<SessionSearchResult[]>;
 
 	/**
@@ -249,8 +252,15 @@ export interface AgentSessionStorage {
 	getSessionPath(
 		projectPath: string,
 		sessionId: string,
-		sshConfig?: SshRemoteConfig
+		sshConfig?: SshRemoteConfig,
+		configDir?: string
 	): string | null;
+
+	findLocalSessionPath?(
+		projectPath: string,
+		sessionId: string,
+		configDir?: string
+	): Promise<string | null>;
 
 	/**
 	 * Delete a message pair from a session

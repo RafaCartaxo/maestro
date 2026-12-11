@@ -38,7 +38,6 @@ function makeDeps(_activeSession?: Session | null): UseAgentSessionManagementDep
 	return {
 		setSessions: vi.fn(),
 		setActiveAgentSessionId: vi.fn(),
-		setAgentSessionsOpen: vi.fn(),
 		rightPanelRef: { current: null },
 		defaultSaveToHistory: false,
 		defaultShowThinking: 'off',

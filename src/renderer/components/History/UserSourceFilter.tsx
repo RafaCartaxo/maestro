@@ -7,7 +7,8 @@ import { useClickOutside } from '../../hooks/ui/useClickOutside';
  * Synthetic key used to represent entries with no `userName` - a turn typed at
  * the desktop, where Web Login never applies.
  */
-export const DESKTOP_USER_KEY = '__desktop__';
+import { UNATTRIBUTED_HISTORY_SENDER as DESKTOP_USER_KEY } from '../../../shared/history';
+export { DESKTOP_USER_KEY };
 
 export interface UserSourceFilterProps {
 	/**
@@ -28,7 +29,7 @@ export interface UserSourceFilterProps {
 }
 
 function labelForUser(user: string, labels: Map<string, string> | undefined): string {
-	if (user === DESKTOP_USER_KEY) return 'Desktop';
+	if (user === DESKTOP_USER_KEY) return 'No account recorded';
 	return labels?.get(user) ?? user;
 }
 
@@ -36,7 +37,7 @@ function labelForUser(user: string, labels: Map<string, string> | undefined): st
  * Sender picker rendered at the bottom of the History panel, beside the host
  * picker it is modeled on. Defaults to "All Senders"; click to expand a popover
  * anchored above the button. Only rendered by the parent when more than one
- * sender is present in the loaded window - see `HistoryPanel`.
+ * sender is present in the selected period - see `HistoryPanel`.
  */
 export const UserSourceFilter = memo(function UserSourceFilter({
 	userCounts,

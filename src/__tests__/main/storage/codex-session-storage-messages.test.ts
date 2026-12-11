@@ -176,22 +176,75 @@ describe('CodexSessionStorage - readSessionMessages', () => {
 		};
 		const sessionId = '019ccb6c-c0fd-7b70-92b7-558f514099c6';
 		const filename = `rollout-2026-03-08T03-10-28-${sessionId}.jsonl`;
-		vi.mocked(readDirRemote)
-			.mockResolvedValueOnce({ success: true, data: [{ name: '2026', isDirectory: true }] })
-			.mockResolvedValueOnce({ success: true, data: [{ name: '03', isDirectory: true }] })
-			.mockResolvedValueOnce({ success: true, data: [{ name: '08', isDirectory: true }] })
-			.mockResolvedValueOnce({ success: true, data: [{ name: filename, isDirectory: false }] });
+		vi.mocked(readDirRemote).mockImplementation(async (remotePath) => {
+			const entries: Record<string, { name: string; isDirectory: boolean }> = {
+				[sessionsDir]: { name: '2026', isDirectory: true },
+				[`${sessionsDir}/2026`]: { name: '03', isDirectory: true },
+				[`${sessionsDir}/2026/03`]: { name: '08', isDirectory: true },
+				[`${sessionsDir}/2026/03/08`]: { name: filename, isDirectory: false },
+			};
+			const entry = entries[remotePath];
+			return entry ? { success: true, data: [entry] } : { success: false };
+		});
 		vi.mocked(statRemote).mockResolvedValue({
 			success: true,
 			data: { size: 200, mtime: Date.now(), isDirectory: false },
 		});
-		vi.mocked(readFileRemote).mockResolvedValue({ success: true, data: createSessionContent() });
+		const usage = {
+			input_tokens: 305207,
+			cached_input_tokens: 304512,
+			output_tokens: 627,
+			reasoning_output_tokens: 91,
+			total_tokens: 305834,
+		};
+		const usageRow = JSON.stringify({
+			type: 'event_msg',
+			payload: {
+				type: 'token_count',
+				info: { total_token_usage: usage, last_token_usage: usage, model_context_window: 475000 },
+			},
+		});
+		vi.mocked(readFileRemote).mockResolvedValue({
+			success: true,
+			data: [
+				createSessionContent().trimEnd(),
+				JSON.stringify({ type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }),
+				usageRow,
+				usageRow,
+			].join('\n'),
+		});
 
 		const [listed] = await storage.listSessions('C:\\Users\\test\\project', sshConfig, accountDir);
-		expect(listed?.sessionId).toBe(sessionId);
+		expect(listed).toMatchObject({
+			sessionId,
+			inputTokens: 305207,
+			cacheReadTokens: 304512,
+			outputTokens: 627,
+			costEstimated: true,
+			lastContext: { tokens: 305834, window: 475000 },
+		});
+		expect(listed.costUsd).toBeCloseTo(0.0730874, 9);
 		expect(readDirRemote).toHaveBeenCalledWith(sessionsDir, sshConfig);
 		expect(readDirRemote).toHaveBeenCalledWith(`${sessionsDir}/2026/03/08`, sshConfig);
 		expect(readFileRemote).toHaveBeenCalledWith(`${sessionsDir}/2026/03/08/${filename}`, sshConfig);
+		const page = await storage.readSessionMessages(
+			listed.projectPath,
+			sessionId,
+			{ configDir: accountDir },
+			sshConfig
+		);
+		expect(page.messages).toEqual(
+			expect.arrayContaining([expect.objectContaining({ content: 'Fix the bug in main.ts' })])
+		);
+		const matches = await storage.searchSessions(
+			listed.projectPath,
+			'Fix the bug',
+			'user',
+			sshConfig,
+			accountDir
+		);
+		expect(matches).toEqual([expect.objectContaining({ sessionId })]);
+
 		expect(fs.readdir).not.toHaveBeenCalled();
 	});
 

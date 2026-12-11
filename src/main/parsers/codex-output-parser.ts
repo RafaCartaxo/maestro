@@ -23,7 +23,11 @@
  * @see https://github.com/openai/codex
  */
 
-import { codexContextSample, type CodexTokenCountInfo } from '../../shared/codexTokenUsage';
+import {
+	codexContextSample,
+	codexOutputTokens,
+	type CodexTokenCountInfo,
+} from '../../shared/codexTokenUsage';
 import type { ToolType, AgentError } from '../../shared/types';
 import type { AgentOutputParser, ParsedEvent } from './agent-output-parser';
 import { captureException } from '../utils/sentry';
@@ -576,11 +580,12 @@ export class CodexOutputParser implements AgentOutputParser {
 		if (payload.type === 'token_count' && payload.info?.total_token_usage) {
 			const tokenUsage = payload.info.total_token_usage;
 			const inputTokens = tokenUsage.input_tokens || 0;
-			const outputTokens = tokenUsage.output_tokens || 0;
 			const cachedInputTokens = tokenUsage.cached_input_tokens || 0;
 			const reasoningOutputTokens = tokenUsage.reasoning_output_tokens || 0;
-			const totalOutputTokens =
-				outputTokens + (payload.info.last_usage_includes_reasoning ? 0 : reasoningOutputTokens);
+			const totalOutputTokens = codexOutputTokens(
+				tokenUsage,
+				payload.info.last_usage_includes_reasoning
+			);
 
 			// Cache the window the same way `turn_context` does. Without this the
 			// denominator flaps inside a single turn whenever Codex carries
