@@ -48,10 +48,14 @@ import type { ModalResizeKey, ModalSize, ModalSizes } from '../../utils/modalSiz
 import { notifyToast } from '../../stores/notificationStore';
 import { formatShortcutKeys } from '../../utils/shortcutFormatter';
 import { logger } from '../../utils/logger';
-import type { TypographySurface } from '../../../shared/typography';
+import type {
+	HeadingLevel,
+	HeadingTypography,
+	TypographySurface,
+} from '../../../shared/typography';
 import type { TypographyPresetId } from '../../../shared/typographyPresets';
 import type { TypographySnapshot } from '../../../shared/typographySnapshot';
-import { applyTypographyVars } from '../../utils/applyTypographyVars';
+import { applyHeadingTypographyVars, applyTypographyVars } from '../../utils/applyTypographyVars';
 
 export interface UseSettingsReturn {
 	// Loading state
@@ -105,6 +109,10 @@ export interface UseSettingsReturn {
 	setSurfaceFontFamily: (surface: TypographySurface, value: string) => void;
 	setSurfaceFontSize: (surface: TypographySurface, value: number) => void;
 	setFontZoom: (value: number) => void;
+	headingTypography: HeadingTypography;
+	setHeadingFontFamily: (level: HeadingLevel, value: string) => void;
+	setHeadingFontSize: (level: HeadingLevel, value: number) => void;
+	resetHeadingTypography: (level?: HeadingLevel) => void;
 	resetTypography: (id: TypographyPresetId) => void;
 	typographySnapshot: TypographySnapshot | null;
 	saveTypographySnapshot: () => void;
@@ -214,6 +222,11 @@ export interface UseSettingsReturn {
 	// Update settings
 	checkForUpdatesOnStartup: boolean;
 	setCheckForUpdatesOnStartup: (value: boolean) => void;
+	// Install a downloaded update and restart on its own once no work would be lost
+	autoInstallUpdates: boolean;
+	setAutoInstallUpdates: (value: boolean) => void;
+	autoInstallUpdatesMaxWaitHours: number;
+	setAutoInstallUpdatesMaxWaitHours: (value: number) => void;
 	// Auto-resume paused agents when provider limits/credits become available again
 	autoResumeOnLimit: boolean;
 	setAutoResumeOnLimit: (value: boolean) => void;
@@ -416,6 +429,8 @@ export interface UseSettingsReturn {
 	setBrowserTabKeepAlive: (value: 'off' | 'recent' | 'all') => void;
 	browserTabKeepAliveLimit: number;
 	setBrowserTabKeepAliveLimit: (value: number) => void;
+	designModeCollapsePanels: boolean;
+	setDesignModeCollapsePanels: (value: boolean) => void;
 
 	// Automatic tab naming settings
 	automaticTabNamingEnabled: boolean;
@@ -688,6 +703,13 @@ export function useSettings(): UseSettingsReturn {
 		store.documentGraphFontSize,
 		store.fontZoom,
 	]);
+
+	// Heading overrides ride the same root element. A separate effect so moving
+	// one heading's size does not re-publish the dozen surface variables.
+	useEffect(() => {
+		if (!store.settingsLoaded) return;
+		applyHeadingTypographyVars(store.headingTypography, store.fontZoom);
+	}, [store.settingsLoaded, store.headingTypography, store.fontZoom]);
 
 	// Surface global-hotkey registration failures (e.g. combo already owned by
 	// another app). Mounted here so the toast fires even when Settings is closed.

@@ -9,7 +9,9 @@ import {
 	initDispatchCallbacks,
 	getDispatchCallbackRegistry,
 	disposeDispatchCallbacks,
+	selectDispatchTargetOutput,
 } from '../../../main/dispatch-callbacks/dispatch-callback-service';
+import type { HistoryEntry } from '../../../shared/types';
 import { buildProcessSessionId } from '../../../main/dispatch-callbacks/dispatch-callback-registry';
 import {
 	getAutoRunStateTracker,
@@ -105,6 +107,72 @@ describe('dispatch callback service', () => {
 		await vi.advanceTimersByTimeAsync(5000);
 		await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
 		expect(enqueue.mock.calls[0][1]).toContain('the review verdict');
+	});
+
+	it('prefers the output the dispatched process emitted over the history reader (#2066)', async () => {
+		disposeDispatchCallbacks();
+		const getTargetOutput = vi.fn(async () => 'stale history entry');
+		initDispatchCallbacks({ enqueue, getTargetOutput });
+		armOne();
+		getDispatchCallbackRegistry()!.noteSpawn(KEY);
+		getDispatchCallbackRegistry()!.noteData(KEY, 'the live final reply');
+		getDispatchCallbackRegistry()!.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+		await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+		expect(enqueue.mock.calls[0][1]).toContain('the live final reply');
+		expect(enqueue.mock.calls[0][1]).not.toContain('no output captured');
+		expect(getTargetOutput).not.toHaveBeenCalled();
+	});
+
+	it('uses the Auto Run batch summary over the launch reply it captured', async () => {
+		disposeDispatchCallbacks();
+		const getTargetOutput = vi.fn(async () => 'batch summary: 3 tasks done');
+		initDispatchCallbacks({ enqueue, getTargetOutput });
+		armOne();
+		const tracker = getAutoRunStateTracker();
+		getDispatchCallbackRegistry()!.noteSpawn(KEY);
+		getDispatchCallbackRegistry()!.noteData(KEY, 'Starting Auto Run now.');
+		tracker.update('target', { isRunning: true, completedTasks: 0, totalTasks: 3 });
+		getDispatchCallbackRegistry()!.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue).not.toHaveBeenCalled();
+
+		tracker.update('target', null);
+		await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+		expect(enqueue.mock.calls[0][1]).toContain('batch summary: 3 tasks done');
+		expect(enqueue.mock.calls[0][1]).not.toContain('Starting Auto Run now.');
+	});
+
+	it('falls back to the launch reply when an Auto Run left no History entry', async () => {
+		disposeDispatchCallbacks();
+		initDispatchCallbacks({ enqueue, getTargetOutput: async () => undefined });
+		armOne();
+		const tracker = getAutoRunStateTracker();
+		getDispatchCallbackRegistry()!.noteSpawn(KEY);
+		getDispatchCallbackRegistry()!.noteData(KEY, 'Starting Auto Run now.');
+		tracker.update('target', { isRunning: true, completedTasks: 0, totalTasks: 1 });
+		getDispatchCallbackRegistry()!.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+
+		tracker.update('target', null);
+		await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+		expect(enqueue.mock.calls[0][1]).toContain('Starting Auto Run now.');
+	});
+
+	it('scopes the history fallback to the dispatched tab on timeout (#2220)', async () => {
+		disposeDispatchCallbacks();
+		const getTargetOutput = vi.fn(async () => undefined);
+		initDispatchCallbacks({ enqueue, getTargetOutput });
+		armOne();
+		getDispatchCallbackRegistry()!.noteSpawn(KEY);
+		await vi.advanceTimersByTimeAsync(61_000);
+		getDispatchCallbackRegistry()!.sweepExpired();
+		await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
+		expect(getTargetOutput).toHaveBeenCalledWith('target', expect.any(Number), {
+			tabId: 'tab-1',
+			autoRun: false,
+		});
+		expect(enqueue.mock.calls[0][1]).toContain('Status: timeout');
 	});
 
 	it('still delivers when reading the target output throws', async () => {
@@ -231,5 +299,54 @@ describe('dispatch callback service', () => {
 		expect(getDispatchCallbackRegistry()).not.toBeNull();
 		disposeDispatchCallbacks();
 		expect(getDispatchCallbackRegistry()).toBeNull();
+	});
+});
+
+describe('selectDispatchTargetOutput (#2220)', () => {
+	const entry = (over: Partial<HistoryEntry>): HistoryEntry =>
+		({
+			id: Math.random().toString(36),
+			type: 'USER',
+			timestamp: 2000,
+			summary: 'summary',
+			projectPath: '/p',
+			...over,
+		}) as HistoryEntry;
+
+	it('ignores a newer turn from another tab of the same agent', () => {
+		const entries = [
+			entry({ tabId: 'tab-1', timestamp: 2000, fullResponse: 'dispatched result' }),
+			entry({ tabId: 'tab-other', timestamp: 3000, fullResponse: 'unrelated answer' }),
+		];
+		expect(selectDispatchTargetOutput(entries, 1000, { tabId: 'tab-1', autoRun: false })).toBe(
+			'dispatched result'
+		);
+	});
+
+	it('returns undefined when only other tabs (or untagged entries) wrote history', () => {
+		const entries = [
+			entry({ tabId: 'tab-other', fullResponse: 'unrelated answer' }),
+			entry({ fullResponse: 'untagged entry' }),
+		];
+		expect(
+			selectDispatchTargetOutput(entries, 1000, { tabId: 'tab-1', autoRun: false })
+		).toBeUndefined();
+	});
+
+	it('skips entries written before the dispatch was armed', () => {
+		const entries = [entry({ tabId: 'tab-1', timestamp: 500, fullResponse: 'previous turn' })];
+		expect(
+			selectDispatchTargetOutput(entries, 1000, { tabId: 'tab-1', autoRun: false })
+		).toBeUndefined();
+	});
+
+	it('takes the Auto Run batch summary, not another tab turn, for an awaited Auto Run', () => {
+		const entries = [
+			entry({ type: 'AUTO', timestamp: 2000, summary: 'batch summary: 3 tasks done' }),
+			entry({ tabId: 'tab-other', timestamp: 3000, fullResponse: 'unrelated answer' }),
+		];
+		expect(selectDispatchTargetOutput(entries, 1000, { tabId: 'tab-1', autoRun: true })).toBe(
+			'batch summary: 3 tasks done'
+		);
 	});
 });

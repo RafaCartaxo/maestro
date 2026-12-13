@@ -27,6 +27,7 @@ import type {
 	StarTabCallback,
 	ReopenClosedTabCallback,
 	SnoozeCommandCallback,
+	AccountCommandCallback,
 	AutoRunSteeringCommandCallback,
 	DiffReviewCommandCallback,
 	WindowCommandCallback,
@@ -46,6 +47,10 @@ import type {
 	PickBrowserElementCallback,
 	PickBrowserElementRequest,
 	PickBrowserElementResult,
+	BrowserViewportCallback,
+	BrowserViewportRequest,
+	BrowserViewportResult,
+	DesignPickCommandCallback,
 	OpenTerminalTabCallback,
 	OpenTerminalTabConfig,
 	OpenTerminalTabResult,
@@ -124,6 +129,7 @@ import type {
 	GetGroupChatStateCallback,
 	StopGroupChatCallback,
 	ArchiveGroupChatCallback,
+	SetGroupChatUnreadCallback,
 	AddGroupChatParticipantCallback,
 	AddGroupChatParticipantResult,
 	SendGroupChatMessageCallback,
@@ -132,6 +138,8 @@ import type {
 	TransferContextCallback,
 	SummarizeContextCallback,
 	CreateGistCallback,
+	CueEngineStatusInfo,
+	GetCueStatusCallback,
 	GetCueSubscriptionsCallback,
 	ToggleCueSubscriptionCallback,
 	GetCueActivityCallback,
@@ -164,6 +172,10 @@ import type {
 	SessionHistoryResult,
 } from '../types';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../../../shared/snoozeCommands';
+import type {
+	AccountCommandRequest,
+	AccountCommandResult,
+} from '../../../shared/agentAccountCommands';
 import type { ReopenClosedTabResult } from '../../../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -174,6 +186,10 @@ import type {
 	DiffReviewCommandResult,
 } from '../../../shared/diffReviewCommands';
 import type { WindowCommandRequest, WindowCommandResult } from '../../../shared/windowCommands';
+import type {
+	DesignPickCommandRequest,
+	DesignPickCommandResult,
+} from '../../../shared/designPickCommands';
 import type { GroupAppearance, GroupUpdateRequest } from '../../../shared/groupAppearance';
 import type { CadenzaPayload } from '../../../shared/cadenza-types';
 import type { MovementPayload, MovementStateSnapshot } from '../../../shared/movement-types';
@@ -201,6 +217,7 @@ export interface WebServerCallbacks {
 	starTab: StarTabCallback | null;
 	reopenClosedTab: ReopenClosedTabCallback | null;
 	snoozeCommand: SnoozeCommandCallback | null;
+	accountCommand: AccountCommandCallback | null;
 	autoRunSteeringCommand: AutoRunSteeringCommandCallback | null;
 	diffReviewCommand: DiffReviewCommandCallback | null;
 	windowCommand: WindowCommandCallback | null;
@@ -216,6 +233,8 @@ export interface WebServerCallbacks {
 	openBrowserTab: OpenBrowserTabCallback | null;
 	closeBrowserTab: CloseBrowserTabCallback | null;
 	pickBrowserElement: PickBrowserElementCallback | null;
+	browserViewport: BrowserViewportCallback | null;
+	designPickCommand: DesignPickCommandCallback | null;
 	openTerminalTab: OpenTerminalTabCallback | null;
 	writeTerminalTab: WriteTerminalTabCallback | null;
 	listTerminalTabs: ListTerminalTabsCallback | null;
@@ -267,12 +286,14 @@ export interface WebServerCallbacks {
 	getGroupChatState: GetGroupChatStateCallback | null;
 	stopGroupChat: StopGroupChatCallback | null;
 	archiveGroupChat: ArchiveGroupChatCallback | null;
+	setGroupChatUnread: SetGroupChatUnreadCallback | null;
 	addGroupChatParticipant: AddGroupChatParticipantCallback | null;
 	sendGroupChatMessage: SendGroupChatMessageCallback | null;
 	mergeContext: MergeContextCallback | null;
 	transferContext: TransferContextCallback | null;
 	summarizeContext: SummarizeContextCallback | null;
 	createGist: CreateGistCallback | null;
+	getCueStatus: GetCueStatusCallback | null;
 	getCueSubscriptions: GetCueSubscriptionsCallback | null;
 	toggleCueSubscription: ToggleCueSubscriptionCallback | null;
 	getCueActivity: GetCueActivityCallback | null;
@@ -314,6 +335,7 @@ export class CallbackRegistry {
 		starTab: null,
 		reopenClosedTab: null,
 		snoozeCommand: null,
+		accountCommand: null,
 		autoRunSteeringCommand: null,
 		diffReviewCommand: null,
 		windowCommand: null,
@@ -327,6 +349,8 @@ export class CallbackRegistry {
 		openBrowserTab: null,
 		closeBrowserTab: null,
 		pickBrowserElement: null,
+		browserViewport: null,
+		designPickCommand: null,
 		openTerminalTab: null,
 		writeTerminalTab: null,
 		listTerminalTabs: null,
@@ -378,12 +402,14 @@ export class CallbackRegistry {
 		getGroupChatState: null,
 		stopGroupChat: null,
 		archiveGroupChat: null,
+		setGroupChatUnread: null,
 		addGroupChatParticipant: null,
 		sendGroupChatMessage: null,
 		mergeContext: null,
 		transferContext: null,
 		summarizeContext: null,
 		createGist: null,
+		getCueStatus: null,
 		getCueSubscriptions: null,
 		toggleCueSubscription: null,
 		getCueActivity: null,
@@ -507,6 +533,13 @@ export class CallbackRegistry {
 		return this.callbacks.reopenClosedTab(sessionId, background);
 	}
 
+	async accountCommand(request: AccountCommandRequest): Promise<AccountCommandResult> {
+		if (!this.callbacks.accountCommand) {
+			return { success: false, error: 'Account switching is not configured' };
+		}
+		return this.callbacks.accountCommand(request);
+	}
+
 	async snoozeCommand(request: SnoozeCommandRequest): Promise<SnoozeCommandResult> {
 		if (!this.callbacks.snoozeCommand) {
 			return { success: false, error: 'Snooze is not configured' };
@@ -603,6 +636,20 @@ export class CallbackRegistry {
 			return { success: false, error: 'Browser Design Mode not configured', screenshot: false };
 		}
 		return this.callbacks.pickBrowserElement(request);
+	}
+
+	async browserViewport(request: BrowserViewportRequest): Promise<BrowserViewportResult> {
+		if (!this.callbacks.browserViewport) {
+			return { success: false, error: 'Browser viewport not configured' };
+		}
+		return this.callbacks.browserViewport(request);
+	}
+
+	async designPickCommand(request: DesignPickCommandRequest): Promise<DesignPickCommandResult> {
+		if (!this.callbacks.designPickCommand) {
+			return { success: false, error: 'Browser Design Mode not configured' };
+		}
+		return this.callbacks.designPickCommand(request);
 	}
 
 	async openTerminalTab(
@@ -988,6 +1035,11 @@ export class CallbackRegistry {
 		return this.callbacks.archiveGroupChat(chatId, archived);
 	}
 
+	async setGroupChatUnread(chatId: string, unread: boolean): Promise<boolean> {
+		if (!this.callbacks.setGroupChatUnread) return false;
+		return this.callbacks.setGroupChatUnread(chatId, unread);
+	}
+
 	async addGroupChatParticipant(
 		chatId: string,
 		agentId: string
@@ -1028,6 +1080,13 @@ export class CallbackRegistry {
 			return { success: false, error: 'Gist creation not configured' };
 		}
 		return this.callbacks.createGist(sessionId, description, isPublic, agentSessionId);
+	}
+
+	async getCueStatus(): Promise<CueEngineStatusInfo> {
+		if (!this.callbacks.getCueStatus) {
+			return { enabled: false, leaseBlockedReason: null };
+		}
+		return this.callbacks.getCueStatus();
 	}
 
 	async getCueSubscriptions(sessionId?: string): Promise<CueSubscriptionInfo[]> {
@@ -1232,6 +1291,10 @@ export class CallbackRegistry {
 		this.callbacks.reopenClosedTab = callback;
 	}
 
+	setAccountCommandCallback(callback: AccountCommandCallback): void {
+		this.callbacks.accountCommand = callback;
+	}
+
 	setSnoozeCommandCallback(callback: SnoozeCommandCallback): void {
 		this.callbacks.snoozeCommand = callback;
 	}
@@ -1282,6 +1345,14 @@ export class CallbackRegistry {
 
 	setPickBrowserElementCallback(callback: PickBrowserElementCallback): void {
 		this.callbacks.pickBrowserElement = callback;
+	}
+
+	setBrowserViewportCallback(callback: BrowserViewportCallback): void {
+		this.callbacks.browserViewport = callback;
+	}
+
+	setDesignPickCommandCallback(callback: DesignPickCommandCallback): void {
+		this.callbacks.designPickCommand = callback;
 	}
 
 	setWriteTerminalTabCallback(callback: WriteTerminalTabCallback): void {
@@ -1488,6 +1559,10 @@ export class CallbackRegistry {
 		this.callbacks.archiveGroupChat = callback;
 	}
 
+	setSetGroupChatUnreadCallback(callback: SetGroupChatUnreadCallback): void {
+		this.callbacks.setGroupChatUnread = callback;
+	}
+
 	setAddGroupChatParticipantCallback(callback: AddGroupChatParticipantCallback): void {
 		this.callbacks.addGroupChatParticipant = callback;
 	}
@@ -1510,6 +1585,10 @@ export class CallbackRegistry {
 
 	setCreateGistCallback(callback: CreateGistCallback): void {
 		this.callbacks.createGist = callback;
+	}
+
+	setGetCueStatusCallback(callback: GetCueStatusCallback): void {
+		this.callbacks.getCueStatus = callback;
 	}
 
 	setGetCueSubscriptionsCallback(callback: GetCueSubscriptionsCallback): void {

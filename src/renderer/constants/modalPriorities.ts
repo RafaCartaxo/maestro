@@ -195,6 +195,9 @@ export const MODAL_PRIORITIES = {
 	/** Prompt Links window (Opt+Cmd+Shift+L): create, copy, and revoke maestro://run links */
 	PROMPT_LINKS: 713,
 
+	/** Switch Account (pick the provider account an agent runs as) */
+	ACCOUNT_SWITCHER: 702,
+
 	/** Prompt composer modal for long prompts */
 	PROMPT_COMPOSER: 725,
 
@@ -405,6 +408,10 @@ export const MODAL_PRIORITIES = {
 	 * Escape closes the popover before anything underneath it. */
 	NOTIFICATION_CENTER: 221,
 
+	/** Files panel directory switcher (the `⋯` beside the path) - a small
+	 * dropdown, so Escape closes it before anything underneath. */
+	FILE_TREE_ROOT_MENU: 222,
+
 	/** Branch switcher (fuzzy branch picker from the header git pill) - above the
 	 * git viewers so it layers on top when opened while one is showing. 205, not
 	 * 210: THOUGHT_STREAM already owns 210, and the uniqueness guard in
@@ -441,6 +448,11 @@ export const MODAL_PRIORITIES = {
 	/** Staged-images organizer (drag-to-reorder at a readable size). Below the
 	 * lightbox and annotator, both of which open from inside it. */
 	STAGED_IMAGES_ORGANIZER: 143,
+
+	/** A Design Mode chip's popover in the composer (its block and note). Beside
+	 * the staged-images organizer, its neighbour above the composer; nothing
+	 * opens from inside it. */
+	DESIGN_PICK_POPOVER: 144,
 
 	/**
 	 * Record view for one row of a tabular preview - CSV/TSV and parquet both

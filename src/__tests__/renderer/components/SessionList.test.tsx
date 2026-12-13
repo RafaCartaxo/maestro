@@ -80,6 +80,7 @@ vi.mock('lucide-react', async (importOriginal) => ({
 	Clock: () => <span data-testid="icon-clock" />,
 	ScrollText: () => <span data-testid="icon-scroll-text" />,
 	Cpu: () => <span data-testid="icon-cpu" />,
+	UserRoundCog: () => <span data-testid="icon-user-round-cog" />,
 	Menu: () => <span data-testid="icon-menu" />,
 	Bookmark: ({ fill }: { fill?: string }) => <span data-testid="icon-bookmark" data-fill={fill} />,
 	Trophy: () => <span data-testid="icon-trophy" />,
@@ -548,6 +549,75 @@ describe('SessionList', () => {
 	// LIVE Mode Tests
 	// ============================================================================
 
+	describe('Starred Sessions section', () => {
+		const openItem = (overrides: Record<string, unknown> = {}) => ({
+			kind: 'open',
+			key: 'open:s1:t1',
+			displayName: 'Release notes',
+			agentName: 'Alpha',
+			parentSessionId: 's1',
+			tabId: 't1',
+			hasUnread: false,
+			...overrides,
+		});
+		const closedItem = {
+			kind: 'closed',
+			key: 'closed:s1:asid-closed',
+			displayName: 'Old chat',
+			agentName: 'Alpha',
+			parentSessionId: 's1',
+			agentId: 'claude-code',
+			agentSessionId: 'asid-closed',
+			projectPath: '/proj',
+			sessionName: 'Old chat',
+		};
+
+		beforeEach(() => {
+			useSettingsStore.setState({
+				showStarredSessionsSection: true,
+				starredSessionsCollapsed: false,
+			});
+		});
+
+		it('draws the unread dot only on an open row whose tab has an unread reply', () => {
+			render(
+				<SessionList
+					{...createDefaultProps({
+						starredItems: [
+							openItem({ hasUnread: true }),
+							openItem({ key: 'open:s1:t2', tabId: 't2', displayName: 'Read tab' }),
+							closedItem,
+						],
+					})}
+				/>
+			);
+
+			expect(screen.getAllByTestId('starred-unread-dot')).toHaveLength(1);
+			expect(screen.getByTitle('Release notes - Alpha (unread)')).toBeInTheDocument();
+		});
+
+		it('copies the tab deep link from an open row without activating it', async () => {
+			const mockClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+			Object.assign(navigator, { clipboard: mockClipboard });
+			const activateStarredItem = vi.fn();
+			render(
+				<SessionList {...createDefaultProps({ starredItems: [openItem()], activateStarredItem })} />
+			);
+
+			fireEvent.click(screen.getByTestId('starred-copy-link'));
+
+			expect(mockClipboard.writeText).toHaveBeenCalledWith('maestro://session/s1/tab/t1');
+			expect(activateStarredItem).not.toHaveBeenCalled();
+		});
+
+		it('offers no copy link on a closed row (it has no tab to open)', () => {
+			render(<SessionList {...createDefaultProps({ starredItems: [closedItem] })} />);
+
+			expect(screen.getByText('Old chat')).toBeInTheDocument();
+			expect(screen.queryByTestId('starred-copy-link')).not.toBeInTheDocument();
+		});
+	});
+
 	describe('LIVE Mode', () => {
 		it('shows OFFLINE when live mode is disabled', () => {
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -1005,9 +1075,9 @@ describe('SessionList', () => {
 			);
 
 		it('publishes exactly the rows drawn under the unread filter', () => {
-			// The reported layout: the unread filter hides Bookmarks, forces a
-			// collapsed group and closed worktrees open, and drops idle children.
-			const g = createMockGroup({ id: 'g', name: 'Maestro', collapsed: true });
+			// The reported layout: the unread filter hides Bookmarks, forces closed
+			// worktrees open, and drops idle children.
+			const g = createMockGroup({ id: 'g', name: 'Maestro', collapsed: false });
 			const maestro = createMockSession({
 				id: 'maestro',
 				name: 'Maestro',
@@ -1044,6 +1114,28 @@ describe('SessionList', () => {
 			render(<SessionList {...createDefaultProps({ sortedSessions: all })} />);
 
 			expect(rowIds()).toEqual(['cue', 'f1475', 'f1476', 'maestro', 'acappella', 'busy']);
+		});
+
+		it('keeps a collapsed group out of the rows when the unread filter is on', () => {
+			const g = createMockGroup({ id: 'g', name: 'Group', collapsed: true });
+			const inGroup = createMockSession({
+				id: 'in-group',
+				name: 'In Group',
+				groupId: 'g',
+				state: 'busy',
+			});
+			const busy = createMockSession({ id: 'busy', name: 'Busy', state: 'busy' });
+			const all = [inGroup, busy];
+			useSessionStore.setState({ sessions: all, groups: [g], activeSessionId: 'busy' });
+			useUIStore.setState({ leftSidebarOpen: true, showUnreadAgentsOnly: true });
+
+			render(<SessionList {...createDefaultProps({ sortedSessions: all })} />);
+
+			expect(rowIds()).toEqual(['busy']);
+			expect(screen.getByText('Group').closest('[aria-expanded]')).toHaveAttribute(
+				'aria-expanded',
+				'false'
+			);
 		});
 
 		it('leaves out collapsed groups, closed worktrees, and a collapsed Bookmarks section', () => {
@@ -1227,7 +1319,7 @@ describe('SessionList', () => {
 			expect(screen.queryByText('Project Agent')).toBeNull();
 		});
 
-		it('shows a child group with unread agents even when its parent is collapsed', () => {
+		it('keeps a collapsed parent closed over a child group with unread agents', () => {
 			enableGroupsPlus();
 			const parent = createMockGroup({ id: 'company', name: 'Company', collapsed: true });
 			const child = createMockGroup({
@@ -1248,8 +1340,10 @@ describe('SessionList', () => {
 
 			render(<SessionList {...createDefaultProps({ sortedSessions: sessions })} />);
 
-			expect(screen.getByText('Project')).toBeInTheDocument();
-			expect(screen.getByText('Project Agent')).toBeInTheDocument();
+			// The parent stays drawn so the user can see something inside it needs attention.
+			expect(screen.getByText('Company')).toBeInTheDocument();
+			expect(screen.queryByText('Project')).toBeNull();
+			expect(screen.queryByText('Project Agent')).toBeNull();
 		});
 
 		it('toggles group collapse on click', () => {

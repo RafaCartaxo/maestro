@@ -178,7 +178,13 @@ type GroupChatData = {
 	requireIdleParticipants?: boolean;
 };
 
-import type { CueGraphSession, CueRunResult, CueSessionStatus, CueSettings } from '../shared/cue';
+import type {
+	CueGraphSession,
+	CueRunResult,
+	CueSaveSettingsResult,
+	CueSessionStatus,
+	CueSettings,
+} from '../shared/cue';
 import type { CueLogPayload } from '../shared/cue-log-types';
 import type {
 	CueStatsAggregation,
@@ -223,7 +229,13 @@ import type { AgentRunApi } from '../main/preload/agentRun';
 import type { MemoryApi } from '../main/preload/memory';
 import type { BrowserOp } from '../shared/coworkingBrowser';
 import type { HistoryEntry } from '../shared/types';
+import type {
+	CarryProviderSessionRequest,
+	CarryProviderSessionResult,
+	ProviderAccountIdentity,
+} from '../shared/providerAccountSwitch';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../shared/snoozeCommands';
+import type { AccountCommandRequest, AccountCommandResult } from '../shared/agentAccountCommands';
 import type { ReopenClosedTabResult } from '../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -438,7 +450,14 @@ interface MaestroAPI {
 				| { behavior: 'allow'; updatedInput?: Record<string, unknown> }
 				| { behavior: 'deny'; message: string }
 		) => Promise<boolean>;
-		onSessionId: (callback: (sessionId: string, agentSessionId: string) => void) => () => void;
+		onSessionId: (
+			callback: (
+				sessionId: string,
+				agentSessionId: string,
+				/** The tab's resumed claude session, when `agentSessionId` is a copy of it. */
+				copiedFromSessionId?: string
+			) => void
+		) => () => void;
 		onSlashCommands: (callback: (sessionId: string, slashCommands: string[]) => void) => () => void;
 		onThinkingChunk: (callback: (sessionId: string, content: string) => void) => () => void;
 		onToolExecution: (
@@ -512,6 +531,13 @@ interface MaestroAPI {
 		sendRemoteReopenClosedTabResponse: (
 			responseChannel: string,
 			result: ReopenClosedTabResult
+		) => void;
+		onRemoteAccountCommand: (
+			callback: (request: AccountCommandRequest, responseChannel: string) => void
+		) => () => void;
+		sendRemoteAccountCommandResponse: (
+			responseChannel: string,
+			result: AccountCommandResult
 		) => void;
 		onRemoteSnoozeCommand: (
 			callback: (request: SnoozeCommandRequest, responseChannel: string) => void
@@ -733,7 +759,7 @@ interface MaestroAPI {
 				topic: string,
 				participantIds: string[],
 				responseChannel: string,
-				options?: { moderatorAgentId?: string; message?: string }
+				options?: { moderatorAgentId?: string; moderatorSshRemoteId?: string; message?: string }
 			) => void
 		) => () => void;
 		sendRemoteStartGroupChatResponse: (
@@ -755,6 +781,10 @@ interface MaestroAPI {
 			callback: (chatId: string, archived: boolean, responseChannel: string) => void
 		) => () => void;
 		sendRemoteArchiveGroupChatResponse: (responseChannel: string, success: boolean) => void;
+		onRemoteSetGroupChatUnread: (
+			callback: (chatId: string, unread: boolean, responseChannel: string) => void
+		) => () => void;
+		sendRemoteSetGroupChatUnreadResponse: (responseChannel: string, success: boolean) => void;
 		onRemoteSendGroupChatMessage: (
 			callback: (chatId: string, message: string, responseChannel: string) => void
 		) => () => void;
@@ -781,6 +811,9 @@ interface MaestroAPI {
 					fromSessionId?: string;
 					fromTabId?: string;
 					withContext?: boolean;
+					/** `ask --btw`: answer from a throwaway fork of `targetTabId`. */
+					sideQuestion?: boolean;
+					targetTabId?: string;
 				},
 				responseChannel: string
 			) => void
@@ -941,6 +974,11 @@ interface MaestroAPI {
 			responseChannel: string,
 			result: import('../shared/diffReviewCommands').DiffReviewCommandResult
 		) => void;
+		onRemoteDesignPickCommand: (
+			callback: (
+				request: import('../shared/designPickCommands').DesignPickCommandRequest
+			) => import('../shared/designPickCommands').DesignPickCommandResult
+		) => () => void;
 		onRemoteResetAutoRunDocTasks: (
 			callback: (sessionId: string, filename: string, responseChannel: string) => void
 		) => () => void;
@@ -1110,6 +1148,8 @@ interface MaestroAPI {
 					parsedJson?: unknown;
 					/** Set when the failing process ran over SSH. */
 					sshRemoteId?: string;
+					/** Set when machine sleep cut the turn off (see AgentError.interruption). */
+					interruption?: 'system-sleep';
 				}
 			) => void
 		) => () => void;
@@ -1925,6 +1965,8 @@ interface MaestroAPI {
 					session?: { percent: number; resetsAt?: string };
 					weekAllModels: { percent: number; resetsAt?: string };
 					weekSonnetOnly?: { percent: number; resetsAt?: string; label?: string };
+					resetGrants?: import('../shared/claudeResetGrants').ClaudeResetGrantCounts;
+					source?: 'api' | 'probe';
 				}
 			>
 		>;
@@ -1966,8 +2008,28 @@ interface MaestroAPI {
 			creditId: string,
 			idempotencyKey?: string
 		) => Promise<import('../shared/codexResetCredits').CodexResetCreditConsumeResult>;
+		/** READ: the reset grants one Claude account holds. */
+		getClaudeResetGrants: (configDir: string) => Promise<{
+			ok: boolean;
+			detail?: import('../shared/claudeResetGrants').ClaudeResetGrantsDetail;
+			error?: string;
+		}>;
+		/** WRITE: claim one Claude reset grant. Irreversible; pass a stable key to make a retry safe. */
+		consumeClaudeResetGrant: (
+			configDir: string,
+			grantId: string,
+			idempotencyKey?: string
+		) => Promise<import('../shared/claudeResetGrants').ClaudeResetGrantConsumeResult>;
 		refreshClaudeUsageSnapshots: () => Promise<{ refreshed: number }>;
 		refreshCodexUsageSnapshots: () => Promise<{ refreshed: number }>;
+		getProviderAccounts: (toolType: string) => Promise<ProviderAccountIdentity[]>;
+		/** The account dir an agent's spawn runs under, including inherited env. Null when none resolves. */
+		resolveAccountDir: (input: {
+			toolType: string;
+			customEnvVars?: Record<string, string>;
+			sshRemote?: boolean;
+		}) => Promise<string | null>;
+		carryProviderSession: (req: CarryProviderSessionRequest) => Promise<CarryProviderSessionResult>;
 	};
 	// Agent Sessions API - all methods accept optional sshRemoteId for SSH remote session storage access
 	agentSessions: {
@@ -2867,6 +2929,13 @@ interface MaestroAPI {
 			message?: string;
 		}>;
 		unwatchStatus: (projectPath: string, subscriberId: string) => Promise<Record<string, never>>;
+		// Auto Runs saved across an update restart. `take` reads and deletes.
+		saveRestartResume: (
+			entries: import('../shared/autorunRestartResume').AutoRunRestartEntry[]
+		) => Promise<number>;
+		takeRestartResume: () => Promise<
+			import('../shared/autorunRestartResume').AutoRunRestartEntry[]
+		>;
 		onStatusChanged: (
 			handler: (data: {
 				projectPath: string;
@@ -3058,7 +3127,15 @@ interface MaestroAPI {
 			error?: string;
 		}>;
 		checkin: () => Promise<void>;
-		download: (targetTag?: string) => Promise<{ success: boolean; error?: string }>;
+		download: (
+			targetTag?: string
+		) => Promise<{ success: boolean; version?: string; error?: string }>;
+		listRollbackTargets: (
+			includePrerelease?: boolean
+		) => Promise<import('../shared/updateRollback').RollbackTargetsResult>;
+		rollback: (
+			targetTag: string
+		) => Promise<{ success: boolean; version?: string; error?: string }>;
 		install: () => Promise<void>;
 		getStatus: () => Promise<{
 			status:
@@ -3268,14 +3345,7 @@ interface MaestroAPI {
 		create: (
 			name: string,
 			moderatorAgentId: string,
-			moderatorConfig?: {
-				customPath?: string;
-				customArgs?: string;
-				customEnvVars?: Record<string, string>;
-				enableMaestroP?: boolean;
-				maestroPMode?: 'interactive' | 'dynamic';
-				maestroPPath?: string;
-			},
+			moderatorConfig?: import('../shared/group-chat-types').ModeratorConfig,
 			requireIdleParticipants?: boolean
 		) => Promise<GroupChatData>;
 		list: () => Promise<Array<GroupChatData>>;
@@ -3287,14 +3357,7 @@ interface MaestroAPI {
 			updates: {
 				name?: string;
 				moderatorAgentId?: string;
-				moderatorConfig?: {
-					customPath?: string;
-					customArgs?: string;
-					customEnvVars?: Record<string, string>;
-					enableMaestroP?: boolean;
-					maestroPMode?: 'interactive' | 'dynamic';
-					maestroPPath?: string;
-				};
+				moderatorConfig?: import('../shared/group-chat-types').ModeratorConfig;
 				requireIdleParticipants?: boolean;
 			}
 		) => Promise<GroupChatData>;
@@ -4458,6 +4521,26 @@ interface MaestroAPI {
 		}) => Promise<{ success: boolean; command?: string; error?: string }>;
 	};
 
+	// Side question API (`/btw`: ask about a tab through a throwaway session fork)
+	sideQuestion: {
+		ask: (config: {
+			question: string;
+			agentType: string;
+			cwd: string;
+			agentSessionId?: string;
+			sessionSshRemoteConfig?: {
+				enabled: boolean;
+				remoteId: string | null;
+				workingDirOverride?: string;
+			};
+			customPath?: string;
+			customArgs?: string;
+			customEnvVars?: Record<string, string>;
+			customModel?: string;
+			customEffort?: string;
+		}) => Promise<{ success: boolean; answer?: string; error?: string }>;
+	};
+
 	// Director's Notes API (unified history + synopsis generation)
 	directorNotes: {
 		getUnifiedHistory: (options: {
@@ -4466,6 +4549,7 @@ interface MaestroAPI {
 			limit?: number;
 			offset?: number;
 			graphBucketCount?: number;
+			search?: string;
 		}) => Promise<{
 			entries: Array<{
 				id: string;
@@ -4607,8 +4691,9 @@ interface MaestroAPI {
 	// Cue API (event-driven automation)
 	cue: {
 		getSettings: () => Promise<CueSettings>;
-		saveSettings: (settings: CueSettings) => Promise<{ writtenRoots: string[] }>;
+		saveSettings: (settings: CueSettings) => Promise<CueSaveSettingsResult>;
 		getStatus: () => Promise<CueSessionStatus[]>;
+		getLeaseBlockedReason: () => Promise<string | null>;
 		getGraphData: () => Promise<CueGraphSession[]>;
 		getActiveRuns: () => Promise<CueRunResult[]>;
 		getRunLiveOutput: (runId: string) => Promise<{ stdout: string; stderr: string } | null>;
@@ -4655,9 +4740,10 @@ interface MaestroAPI {
 		writeYaml: (
 			projectRoot: string,
 			content: string,
-			promptFiles?: Record<string, string>
-		) => Promise<{ changed: boolean }>;
-		deleteYaml: (projectRoot: string) => Promise<boolean>;
+			promptFiles?: Record<string, string>,
+			options?: { preserveForeign?: boolean; baseContent?: string | null }
+		) => Promise<{ changed: boolean; content: string; conflict?: boolean }>;
+		deleteYaml: (projectRoot: string) => Promise<{ deleted: boolean; preservedForeign: number }>;
 		renamePipeline: (
 			oldName: string,
 			newName: string
@@ -4992,12 +5078,21 @@ interface MaestroAPI {
 	};
 	/**
 	 * Codex `visualize` content references. `load` builds the isolated document
-	 * for one fragment and returns the id/revision to frame it by.
+	 * for one fragment and returns the id/revision to frame it by;
+	 * `openInBrowser` writes it as a standalone page and opens the system browser.
 	 */
 	codexVisualization: {
 		load: (
 			request: import('../shared/codexVisualization').CodexVisualizationLoadRequest
 		) => Promise<import('../shared/codexVisualization').CodexVisualizationLoadResult>;
+		openInBrowser: (
+			request: import('../shared/codexVisualization').CodexVisualizationLoadRequest
+		) => Promise<import('../shared/codexVisualization').CodexVisualizationExportResult>;
+	};
+	terminalScrollback: {
+		save: (key: string, data: string) => Promise<boolean>;
+		load: (key: string) => Promise<string | null>;
+		prune: (keepKeys: string[]) => Promise<number>;
 	};
 }
 

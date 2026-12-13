@@ -1,9 +1,10 @@
 /**
  * Claude Usage Sampler
  *
- * Wraps a `maestro-p --status` spawn into a swallow-everything async function
- * that returns a `UsageSnapshot` (the camelCase store shape) or `null` on any
- * failure. The mode selector consults the snapshot whenever the per-agent
+ * Reads Anthropic's OAuth usage endpoint first (`claude-oauth-usage.ts`), and
+ * falls back to a `maestro-p --status` spawn when that read is unavailable.
+ * Either way it is a swallow-everything async function that returns a
+ * `UsageSnapshot` (the camelCase store shape) or `null` on any failure. The mode selector consults the snapshot whenever the per-agent
  * Batch Mode toggle is on; the snapshot store caches it per canonical
  * `CLAUDE_CONFIG_DIR` key.
  *
@@ -69,6 +70,13 @@ import { isWindows } from '../../shared/platformDetection';
 import { captureMessage } from '../utils/sentry';
 import { getSnapshot, resolveConfigDirKey, type UsageSnapshot } from '../stores/claudeUsageStore';
 import { readClaudeAccountIdentity } from './claude-account-identity';
+import {
+	CLAUDE_OAUTH_USAGE_DEFAULT_TIMEOUT_MS,
+	fetchClaudeOAuthUsage,
+	type ClaudeOAuthUsage,
+} from './claude-oauth-usage';
+import { countClaudeResetGrants } from '../../shared/claudeResetGrants';
+import { isBlankEnvValue } from '../../shared/agentEnvironment';
 
 const execFileAsync = promisify(execFile);
 
@@ -86,6 +94,18 @@ export interface SampleUsageOptions {
 	 * `customEnvVars.CLAUDE_CONFIG_DIR` smuggled in via the env block.
 	 */
 	configDir?: string;
+	/**
+	 * Canonical config-dir key to sample without injecting `CLAUDE_CONFIG_DIR`
+	 * into the child env (used for remembered default `~/.claude` accounts and
+	 * default-login replays).
+	 */
+	configDirKey?: string;
+	/**
+	 * Whether `CLAUDE_CONFIG_DIR` was explicitly set by the agent. Preserved
+	 * separately from the resolved directory so default-login accounts never
+	 * flip to `true` or fall back to hashed-only Keychain lookup.
+	 */
+	explicitConfigDir?: boolean;
 	/**
 	 * Per-spawn env overrides layered onto `process.env`. The caller is
 	 * responsible for setting `MAESTRO_CLAUDE_BIN` here when the real claude
@@ -163,95 +183,6 @@ export async function ensureUsageProbeDir(baseDir = os.tmpdir()): Promise<string
 	return dir;
 }
 
-/** Query the quota endpoint with the current subscription credential on Linux. */
-async function readLinuxQuota(
-	configDirKey: string,
-	env: NodeJS.ProcessEnv
-): Promise<UsageSnapshot | 'rate-limited' | null> {
-	if (
-		process.platform !== 'linux' ||
-		env.ANTHROPIC_API_KEY ||
-		env.ANTHROPIC_AUTH_TOKEN ||
-		env.CLAUDE_CODE_USE_BEDROCK === '1' ||
-		env.CLAUDE_CODE_USE_VERTEX === '1' ||
-		env.CLAUDE_CODE_USE_FOUNDRY === '1' ||
-		env.ANTHROPIC_BASE_URL
-	)
-		return null;
-
-	try {
-		const credentials = JSON.parse(
-			await fs.promises.readFile(path.join(configDirKey, '.credentials.json'), 'utf8')
-		);
-		const oauth = credentials.claudeAiOauth;
-		if (
-			typeof oauth?.accessToken !== 'string' ||
-			!oauth.accessToken ||
-			typeof oauth.expiresAt !== 'number' ||
-			oauth.expiresAt <= Date.now()
-		)
-			return null;
-
-		const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
-			headers: {
-				Authorization: `Bearer ${oauth.accessToken}`,
-				'anthropic-beta': 'oauth-2025-04-20',
-			},
-			redirect: 'error',
-			signal: AbortSignal.timeout(6_000),
-		});
-		if (response.status === 429) return 'rate-limited';
-		if (!response.ok) return null;
-		const data = (await response.json()) as Record<
-			string,
-			{ utilization?: number; resets_at?: string } | null
-		>;
-		const readWindow = (key: string) => {
-			const value = data[key];
-			if (
-				typeof value?.utilization !== 'number' ||
-				!Number.isFinite(value.utilization) ||
-				value.utilization < 0 ||
-				value.utilization > 100
-			)
-				return undefined;
-			return {
-				percent: value.utilization,
-				...(typeof value.resets_at === 'string' && Number.isFinite(Date.parse(value.resets_at))
-					? { resetsAt: value.resets_at }
-					: {}),
-			};
-		};
-		const weekAllModels = readWindow('seven_day');
-		if (!weekAllModels) return null;
-		const session = readWindow('five_hour');
-		const modelWeek = [
-			{ key: 'seven_day_opus', label: 'Opus' },
-			{ key: 'seven_day_sonnet', label: 'Sonnet' },
-			{ key: 'seven_day_fable', label: 'Fable' },
-		]
-			.map(({ key, label }) => ({ label, window: readWindow(key) }))
-			.find(({ window }) => window);
-		const identity = await readClaudeAccountIdentity(configDirKey);
-		return {
-			configDirKey,
-			sampledAt: new Date().toISOString(),
-			authState: 'authenticated',
-			accountEmail: identity?.email,
-			accountUuid: identity?.accountUuid,
-			organizationName: identity?.organizationName,
-			session,
-			weekAllModels,
-			weekSonnetOnly: modelWeek?.window
-				? { ...modelWeek.window, label: modelWeek.label }
-				: undefined,
-		};
-	} catch {
-		// Other credential stores and managed accounts can still use Claude Code's own panel.
-		return null;
-	}
-}
-
 /**
  * Run `maestro-p --status`, parse the wire envelope, and return a
  * canonicalized `UsageSnapshot`. Resolves to `null` on any failure - see the
@@ -259,9 +190,16 @@ async function readLinuxQuota(
  */
 export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapshot | null> {
 	const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const deadlineMs = Date.now() + timeoutMs;
 	const childEnv: NodeJS.ProcessEnv = { ...process.env, ...(opts.customEnvVars ?? {}) };
 	if (opts.configDir !== undefined) {
 		childEnv.CLAUDE_CONFIG_DIR = opts.configDir;
+	} else if (
+		(opts.explicitConfigDir === false ||
+			(opts.configDirKey !== undefined && opts.explicitConfigDir !== true)) &&
+		opts.customEnvVars?.CLAUDE_CONFIG_DIR === undefined
+	) {
+		delete childEnv.CLAUDE_CONFIG_DIR;
 	}
 
 	// `process.execPath` is the Electron binary in a packaged app. Running it
@@ -291,10 +229,35 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 	// `opts.configDir` alone collapses two such accounts onto the same
 	// home-directory key - one broken account would then mute the other's reports
 	// and name the wrong directory in the breadcrumb.
-	const configDirKey = resolveConfigDirKey(childEnv);
-	const direct = await readLinuxQuota(configDirKey, childEnv);
-	if (direct === 'rate-limited') return null;
-	if (direct || opts.directOnly) return direct;
+	const hasExplicitEnv =
+		opts.configDir !== undefined ||
+		(childEnv.CLAUDE_CONFIG_DIR !== undefined && !isBlankEnvValue(childEnv.CLAUDE_CONFIG_DIR));
+	const explicitConfigDir: boolean | undefined =
+		'explicitConfigDir' in opts ? opts.explicitConfigDir : hasExplicitEnv;
+	const configDirKey =
+		opts.configDirKey && opts.configDir === undefined && !hasExplicitEnv
+			? opts.configDirKey
+			: resolveConfigDirKey(childEnv);
+
+	// First choice: Anthropic's OAuth usage endpoint, using the sign-in Claude
+	// Code stored for this dir. Sub-second, no TUI, and it carries the reset
+	// grants. Any failure (no stored sign-in, expired token, older store
+	// format, endpoint change) falls through to the probe below, which works
+	// on every Claude Code version and renews an expired token as it runs.
+	// Skipped when the agent's env supplies its own credential: the stored
+	// sign-in could then be a different account than the one the agent uses.
+	if (!hasEnvCredential(childEnv)) {
+		const apiRemainingMs = deadlineMs - Date.now();
+		if (apiRemainingMs <= 0) {
+			void reportFailure('spawn', opts, configDirKey, 'timeout');
+			return null;
+		}
+		const apiBudgetMs = Math.min(apiRemainingMs, CLAUDE_OAUTH_USAGE_DEFAULT_TIMEOUT_MS);
+		const api = await fetchClaudeOAuthUsage(configDirKey, apiBudgetMs, explicitConfigDir);
+		if (api.ok) return toApiSnapshot(configDirKey, api.usage, explicitConfigDir);
+		if (api.status === 429) return null;
+	}
+	if (opts.directOnly) return null;
 
 	// Start claude in the private probe folder, and let maestro-p answer the
 	// folder-trust prompt there. See ensureUsageProbeDir for why neither the
@@ -328,6 +291,12 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 			: asarModules;
 	}
 
+	const probeRemainingMs = deadlineMs - Date.now();
+	if (probeRemainingMs <= 0) {
+		void reportFailure('spawn', opts, configDirKey, 'timeout');
+		return null;
+	}
+
 	let stdout: string;
 	try {
 		const result = await execFileAsync(process.execPath, [opts.binPath, '--status'], {
@@ -335,7 +304,7 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 			env: childEnv,
 			encoding: 'utf8',
 			maxBuffer: MAX_BUFFER_BYTES,
-			timeout: timeoutMs,
+			timeout: probeRemainingMs,
 		});
 		stdout = result.stdout;
 	} catch (err) {
@@ -384,6 +353,8 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 	return {
 		sampledAt: new Date().toISOString(),
 		configDirKey,
+		source: 'probe',
+		...(explicitConfigDir !== undefined ? { explicitConfigDir } : {}),
 		authState: parsed.auth_state ?? 'authenticated',
 		...(identity?.email ? { accountEmail: identity.email } : {}),
 		...(identity?.accountUuid ? { accountUuid: identity.accountUuid } : {}),
@@ -393,6 +364,49 @@ export async function sampleUsage(opts: SampleUsageOptions): Promise<UsageSnapsh
 		weekSonnetOnly: parsed.week_sonnet_only.unread
 			? keepLastSecondaryWeekReading(configDirKey, parsed.week_sonnet_only)
 			: toStoreSecondaryWeek(parsed.week_sonnet_only),
+	};
+}
+
+/** Env vars that make Claude Code use a credential other than its stored sign-in. */
+const ENV_CREDENTIAL_KEYS = [
+	'CLAUDE_CODE_OAUTH_TOKEN',
+	'ANTHROPIC_API_KEY',
+	'ANTHROPIC_AUTH_TOKEN',
+	'ANTHROPIC_BASE_URL',
+];
+
+function hasEnvCredential(env: NodeJS.ProcessEnv): boolean {
+	return (
+		env.CLAUDE_CODE_USE_BEDROCK === '1' ||
+		env.CLAUDE_CODE_USE_VERTEX === '1' ||
+		env.CLAUDE_CODE_USE_FOUNDRY === '1' ||
+		ENV_CREDENTIAL_KEYS.some((key) => {
+			const value = env[key];
+			return value !== undefined && !isBlankEnvValue(value);
+		})
+	);
+}
+
+/** An OAuth usage reading as a store snapshot, stamped with the dir's identity. */
+async function toApiSnapshot(
+	configDirKey: string,
+	usage: ClaudeOAuthUsage,
+	explicitConfigDir: boolean | undefined
+): Promise<UsageSnapshot> {
+	const identity = await readClaudeAccountIdentity(configDirKey);
+	return {
+		sampledAt: new Date().toISOString(),
+		configDirKey,
+		source: 'api',
+		...(explicitConfigDir !== undefined ? { explicitConfigDir } : {}),
+		authState: 'authenticated',
+		...(identity?.email ? { accountEmail: identity.email } : {}),
+		...(identity?.accountUuid ? { accountUuid: identity.accountUuid } : {}),
+		...(identity?.organizationName ? { organizationName: identity.organizationName } : {}),
+		...(usage.session ? { session: usage.session } : {}),
+		weekAllModels: usage.weekAllModels,
+		weekSonnetOnly: usage.weekSonnetOnly,
+		...(usage.resetGrants ? { resetGrants: countClaudeResetGrants(usage.resetGrants) } : {}),
 	};
 }
 

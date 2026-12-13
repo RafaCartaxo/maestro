@@ -41,9 +41,20 @@ import {
 import { getCueRunLiveOutput } from './cue-executor';
 import { scanTaskFilesNow, buildTaskPendingPayload } from './cue-task-scanner';
 import { createCueActivityLog } from './cue-activity-log';
+import {
+	createCueFailureStreakTracker,
+	failureStreakPayload,
+	type CueFailureStreakTracker,
+} from './cue-failure-streak';
+import {
+	resolveFailureAlertThreshold,
+	type CueFailureStreak,
+} from '../../shared/cue/failure-streak';
+import { withoutPerRootCueSettings, type CueSaveSettingsResult } from '../../shared/cue/contracts';
 import type { CueActivityLog } from './cue-activity-log';
 import { createCueHeartbeat } from './cue-heartbeat';
 import type { CueHeartbeat } from './cue-heartbeat';
+import type { CueEngineLease } from './cue-engine-lease';
 import { createCueFanInTracker } from './cue-fan-in-tracker';
 import type { CueFanInTracker } from './cue-fan-in-tracker';
 import { createCueRunManager } from './cue-run-manager';
@@ -58,14 +69,25 @@ import { createCueSessionRuntimeService } from './cue-session-runtime-service';
 import type { CueSessionRuntimeService, SessionInitReason } from './cue-session-runtime-service';
 import { createCueSessionRegistry, type CueSessionRegistry } from './cue-session-registry';
 import type { SessionState } from './cue-session-state';
-import { createCueRecoveryService, type CueRecoveryService } from './cue-recovery-service';
+import {
+	createCueRecoveryService,
+	ORPHANED_RUN_MESSAGE,
+	type CueRecoveryService,
+} from './cue-recovery-service';
 import { createCueCleanupService, type CueCleanupService } from './cue-cleanup-service';
 import { createCueMetrics, type CueMetrics, type CueMetricsCollector } from './cue-metrics';
 import { createCueQueuePersistence, type CueQueuePersistence } from './cue-queue-persistence';
-import { countCueEvents, getRecentCueEvents, type CueEventRecord } from './cue-db';
+import {
+	countCueEvents,
+	getCueFailureStreakRecords,
+	getRecentCueEvents,
+	type CueEventRecord,
+} from './cue-db';
 import { loadCueConfigDetailed } from './cue-yaml-loader';
 import { readCueConfigFile, writeCueConfigFile } from './config/cue-config-repository';
 import { removeSubscriptionFromYaml, type SelfDestructResult } from './cue-self-destruct';
+import { CueYamlConflictError, guardedCueYamlWriteSync, updateCueYaml } from './cue-yaml-write';
+import { partitionForeignSubscriptions } from '../../shared/cue/foreign-subscriptions';
 import * as yaml from 'js-yaml';
 import { cueDebugLog } from '../../shared/cueDebug';
 import { captureException } from '../utils/sentry';
@@ -79,6 +101,12 @@ import { triggerGroupKey } from '../../shared/cue/trigger-group-key';
 import type { CueTurnSettings } from '../../shared/cue/turn-settings';
 
 const MAX_CHAIN_DEPTH = 10;
+/**
+ * How often an engine that is switched on but locked out re-tries the lease.
+ * Matches the heartbeat cadence: taking over a few seconds after the holder
+ * quits is soon enough, and the probe is one small file read.
+ */
+const CUE_LEASE_RETRY_INTERVAL_MS = 30_000;
 
 /** Dependencies injected into the CueEngine */
 export interface CueEngineDeps {
@@ -127,6 +155,13 @@ export interface CueEngineDeps {
 	 * an app restart. Omit (tests) to prune with the default window.
 	 */
 	getCueHistoryRetentionDays?: () => unknown;
+	/**
+	 * Cross-process lease that keeps one engine per data directory (see
+	 * `cue-engine-lease.ts`). `start()` refuses to run while another live
+	 * process holds it, and the engine stops if a peer takes it over. Omit
+	 * (tests) to run without cross-process exclusion.
+	 */
+	engineLease?: CueEngineLease;
 }
 
 /**
@@ -152,11 +187,28 @@ function deriveCueTaskKind(
 
 export class CueEngine {
 	private enabled = false;
+	/**
+	 * Whether `acquire()` actually succeeded. False while running fail-open after
+	 * a lease-file I/O error, which is not the same as holding it.
+	 */
+	private leaseAcquired = false;
+	/**
+	 * Why the engine is not running while Cue is switched on, or `null`. Read by
+	 * the Cue modal: an engine that is idle because a peer holds the lease looks
+	 * identical to a broken one otherwise.
+	 */
+	private leaseBlockedReason: string | null = null;
+	/** Retries the lease while Cue is wanted but a peer holds it. */
+	private leaseRetryTimer: NodeJS.Timeout | null = null;
 	/** Set to 'system-boot' while the engine is running after a system-boot or
 	 * user-toggle-on start. Drives refreshSession() to fire app.startup for
 	 * sessions that arrive after start() (the common case at boot). */
 	private startReason: 'system-boot' | null = null;
 	private activityLog: CueActivityLog = createCueActivityLog();
+	/** Consecutive failed runs per (agent, subscription). See cue-failure-streak.ts. */
+	private failureStreaks: CueFailureStreakTracker = createCueFailureStreakTracker((sessionId) =>
+		this.failureAlertThresholdFor(sessionId)
+	);
 	private registry: CueSessionRegistry;
 	private fanInTracker!: CueFanInTracker;
 	private runManager!: CueRunManager;
@@ -170,17 +222,6 @@ export class CueEngine {
 	private metrics: CueMetricsCollector = createCueMetrics();
 	private queuePersistence: CueQueuePersistence;
 	private deps: CueEngineDeps;
-	/**
-	 * Per-`projectRoot` chain of pending YAML mutations. `setSubscriptionEnabled`
-	 * does a read → mutate → write cycle that is not atomic on the filesystem;
-	 * two concurrent toggles (e.g. rapid web-UI clicks, or a toggle racing the
-	 * pipeline editor's save) would otherwise silently overwrite each other.
-	 * Each call appends to the project's pending chain, so the writes serialise
-	 * per file even under concurrent invocation. The map entry is dropped when
-	 * the chain settles to keep this from growing unbounded across the lifetime
-	 * of the engine.
-	 */
-	private yamlWriteChains: Map<string, Promise<unknown>> = new Map();
 
 	/**
 	 * Intercept all onLog calls to route structured payloads into metrics.
@@ -270,6 +311,7 @@ export class CueEngine {
 				}),
 			onRunCompleted: (sessionId, result, subscriptionName, chainDepth, chainRootId) => {
 				this.pushActivityLog(result);
+				this.recordFailureStreak(result);
 				this.safeEmitPluginEvent({
 					topic: 'cue.runFinished',
 					at: new Date().toISOString(),
@@ -502,6 +544,7 @@ export class CueEngine {
 				})),
 			getSessionStates: () => this.registry.snapshot(),
 			getActiveRunCount: (sessionId) => this.runManager.getActiveRunCount(sessionId),
+			getFailureStreaks: (sessionId) => this.failureStreaks.list(sessionId),
 			// Use the partitioned/detailed loader so an inactive session's
 			// dashboard view matches what the runtime will see when the engine
 			// initializes that session. The legacy `loadCueConfig` skips
@@ -529,7 +572,10 @@ export class CueEngine {
 			onLog: meteredOnLog,
 		});
 		this.heartbeat = createCueHeartbeat({
-			onTick: () => this.cleanupService.onTick(),
+			onBeforeTick: () => this.renewEngineLease(),
+			onTick: () => {
+				this.cleanupService.onTick();
+			},
 			// Route heartbeat-failure notifications through the metered log
 			// channel so the engine's recordMetricFromPayload bumps the
 			// heartbeatFailures counter exactly once per failure run.
@@ -574,10 +620,19 @@ export class CueEngine {
 	start(reason: SessionInitReason = 'user-toggle'): void {
 		if (this.enabled) return;
 
-		const initResult = this.recoveryService.init();
-		if (!initResult.ok) {
+		if (!this.acquireEngineLease()) {
+			// Cue is switched on but a peer owns the engine. Keep checking: when
+			// that process quits, this one takes over on its own. Without this the
+			// app stays silently idle until the user toggles Cue or restarts.
+			this.scheduleLeaseRetry();
 			return;
 		}
+		const initResult = this.recoveryService.init();
+		if (!initResult.ok) {
+			this.deps.engineLease?.release();
+			return;
+		}
+		this.clearLeaseRetry();
 
 		// Rehydrate the activity log from sqlite so the Cue Modal shows recent
 		// runs after an app restart instead of starting blank. Must run after
@@ -608,6 +663,8 @@ export class CueEngine {
 		for (const session of sessions) {
 			this.sessionRuntimeService.initSession(session, { reason });
 		}
+		// After initSession, so each agent's own failure_alert_threshold is known.
+		this.seedFailureStreaks();
 
 		// Phase 12A - restore persisted queue entries AFTER sessions are
 		// initialized (so registry.get(...) has their configs / timeout). Each
@@ -662,8 +719,151 @@ export class CueEngine {
 		this.heartbeat.start();
 	}
 
+	/**
+	 * Take the cross-process engine lease. Returns false (engine must not start)
+	 * only when another live process holds it; an I/O failure on the lease file
+	 * itself is logged and the engine starts anyway, as it did before the lease
+	 * existed, rather than leaving Cue off over an unwritable lock file.
+	 */
+	private acquireEngineLease(): boolean {
+		const lease = this.deps.engineLease;
+		if (!lease) return true;
+		try {
+			const result = lease.acquire();
+			if (result.ok) {
+				this.leaseAcquired = true;
+				this.leaseBlockedReason = null;
+				return true;
+			}
+			this.leaseBlockedReason = result.reason;
+			this.meteredOnLog(
+				'warn',
+				`[CUE] Not starting: ${result.reason}. Only one Maestro process may run Cue for a data directory, or every subscription would fire twice.`
+			);
+			return false;
+		} catch (err) {
+			// Fail open, as before the lease existed. `leaseAcquired` stays false so
+			// the heartbeat knows to TAKE the lease rather than renew one we never
+			// took: `renew()` answers false for that, which reads as a takeover.
+			this.leaseAcquired = false;
+			const message = err instanceof Error ? err.message : String(err);
+			this.meteredOnLog('warn', `[CUE] Engine lease unavailable, starting without it: ${message}`);
+			void captureException(err, { operation: 'cue.engineLease.acquire' });
+			return true;
+		}
+	}
+
+	/**
+	 * Poll for the lease while Cue is wanted but a peer holds it.
+	 *
+	 * Retries always use `'user-toggle'`, never the original `'system-boot'`: the
+	 * app booted long ago, and `app.startup` subscriptions must not fire again
+	 * just because a peer released the lease.
+	 */
+	private scheduleLeaseRetry(): void {
+		if (this.leaseRetryTimer || !this.deps.engineLease) return;
+		this.leaseRetryTimer = setInterval(() => {
+			if (this.enabled) {
+				this.clearLeaseRetry();
+				return;
+			}
+			this.start('user-toggle');
+		}, CUE_LEASE_RETRY_INTERVAL_MS);
+		// Never hold the process open for a lease we do not have.
+		this.leaseRetryTimer.unref?.();
+	}
+
+	private clearLeaseRetry(): void {
+		if (!this.leaseRetryTimer) return;
+		clearInterval(this.leaseRetryTimer);
+		this.leaseRetryTimer = null;
+	}
+
+	/** Why the engine is idle while Cue is on, or `null` when it is not idle. */
+	getLeaseBlockedReason(): string | null {
+		return this.enabled ? null : this.leaseBlockedReason;
+	}
+
+	/**
+	 * Heartbeat path for an engine that started fail-open, without the lease.
+	 * Retries the acquire so a directory that becomes readable again is claimed,
+	 * and stops only for the same reason `start()` would: a live peer holds it.
+	 */
+	private retryEngineLease(): boolean {
+		const lease = this.deps.engineLease;
+		if (!lease) return true;
+		try {
+			const result = lease.acquire();
+			if (result.ok) {
+				this.leaseAcquired = true;
+				return true;
+			}
+			if (result.unreadable) {
+				// Still unreadable. Keep running, exactly as the start did.
+				this.meteredOnLog('warn', `[CUE] Engine lease still unavailable: ${result.reason}`);
+				return true;
+			}
+			this.meteredOnLog(
+				'warn',
+				`[CUE] Stopping: ${result.reason}. This engine had been running without the lease.`
+			);
+			this.stopInternal({ preserveSharedQueue: true });
+			// `stopInternal()` clears both; Cue is still switched on, so report why it is
+			// idle and keep polling, the same as a lost renewal does.
+			this.leaseBlockedReason = result.reason;
+			this.scheduleLeaseRetry();
+			return false;
+		} catch (err) {
+			// Still unreadable. Keep running, exactly as the start did.
+			const message = err instanceof Error ? err.message : String(err);
+			this.meteredOnLog('warn', `[CUE] Engine lease still unavailable: ${message}`);
+			return true;
+		}
+	}
+
+	/**
+	 * Refresh the engine lease. When a peer has taken it over, stop this engine
+	 * (the peer is running Cue now) and return false.
+	 */
+	private renewEngineLease(): boolean {
+		const lease = this.deps.engineLease;
+		if (!lease) return true;
+		if (!this.leaseAcquired) return this.retryEngineLease();
+		let stillHeld: boolean;
+		try {
+			stillHeld = lease.renew();
+		} catch (err) {
+			// A failed write does not mean the lease was lost; keep running and
+			// let the next tick try again.
+			const message = err instanceof Error ? err.message : String(err);
+			this.meteredOnLog('warn', `[CUE] Engine lease renewal failed: ${message}`);
+			return true;
+		}
+		if (stillHeld) return true;
+		this.meteredOnLog(
+			'warn',
+			'[CUE] Another Maestro process took over the Cue engine lease; stopping this engine so subscriptions do not fire twice.'
+		);
+		this.stopInternal({ preserveSharedQueue: true });
+		// Cue is still switched on, so keep watching: when that process quits this
+		// one takes the engine back rather than staying idle until a restart.
+		this.leaseBlockedReason = 'Another Maestro process took over the Cue engine lease';
+		this.scheduleLeaseRetry();
+		return false;
+	}
+
 	/** Disable the engine, clearing all timers and watchers */
 	stop(): void {
+		this.stopInternal();
+	}
+
+	private stopInternal(options?: { preserveSharedQueue?: boolean }): void {
+		// Before the `enabled` guard: an engine locked out of the lease never
+		// became enabled, but it IS sitting in the retry loop, and a stop must not
+		// leave something that starts it again after the user switched Cue off.
+		this.clearLeaseRetry();
+		this.leaseBlockedReason = null;
+
 		if (!this.enabled) return;
 
 		this.enabled = false;
@@ -673,12 +873,20 @@ export class CueEngine {
 		// subscriptions again for the new engine cycle.
 		this.sessionRuntimeService.clearAllStartupKeys();
 
-		this.runManager.reset();
+		// When stopping because a peer took over the lease, leave the shared
+		// cue_event_queue table intact so we do not delete the new owner's queued work.
+		this.runManager.reset({ preservePersisted: options?.preserveSharedQueue });
 		this.fanInTracker.reset();
+		// The next start() re-seeds from cue_events, so nothing is lost.
+		this.failureStreaks.clear();
 
 		// Stop heartbeat and close database via the recovery service.
 		this.heartbeat.stop();
 		this.recoveryService.shutdown();
+		if (!options?.preserveSharedQueue) {
+			this.deps.engineLease?.release();
+		}
+		this.leaseAcquired = false;
 		this.metrics.reset();
 
 		// Data payload triggers a renderer refresh via cue:activityUpdate so
@@ -712,6 +920,10 @@ export class CueEngine {
 				`[CUE] Config reloaded for "${result.sessionName}" (${result.activeCount ?? 0} subscriptions)`,
 				{ type: 'configReloaded', sessionId } satisfies CueLogPayload
 			);
+			// A hand-edited cue.yaml can open capacity (command lane turned on,
+			// a cap raised) just like the Settings panel can, so admit whatever
+			// queued work now fits instead of waiting for a run to finish.
+			this.runManager.drainAllQueues();
 		} else if (result.configRemoved && result.sessionName) {
 			this.meteredOnLog('cue', `[CUE] Config removed for "${result.sessionName}"`, {
 				type: 'configRemoved',
@@ -723,6 +935,15 @@ export class CueEngine {
 	/** Teardown all subscriptions for a session */
 	removeSession(sessionId: string): void {
 		this.sessionRuntimeService.removeSession(sessionId);
+		this.failureStreaks.clearSession(sessionId);
+	}
+
+	/**
+	 * Every current consecutive-failure streak, including ones still below the
+	 * alert threshold (`failing: false`). Feeds `cue list`.
+	 */
+	getFailureStreaks(): CueFailureStreak[] {
+		return this.failureStreaks.list();
 	}
 
 	/** Returns status of all sessions with Cue configs */
@@ -765,7 +986,7 @@ export class CueEngine {
 	 * of silently doing nothing.
 	 *
 	 * Concurrency: the read-modify-write cycle is serialised per `projectRoot`
-	 * via `yamlWriteChains`. Two concurrent toggles for subs in the same
+	 * via the shared cue.yaml lock (`updateCueYaml` in `cue-yaml-write.ts`). Two concurrent toggles for subs in the same
 	 * project (rapid web-UI clicks, a toggle racing a pipeline-editor save)
 	 * would otherwise let whichever write lands second silently discard the
 	 * first one's `enabled` flip. The chain also re-reads the YAML immediately
@@ -789,49 +1010,31 @@ export class CueEngine {
 		const projectRoot = session.projectRoot;
 		if (!projectRoot) return false;
 
-		// Serialise per projectRoot so concurrent toggles and `time.once`
-		// self-destructs can't trample each other's read-modify-write cycle.
-		return await this.enqueueYamlWrite(projectRoot, () =>
-			this.runSubscriptionEnabledWrite(sessionId, projectRoot, targetPipeline, subName, enabled)
-		);
-	}
-
-	/**
-	 * Serialise a cue.yaml mutation for `projectRoot` against the per-root write
-	 * chain. Both `setSubscriptionEnabled` (remote toggle) and `time.once`
-	 * self-destruct route through here, so a self-destruct can't race a toggle
-	 * (or another self-destruct) on the same file and silently clobber the other
-	 * write. A rejected earlier job does not poison later ones - each runs
-	 * regardless of how the previous settled and reports its own pass/fail.
-	 */
-	private async enqueueYamlWrite<T>(projectRoot: string, work: () => T | Promise<T>): Promise<T> {
-		const prev = this.yamlWriteChains.get(projectRoot) ?? Promise.resolve();
-		const next = prev.then(work, work);
-		this.yamlWriteChains.set(projectRoot, next);
+		// The shared per-root cue.yaml lock (and re-run on a stale read) keeps a
+		// toggle, a `time.once` self-destruct, a Scheduled Tasks edit, and any
+		// other writer from trampling each other's read-modify-write cycle.
 		try {
-			return await next;
-		} finally {
-			// Drop the entry once the chain has settled to ours - guard against
-			// dropping a later writer's promise that already replaced ours.
-			if (this.yamlWriteChains.get(projectRoot) === next) {
-				this.yamlWriteChains.delete(projectRoot);
-			}
+			return await updateCueYaml(projectRoot, () =>
+				this.runSubscriptionEnabledWrite(sessionId, projectRoot, targetPipeline, subName, enabled)
+			);
+		} catch (err) {
+			if (err instanceof CueYamlConflictError) return false;
+			throw err;
 		}
 	}
 
 	/**
-	 * Remove a subscription from cue.yaml, serialised against the per-root write
-	 * chain (see {@link enqueueYamlWrite}). The single serialised entry point for
-	 * both the run-completion self-destruct path and the trigger-source
+	 * Remove a subscription from cue.yaml. `removeSubscriptionFromYaml` takes the
+	 * shared per-root cue.yaml lock itself, so it is NOT wrapped in another one
+	 * here (the lock is not re-entrant). The single entry point for both the
+	 * run-completion self-destruct path and the trigger-source
 	 * `requestSelfDestruct` callback wired into the runtime service.
 	 */
 	private selfDestructSubscription(
 		projectRoot: string,
 		subscriptionName: string
 	): Promise<SelfDestructResult> {
-		return this.enqueueYamlWrite(projectRoot, () =>
-			removeSubscriptionFromYaml(projectRoot, subscriptionName)
-		);
+		return removeSubscriptionFromYaml(projectRoot, subscriptionName);
 	}
 
 	private runSubscriptionEnabledWrite(
@@ -876,10 +1079,15 @@ export class CueEngine {
 		}
 		if (!found) return false;
 
+		// Throws CueYamlConflictError on a stale read: updateCueYaml re-runs us.
 		try {
 			const serialized = yaml.dump(parsed, { lineWidth: -1, noRefs: true });
-			writeCueConfigFile(projectRoot, serialized);
+			guardedCueYamlWriteSync(projectRoot, file.raw, () =>
+				writeCueConfigFile(projectRoot, serialized)
+			);
 		} catch (err) {
+			// A stale read is retried by updateCueYaml, not reported as a write failure.
+			if (err instanceof CueYamlConflictError) throw err;
 			captureException(err, { operation: 'setSubscriptionEnabled:yamlWrite', sessionId });
 			return false;
 		}
@@ -936,6 +1144,9 @@ export class CueEngine {
 	 */
 	reconcileAfterWake(): void {
 		if (!this.enabled) return;
+		// A peer may have taken the lease while we slept; if so it is the engine
+		// now, and reconciling here would double its catch-up dispatches.
+		if (!this.renewEngineLease()) return;
 
 		this.heartbeat.stop();
 		try {
@@ -1027,16 +1238,29 @@ export class CueEngine {
 	 * in-memory settings remain at DEFAULT_CUE_SETTINGS and the next session's
 	 * cue.yaml load wins. The renderer warns the user when the call lands in
 	 * this state by inspecting the returned `writtenRoots` array.
+	 *
+	 * A root whose write fails (a concurrent edit refused by the guard, a busy
+	 * lock, a disk error) keeps its on-disk settings, so its in-memory settings
+	 * are left alone too, and it is listed in `failedRoots` so the UI reports
+	 * the failure instead of "Saved".
 	 */
-	saveSettings(settings: import('./cue-types').CueSettings): { writtenRoots: string[] } {
-		// Strip `owner_agent_id` - it is a PER-ROOT field (it pins ownership to an
-		// agent that lives at one specific projectRoot) and must never propagate
-		// across roots. Merging it into every cue.yaml here is exactly how every
-		// single-agent project ended up with a bogus
-		// "settings.owner_agent_id ... does not match any agent" warning: one
-		// root's owner leaked through getSettings() and got broadcast to all.
-		// Each file keeps its OWN existing owner_agent_id via the merge below.
-		const { owner_agent_id: _perRootOwner, ...globalSettings } = settings;
+	saveSettings(settings: import('./cue-types').CueSettings): CueSaveSettingsResult {
+		// Strip the PER-ROOT fields (`owner_agent_id`, `failure_alert_threshold`):
+		// they must never propagate across roots. Merging `owner_agent_id` into
+		// every cue.yaml here is exactly how every single-agent project ended up
+		// with a bogus "settings.owner_agent_id ... does not match any agent"
+		// warning. Each file keeps its OWN existing values via the merge below.
+		const globalSettings = withoutPerRootCueSettings(settings);
+		// `max_concurrent_commands` is off when the key is ABSENT, so "the panel
+		// object lacks it" must not mean "turn it off": the panel reads the first
+		// root's settings, and treating absence as a clear would wipe every other
+		// root's lane whenever any unrelated field was edited. Only an explicit
+		// `0` (the panel's empty field) clears it; absence leaves each file's own
+		// value alone. The key is never written as `undefined` (yaml.dump throws).
+		const clearCommandLane = globalSettings.max_concurrent_commands === 0;
+		if (globalSettings.max_concurrent_commands === undefined || clearCommandLane) {
+			delete globalSettings.max_concurrent_commands;
+		}
 		// Dedupe by config root so two sessions sharing the same cue.yaml don't
 		// cause a double-write race. Prefer `configRoot` (config-from-ancestor
 		// case) over the session's own projectRoot.
@@ -1049,14 +1273,27 @@ export class CueEngine {
 			if (root) roots.add(root);
 		}
 
+		// A file holding only another install's subscriptions is not this
+		// install's to reformat: its settings belong to the machine that runs
+		// those subscriptions, and the file must stay byte-for-byte.
+		const knownAgentIds = new Set(sessions.map((s) => s.id));
 		const writtenRoots: string[] = [];
+		const failedRoots: string[] = [];
 		for (const root of roots) {
 			try {
 				const file = readCueConfigFile(root);
 				if (!file) continue;
 				const parsed = (yaml.load(file.raw) ?? {}) as Record<string, unknown>;
+				const subs = Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [];
+				const { local, foreign } = partitionForeignSubscriptions(subs, knownAgentIds);
+				if (foreign.length > 0 && local.length === 0) continue;
 				const existingSettings = (parsed.settings ?? {}) as Record<string, unknown>;
-				parsed.settings = { ...existingSettings, ...globalSettings };
+				const mergedSettings: Record<string, unknown> = {
+					...existingSettings,
+					...globalSettings,
+				};
+				if (clearCommandLane) delete mergedSettings.max_concurrent_commands;
+				parsed.settings = mergedSettings;
 				const dumped = yaml.dump(parsed, {
 					indent: 2,
 					lineWidth: 120,
@@ -1064,9 +1301,10 @@ export class CueEngine {
 					quotingType: "'",
 					forceQuotes: false,
 				});
-				writeCueConfigFile(root, dumped);
+				guardedCueYamlWriteSync(root, file.raw, () => writeCueConfigFile(root, dumped));
 				writtenRoots.push(root);
 			} catch (err) {
+				failedRoots.push(root);
 				void captureException(err, {
 					operation: 'cue.saveSettings',
 					extra: { root },
@@ -1076,11 +1314,21 @@ export class CueEngine {
 
 		// Mirror the new settings into in-memory state so getSettings() returns
 		// the updated values immediately (without waiting for a YAML re-read).
-		for (const state of states.values()) {
+		// A root that failed to save keeps its old settings on disk, so its
+		// sessions keep them in memory as well.
+		for (const [sessionId, state] of states) {
+			const root = state.configRoot ?? projectRootById.get(sessionId);
+			if (root && failedRoots.includes(root)) continue;
 			state.config.settings = { ...state.config.settings, ...globalSettings };
+			if (clearCommandLane) delete state.config.settings.max_concurrent_commands;
 		}
 
-		return { writtenRoots };
+		// A settings change can free capacity with no run finishing (the
+		// command lane turned on, a cap raised). Admit queued work now rather
+		// than leaving it idle until some unrelated run ends.
+		this.runManager.drainAllQueues();
+
+		return { writtenRoots, failedRoots };
 	}
 
 	/** Returns all sessions with their parsed subscriptions (for graph visualization) */
@@ -1458,6 +1706,64 @@ export class CueEngine {
 					reason,
 				});
 			});
+	}
+
+	/** The failure-alert threshold in force for one agent's cue.yaml. */
+	private failureAlertThresholdFor(sessionId: string): number {
+		return resolveFailureAlertThreshold(this.registry.get(sessionId)?.config.settings);
+	}
+
+	/**
+	 * Fold a finished run into its failure streak and announce a transition.
+	 * Never throws: alert bookkeeping must not break chain propagation.
+	 */
+	private recordFailureStreak(result: CueRunResult): void {
+		try {
+			const transition = this.failureStreaks.record(result);
+			if (!transition) return;
+			const payload = failureStreakPayload(transition);
+			if (payload.type === 'subscriptionFailing') {
+				this.meteredOnLog(
+					'error',
+					`[CUE] "${payload.subscriptionName}" on "${payload.sessionName}" failed ${payload.consecutiveFailures} runs in a row`,
+					payload
+				);
+			} else {
+				this.meteredOnLog(
+					'info',
+					`[CUE] "${payload.subscriptionName}" on "${payload.sessionName}" recovered after ${payload.consecutiveFailures} failed runs`,
+					payload
+				);
+			}
+		} catch (err) {
+			captureException(err, { operation: 'cue:failureStreak', runId: result.runId });
+		}
+	}
+
+	/**
+	 * Rebuild failure streaks from `cue_events`, so a subscription that was
+	 * failing before a restart still reads as failing (and is not announced a
+	 * second time). Reads the DB, not the 1000-row activity log, so a busy
+	 * agent cannot push a failing subscription out of the window.
+	 */
+	private seedFailureStreaks(): void {
+		try {
+			const sessionNamesById = new Map(this.deps.getSessions().map((s) => [s.id, s.name]));
+			this.failureStreaks.seed(
+				getCueFailureStreakRecords(ORPHANED_RUN_MESSAGE).map((record) => ({
+					sessionId: record.sessionId,
+					sessionName: sessionNamesById.get(record.sessionId) ?? record.sessionId,
+					subscriptionName: record.subscriptionName,
+					consecutiveFailures: record.consecutiveFailures,
+					firstFailedAt: new Date(record.firstFailedAt).toISOString(),
+					lastFailedAt: new Date(record.lastFailedAt).toISOString(),
+					lastStatus: record.lastStatus,
+					lastError: record.lastError ?? undefined,
+				}))
+			);
+		} catch (err) {
+			captureException(err, { operation: 'cue:failureStreakSeed' });
+		}
 	}
 
 	/**

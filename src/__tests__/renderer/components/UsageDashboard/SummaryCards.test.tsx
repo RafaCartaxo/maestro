@@ -16,6 +16,7 @@ import { render, screen } from '@testing-library/react';
 import React from 'react';
 import {
 	AnimatedNumber,
+	COST_CARD_HINT,
 	MetricCard,
 	SummaryCards,
 	countActiveDays,
@@ -263,8 +264,9 @@ describe('SummaryCards', () => {
 			expect(detail).toHaveTextContent('1.0K in');
 			expect(detail).toHaveTextContent('2.0K out');
 			expect(detail).toHaveTextContent('7.0K cache');
-			// Every query was priced: no coverage line.
+			// Every query was priced: no coverage line and no coverage pill.
 			expect(detail).not.toHaveTextContent('priced');
+			expect(screen.queryByText(/% priced/)).toBeNull();
 		});
 
 		it('says how many queries the token and cost totals cover when some were unpriced', () => {
@@ -287,10 +289,49 @@ describe('SummaryCards', () => {
 				/>
 			);
 
-			expect(screen.getByTestId('tokens-card-detail')).toHaveTextContent(
-				'40 of 150 queries priced'
+			// A header pill on both cards, not an extra detail line: 40/150 floors to 26%.
+			const badges = screen.getAllByText('26% priced');
+			expect(badges).toHaveLength(2);
+			for (const badge of badges) {
+				expect(badge).toHaveAttribute('title', '40 of 150 queries priced');
+			}
+			expect(screen.getByTestId('tokens-card-detail')).not.toHaveTextContent('priced');
+		});
+
+		it('names the providers that ran in range but reported no usage', () => {
+			render(
+				<SummaryCards
+					data={makeData({
+						totalQueries: 150,
+						byAgent: {
+							'claude-code': { count: 100, duration: 1 },
+							grok: { count: 50, duration: 1 },
+						},
+						bySessionTokens: {
+							s1: {
+								inputTokens: 1_000,
+								outputTokens: 1_000,
+								cacheReadTokens: 0,
+								cacheCreationTokens: 0,
+								costUsd: 2,
+								pricedQueries: 100,
+								agentType: 'claude-code',
+							},
+						},
+					})}
+					theme={theme}
+				/>
 			);
-			expect(screen.getAllByText('40 of 150 queries priced')).toHaveLength(2);
+
+			expect(screen.getByTestId('cost-card-detail')).toHaveTextContent('No usage reported by Grok');
+		});
+
+		it('explains on hover that Cost is an API list-price equivalent', () => {
+			render(<SummaryCards data={mockData} theme={theme} />);
+
+			const costCard = screen.getByRole('group', { name: /Cost:/ });
+			expect(costCard).toHaveAttribute('title', COST_CARD_HINT);
+			expect(costCard.getAttribute('title')).toContain('API list-price equivalent');
 		});
 
 		it('shows the placeholder for Tokens when the selected range recorded none', () => {
@@ -484,6 +525,30 @@ describe('SummaryCards', () => {
 			expect(screen.getByTestId('open-tab-breakdown')).toHaveTextContent(
 				'1 AI · 1 file · 1 browser · 2 terminal'
 			);
+		});
+
+		it('counts unread AI tabs the strip draws, not hidden consults', () => {
+			const sessions = [
+				{
+					id: 's1',
+					toolType: 'claude-code',
+					aiTabs: [
+						{ id: 'tab1', hasUnread: true },
+						{ id: 'tab2' },
+						{ id: 'consult', hidden: true, hasUnread: true },
+					],
+				},
+				{
+					id: 's2',
+					toolType: 'codex',
+					aiTabs: [{ id: 'tab3', hasUnread: true }],
+				},
+			] as unknown as Session[];
+			render(<SummaryCards data={mockData} theme={theme} sessions={sessions} />);
+			const unread = screen.getByTestId('open-tab-unread');
+			expect(unread).toHaveTextContent('2 unread');
+			// Pinned to the header, not stacked as a second line under the breakdown.
+			expect(screen.getByTestId('open-tab-breakdown')).not.toContainElement(unread);
 		});
 
 		it('leaves out a tab with no slot in the strip (#2008)', () => {

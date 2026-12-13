@@ -281,6 +281,8 @@ export interface SessionInfo {
 	autoRunFolderPath?: string;
 	/** Extra directories granted beyond the working directory (prompt-level grants). */
 	additionalDirectories?: AdditionalDirectory[];
+	/** The Additional Directory the Files panel is browsing (see src/shared/fileTreeRoot.ts). */
+	fileTreeRoot?: string;
 	/**
 	 * Per-agent worktree settings (Worktree Directory, watcher, setup script).
 	 * Set on parent agents from the Git menu's Configure Worktrees dialog.
@@ -819,6 +821,16 @@ export interface AgentError {
 	 * setting, NOT a raw attempt count.
 	 */
 	limitPausedAt?: number;
+
+	/**
+	 * Set when Maestro itself ended the turn because something outside the
+	 * provider cut it off. `'system-sleep'`: the turn's connection died while
+	 * the machine slept and it never resumed (see
+	 * `src/main/process-manager/wake-stall-guard.ts`). The work the turn already
+	 * did is still in the provider session, so a resend asks the agent to
+	 * continue rather than start over.
+	 */
+	interruption?: 'system-sleep';
 }
 
 /**

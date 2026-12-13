@@ -38,6 +38,7 @@ import { editClipboardImage } from '../../components/ImageAnnotator/editClipboar
 import { FORCED_PARALLEL_SEND_EVENT } from '../input/useInputKeyDown';
 import { isWebDesktop } from '../../utils/runtimeContext';
 import { noteDesktopAiTabSelection } from '../../utils/desktopTabSelectionSync';
+import { toggleChatRawTextMode } from '../../services/chatRawTextMode';
 
 /**
  * Open the floating media player on whatever it should be showing.
@@ -1027,6 +1028,10 @@ export function useMainKeyboardHandler(): UseMainKeyboardHandlerReturn {
 				e.preventDefault();
 				ctx.setLogViewerOpen(true);
 				trackShortcut('systemLogs');
+			} else if (ctx.isShortcut(e, 'switchAccount')) {
+				e.preventDefault();
+				useModalStore.getState().openModal('accountSwitcher');
+				trackShortcut('switchAccount');
 			} else if (ctx.isShortcut(e, 'processMonitor')) {
 				e.preventDefault();
 				ctx.setProcessMonitorOpen(true);
@@ -1145,7 +1150,7 @@ export function useMainKeyboardHandler(): UseMainKeyboardHandlerReturn {
 				if (!isInAutoRunPanel && !isAutoRunLocked) {
 					e.preventDefault();
 					// Toggle chat raw text mode (not file preview edit mode)
-					ctx.setChatRawTextMode(!ctx.chatRawTextMode);
+					toggleChatRawTextMode();
 					trackShortcut('toggleMarkdownMode');
 				}
 			} else if (ctx.isShortcut(e, 'openBatchRunner')) {
@@ -1279,6 +1284,14 @@ export function useMainKeyboardHandler(): UseMainKeyboardHandlerReturn {
 					toggleGroupChatRightTab();
 					ctx.setActiveFocus('right');
 					trackShortcut(ctx.isTabShortcut(e, 'nextTab') ? 'nextTab' : 'prevTab');
+					return;
+				}
+				// The room is the "tab" here, so Toggle Tab Unread flips the room's
+				// Left Bar dot. Marking it stays put until the room is opened again.
+				if (ctx.isTabShortcut(e, 'toggleTabUnread')) {
+					e.preventDefault();
+					useGroupChatStore.getState().toggleGroupChatUnread(ctx.activeGroupChatId);
+					trackShortcut('toggleTabUnread');
 					return;
 				}
 			}

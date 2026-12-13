@@ -91,6 +91,7 @@ import {
 	handleFeedbackSubmit,
 	handleFeedbackSubscribe,
 } from './feedback';
+import { handleCodexVisualizationOpen } from './codexVisualization';
 import {
 	handleMarketplaceGetManifest,
 	handleMarketplaceGetDocument,
@@ -99,6 +100,7 @@ import {
 } from './marketplace';
 import { handlePluginsListTools, handlePluginsCallTool } from './plugins';
 import { handleListAgentModels } from './models';
+import { handleListRollbackTargets, handleRollbackUpdate } from './updates';
 import {
 	handleRefreshAutoRunDocs,
 	handleConfigureAutoRun,
@@ -115,6 +117,7 @@ import {
 	handleAbortAutoRunError,
 } from './autoRun';
 import { handleSnoozeCommand } from './snooze';
+import { handleAccountCommand } from './accountCommand';
 import { handleAutoRunSteeringCommand } from './autoRunSteering';
 import { handleDiffReviewCommand } from './diffReview';
 import { handlePromptLinkCommand } from './promptLinks';
@@ -137,6 +140,8 @@ import {
 	handleListTerminalTabs,
 	handleCloseBrowserTab,
 	handlePickBrowserElement,
+	handleBrowserViewport,
+	handleDesignPickCommand,
 	handleOpenTerminalTab,
 	handleNewAITabWithPrompt,
 } from './tabs';
@@ -163,6 +168,7 @@ import {
 	handleSendGroupChatMessage,
 	handleStopGroupChat,
 	handleArchiveGroupChat,
+	handleSetGroupChatUnread,
 	handleAddGroupChatParticipant,
 } from './groupChat';
 import {
@@ -172,6 +178,7 @@ import {
 	handleCreateGist,
 } from './contextOps';
 import {
+	handleGetCueStatus,
 	handleGetCueSubscriptions,
 	handleToggleCueSubscription,
 	handleGetCueActivity,
@@ -340,6 +347,10 @@ export class WebSocketMessageHandler {
 				handleSnoozeCommand(this.ctx, client, message);
 				break;
 
+			case 'account_command':
+				handleAccountCommand(this.ctx, client, message);
+				break;
+
 			case 'auto_run_steering_command':
 				handleAutoRunSteeringCommand(this.ctx, client, message);
 				break;
@@ -398,6 +409,14 @@ export class WebSocketMessageHandler {
 
 			case 'pick_browser_element':
 				handlePickBrowserElement(this.ctx, client, message);
+				break;
+
+			case 'browser_viewport':
+				handleBrowserViewport(this.ctx, client, message);
+				break;
+
+			case 'design_pick_command':
+				handleDesignPickCommand(this.ctx, client, message);
 				break;
 
 			case 'open_terminal_tab':
@@ -596,6 +615,10 @@ export class WebSocketMessageHandler {
 				handleArchiveGroupChat(this.ctx, client, message);
 				break;
 
+			case 'set_group_chat_unread':
+				handleSetGroupChatUnread(this.ctx, client, message);
+				break;
+
 			case 'add_group_chat_participant':
 				handleAddGroupChatParticipant(this.ctx, client, message);
 				break;
@@ -614,6 +637,10 @@ export class WebSocketMessageHandler {
 
 			case 'create_gist':
 				handleCreateGist(this.ctx, client, message);
+				break;
+
+			case 'get_cue_status':
+				handleGetCueStatus(this.ctx, client, message);
 				break;
 
 			case 'get_cue_subscriptions':
@@ -776,6 +803,10 @@ export class WebSocketMessageHandler {
 				void handleSupportPackageCreate(this.ctx, client, message);
 				break;
 
+			case 'codex_visualization_open':
+				void handleCodexVisualizationOpen(this.ctx, client, message);
+				break;
+
 			case 'feedback_check_auth':
 				void handleFeedbackCheckAuth(this.ctx, client, message);
 				break;
@@ -806,6 +837,14 @@ export class WebSocketMessageHandler {
 
 			case 'list_agent_models':
 				void handleListAgentModels(this.ctx, client, message);
+				break;
+
+			case 'list_rollback_targets':
+				void handleListRollbackTargets(this.ctx, client, message);
+				break;
+
+			case 'rollback_update':
+				void handleRollbackUpdate(this.ctx, client, message);
 				break;
 
 			case 'marketplace_get_manifest':

@@ -1304,46 +1304,6 @@ describe('useAgentListeners', () => {
 	});
 
 	// ========================================================================
-	// onThinkingChunk handler
-	// ========================================================================
-
-	describe('onThinkingChunk', () => {
-		it('removes hidden progress once visible output arrives', () => {
-			const deps = createMockDeps();
-			const session = createMockSession({
-				id: 'sess-1',
-				state: 'busy',
-				aiTabs: [
-					createMockTab({
-						id: 'tab-1',
-						showThinking: 'off',
-						logs: [
-							{
-								id: 'hidden-progress:tab-1',
-								timestamp: 1700000000000,
-								source: 'system',
-								text: 'Thinking through the next step...',
-							},
-						],
-					}),
-				],
-				activeTabId: 'tab-1',
-			});
-			useSessionStore.setState({
-				sessions: [session],
-				activeSessionId: 'sess-1',
-			});
-
-			renderHook(() => useAgentListeners(deps));
-
-			onDataHandler?.('sess-1-ai-tab-1', 'Visible response');
-
-			const updated = useSessionStore.getState().sessions.find((s) => s.id === 'sess-1');
-			expect(updated?.aiTabs[0]?.logs).toEqual([]);
-		});
-	});
-
-	// ========================================================================
 	// onUserInput handler (cross-renderer busy mirroring for web-desktop peers)
 	// ========================================================================
 

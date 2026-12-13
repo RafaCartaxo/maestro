@@ -22,8 +22,17 @@ import type {
 	CodexResetCreditConsumeResult,
 	CodexResetCreditsDetail,
 } from '../../shared/codexResetCredits';
+import type {
+	ClaudeResetGrantConsumeResult,
+	ClaudeResetGrantsDetail,
+} from '../../shared/claudeResetGrants';
 import type { KnownAuthDirs } from '../../shared/authPaths';
 import type { KnownEnvVarKeys } from '../../shared/envVarCatalog';
+import type {
+	CarryProviderSessionRequest,
+	CarryProviderSessionResult,
+	ProviderAccountIdentity,
+} from '../../shared/providerAccountSwitch';
 import {
 	MODELS_REFRESHED_CHANNEL,
 	type ModelsRefreshedPayload,
@@ -340,6 +349,30 @@ export function createAgentsApi() {
 			ipcRenderer.invoke('agents:consumeCodexResetCredit', codexHome, creditId, idempotencyKey),
 
 		/**
+		 * READ: every usage-limit reset grant one Claude account holds.
+		 *
+		 * The COUNT rides `getClaudeUsageSnapshots()` when the sample came from
+		 * the OAuth endpoint, so call this only when a surface renders the list.
+		 */
+		getClaudeResetGrants: (
+			configDir: string
+		): Promise<{ ok: boolean; detail?: ClaudeResetGrantsDetail; error?: string }> =>
+			ipcRenderer.invoke('agents:getClaudeResetGrants', configDir),
+
+		/**
+		 * WRITE: claim one Claude reset grant, clearing that account's usage limit.
+		 *
+		 * Irreversible and finite. Pass a stable `idempotencyKey` when the caller
+		 * may retry. Main re-samples Claude usage afterwards.
+		 */
+		consumeClaudeResetGrant: (
+			configDir: string,
+			grantId: string,
+			idempotencyKey?: string
+		): Promise<ClaudeResetGrantConsumeResult> =>
+			ipcRenderer.invoke('agents:consumeClaudeResetGrant', configDir, grantId, idempotencyKey),
+
+		/**
 		 * Trigger a fresh `runStartupUsageSampling()` pass on main so every known
 		 * `CLAUDE_CONFIG_DIR` account re-samples `maestro-p --status` and the
 		 * snapshot store is rewritten. The dashboard / settings refresh button
@@ -355,6 +388,28 @@ export function createAgentsApi() {
 		 */
 		refreshCodexUsageSnapshots: (): Promise<{ refreshed: number }> =>
 			ipcRenderer.invoke('codex:usage:refresh-all'),
+
+		/**
+		 * Every account dir for a provider with who is signed into it, for the
+		 * Switch Account modal. Empty for a provider with no account split.
+		 */
+		getProviderAccounts: (toolType: string): Promise<ProviderAccountIdentity[]> =>
+			ipcRenderer.invoke('agents:getProviderAccounts', toolType),
+
+		/** The account dir an agent's spawn runs under, read from the same layers the spawner uses. */
+		resolveAccountDir: (input: {
+			toolType: string;
+			customEnvVars?: Record<string, string>;
+			sshRemote?: boolean;
+		}): Promise<string | null> => ipcRenderer.invoke('agents:resolveAccountDir', input),
+
+		/**
+		 * Make a tab's provider session resumable from the account an agent is
+		 * switching to, copying the transcript when the two accounts do not share
+		 * a transcript folder.
+		 */
+		carryProviderSession: (req: CarryProviderSessionRequest): Promise<CarryProviderSessionResult> =>
+			ipcRenderer.invoke('agents:carryProviderSession', req),
 	};
 }
 

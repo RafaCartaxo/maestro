@@ -1165,8 +1165,55 @@ describe('useBatchProcessor hook', () => {
 				expect.objectContaining({
 					sessionId: 'test-session-id',
 					sessionName: 'Test Session',
+					// A run that never crossed a quit carries nothing.
+					carriedElapsedMs: 0,
 				})
 			);
+		});
+
+		it('reports the time a resumed run carried across a quit on completion', async () => {
+			// The pre-quit time already reached the leaderboard through the
+			// uncommitted-credit recovery; the completion must name it so the
+			// handler ships only the time added after the relaunch.
+			const sessions = [createMockSession()];
+			const groups = [createMockGroup()];
+
+			let callCount = 0;
+			mockReadDoc.mockImplementation(async () => {
+				callCount++;
+				return callCount <= 2
+					? { success: true, content: '# Tasks\n- [ ] Task 1' }
+					: { success: true, content: '# Tasks\n- [x] Task 1' };
+			});
+
+			useSessionStore.setState({ sessions: sessions, activeSessionId: sessions[0]?.id ?? '' });
+			const { result } = renderHook(() =>
+				useBatchProcessor({
+					groups,
+					onUpdateSession: mockOnUpdateSession,
+					onSpawnAgent: mockOnSpawnAgent,
+					onAddHistoryEntry: mockOnAddHistoryEntry,
+					onComplete: mockOnComplete,
+				})
+			);
+
+			await act(async () => {
+				await result.current.startBatchRun(
+					'test-session-id',
+					{
+						documents: [{ filename: 'tasks', resetOnCompletion: false }],
+						prompt: 'Complete the next task',
+						loopEnabled: false,
+						carryOver: { elapsedMs: 36_000_000 },
+					},
+					'/test/folder'
+				);
+			});
+
+			const info = mockOnComplete.mock.calls[0][0];
+			expect(info.carriedElapsedMs).toBe(36_000_000);
+			// The clock itself still continues from the carried time.
+			expect(info.elapsedTimeMs).toBeGreaterThanOrEqual(36_000_000);
 		});
 
 		it('should handle agent failure gracefully', async () => {
@@ -1532,6 +1579,7 @@ describe('useBatchProcessor hook', () => {
 			expect(completeArg.wasStopped).toBe(true);
 			expect(completeArg.elapsedTimeMs).toBeGreaterThan(0);
 			expect(completeArg.sessionId).toBe('test-session-id');
+			expect(completeArg.carriedElapsedMs).toBe(0);
 
 			// Let the held processTask resolve so the loop's natural cleanup can run.
 			resolveAgent!({ success: true, agentSessionId: 'test-session' });
@@ -1961,6 +2009,126 @@ describe('useBatchProcessor hook', () => {
 
 			// Should have created a working copy for the reset-on-completion document
 			expect(mockCreateWorkingCopy).toHaveBeenCalledWith('/test/folder', 'tasks', 1, undefined);
+		});
+	});
+
+	describe('resume after an update restart (resumeFrom)', () => {
+		const renderProcessor = () => {
+			useSessionStore.setState({
+				sessions: [createMockSession()],
+				activeSessionId: 'test-session-id',
+			});
+			return renderHook(() =>
+				useBatchProcessor({
+					groups: [createMockGroup()],
+					onUpdateSession: mockOnUpdateSession,
+					onSpawnAgent: mockOnSpawnAgent,
+					onAddHistoryEntry: mockOnAddHistoryEntry,
+					onComplete: mockOnComplete,
+				})
+			);
+		};
+
+		it('starts the first pass at the saved document and skips the ones before it', async () => {
+			// `setup` is a reset document whose original always has an unchecked
+			// task, so starting from the top would run it again.
+			let tasksDone = false;
+			mockOnSpawnAgent.mockImplementation(async () => {
+				tasksDone = true;
+				return { success: true, agentSessionId: 'resumed', response: 'done' };
+			});
+			mockReadDoc.mockImplementation(async (_folder: string, filename: string) => {
+				if (filename === 'setup.md') return { success: true, content: '- [ ] Setup' };
+				if (filename === 'tasks.md') {
+					return { success: true, content: tasksDone ? '- [x] Task' : '- [ ] Task' };
+				}
+				return { success: true, content: '' };
+			});
+
+			const { result } = renderProcessor();
+			await act(async () => {
+				await result.current.startBatchRun(
+					'test-session-id',
+					{
+						documents: [
+							{ filename: 'setup', resetOnCompletion: true },
+							{ filename: 'tasks', resetOnCompletion: false },
+						],
+						prompt: 'Process',
+						loopEnabled: false,
+						resumeFrom: { documentIndex: 1, loopIteration: 0 },
+					},
+					'/test/folder'
+				);
+			});
+
+			expect(mockCreateWorkingCopy).not.toHaveBeenCalled();
+			expect(mockOnSpawnAgent).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps working in the saved working copy instead of copying the original again', async () => {
+			let copyDone = false;
+			mockOnSpawnAgent.mockImplementation(async () => {
+				copyDone = true;
+				return { success: true, agentSessionId: 'resumed', response: 'done' };
+			});
+			mockReadDoc.mockImplementation(async (_folder: string, filename: string) => {
+				if (filename === 'tasks.md') return { success: true, content: '- [ ] A\n- [ ] B' };
+				if (filename === 'Runs/tasks-loop-1.md') {
+					return {
+						success: true,
+						content: copyDone ? '- [x] A\n- [x] B' : '- [x] A\n- [ ] B',
+					};
+				}
+				return { success: true, content: '' };
+			});
+
+			const { result } = renderProcessor();
+			await act(async () => {
+				await result.current.startBatchRun(
+					'test-session-id',
+					{
+						documents: [{ filename: 'tasks', resetOnCompletion: true }],
+						prompt: 'Process',
+						loopEnabled: false,
+						resumeFrom: {
+							documentIndex: 0,
+							loopIteration: 0,
+							workingCopyPath: 'Runs/tasks-loop-1',
+						},
+					},
+					'/test/folder'
+				);
+			});
+
+			expect(mockCreateWorkingCopy).not.toHaveBeenCalled();
+			expect(mockReadDoc).toHaveBeenCalledWith('/test/folder', 'Runs/tasks-loop-1.md', undefined);
+			expect(mockOnSpawnAgent).toHaveBeenCalledTimes(1);
+		});
+
+		it('falls back to a fresh working copy when the saved one is gone', async () => {
+			mockReadDoc.mockImplementation(async (_folder: string, filename: string) => {
+				if (filename === 'tasks.md') return { success: true, content: '- [ ] A' };
+				if (filename === 'Runs/missing.md') return { success: false };
+				return { success: true, content: '- [x] A' };
+			});
+
+			const { result } = renderProcessor();
+			await act(async () => {
+				await result.current.startBatchRun(
+					'test-session-id',
+					{
+						documents: [{ filename: 'tasks', resetOnCompletion: true }],
+						prompt: 'Process',
+						loopEnabled: false,
+						resumeFrom: { documentIndex: 0, loopIteration: 2, workingCopyPath: 'Runs/missing' },
+					},
+					'/test/folder'
+				);
+			});
+
+			// Loop number is 1-based: the saved pass index 2 is loop 3.
+			expect(mockCreateWorkingCopy).toHaveBeenCalledWith('/test/folder', 'tasks', 3, undefined);
 		});
 	});
 
@@ -6452,9 +6620,11 @@ describe('useBatchProcessor hook', () => {
 				return { success: true, content: '- [x] Task' };
 			});
 
+			// A failed push reports its whole pre-push log as the error. Only the
+			// first line belongs in the summary; the rest stays in fullResponse.
 			mockCreatePR.mockResolvedValue({
 				success: false,
-				error: 'gh: not authenticated',
+				error: 'gh: not authenticated\n$ prettier --check .\nChecking formatting...',
 			});
 
 			useSessionStore.setState({ sessions: sessions, activeSessionId: sessions[0]?.id ?? '' });
@@ -6513,6 +6683,10 @@ describe('useBatchProcessor hook', () => {
 			const prEntry = prHistoryCall![0] as { fullResponse: string };
 			expect(prEntry.fullResponse).toContain('Pull Request Creation Failed');
 			expect(prEntry.fullResponse).toContain('gh: not authenticated');
+			expect(prEntry.fullResponse).toContain('Checking formatting...');
+			expect((prHistoryCall![0] as { summary: string }).summary).toBe(
+				'PR creation failed: gh: not authenticated'
+			);
 		});
 	});
 

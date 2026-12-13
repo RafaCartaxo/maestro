@@ -4,6 +4,7 @@
 
 import { Command } from 'commander';
 import { asThinkingMode, type ThinkingMode } from '../shared/types';
+import { BROWSER_VIEWPORT_PRESETS } from '../shared/browserViewport';
 import { parseCliBool, isInheritValue } from './utils/parse';
 import { listGroups } from './commands/list-groups';
 import { listAgents } from './commands/list-agents';
@@ -23,16 +24,25 @@ import {
 	snoozeTabCommand,
 	snoozeWake,
 } from './commands/snooze';
+import { accountList, accountSwitch } from './commands/account';
 import { windowList, windowMoveAgent, windowMoveGroup } from './commands/window';
 import { sessionList, sessionShow } from './commands/session';
 import { listSessions } from './commands/list-sessions';
 import { openFile } from './commands/open-file';
+import { openVisualization } from './commands/open-visualization';
 import { imageList, imageSave } from './commands/image';
 import { openGraph } from './commands/open-graph';
-import { openBrowser, closeBrowser, browserPick } from './commands/open-browser';
+import {
+	openBrowser,
+	closeBrowser,
+	browserPick,
+	browserPicks,
+	browserViewport,
+} from './commands/open-browser';
 import { openModal } from './commands/open-modal';
 import { openTerminal } from './commands/open-terminal';
 import { refreshFiles } from './commands/refresh-files';
+import { filesRoot } from './commands/files-root';
 import { refreshAutoRun } from './commands/refresh-auto-run';
 import { status } from './commands/status';
 import { version } from './commands/version';
@@ -45,6 +55,7 @@ import {
 	groupChatStop,
 	groupChatArchive,
 	groupChatAdd,
+	groupChatUnread,
 } from './commands/group-chat';
 import { doctor } from './commands/doctor';
 import { completions } from './commands/completions';
@@ -52,6 +63,7 @@ import { reference } from './commands/reference';
 import { autoRun } from './commands/auto-run';
 import { cueTrigger } from './commands/cue-trigger';
 import { cueList } from './commands/cue-list';
+import { cueStatus } from './commands/cue-status';
 import { cueEnable, cueDisable, cueActivity } from './commands/cue-control';
 import { marketplaceList, marketplaceShow, marketplaceImport } from './commands/marketplace';
 import { cueSchedule } from './commands/cue-schedule';
@@ -72,6 +84,7 @@ import { removeAgent } from './commands/remove-agent';
 import { updateAgent } from './commands/update-agent';
 import { listSshRemotes } from './commands/list-ssh-remotes';
 import { listModels } from './commands/list-models';
+import { rollback } from './commands/rollback';
 import { listTerminals } from './commands/list-terminals';
 import { sendTerminal } from './commands/send-terminal';
 import { readTerminal, DEFAULT_TAIL_LINES } from './commands/read-terminal';
@@ -93,6 +106,7 @@ import {
 	displayPreset,
 	displayZoom,
 } from './commands/display-font';
+import { displayHeading } from './commands/display-heading';
 import { settingsReset } from './commands/settings-reset';
 import {
 	settingsAgentList,
@@ -161,6 +175,12 @@ import {
 	diffReviewList,
 	diffReviewRemove,
 	diffReviewSend,
+	fileReviewAdd,
+	fileReviewClear,
+	fileReviewEdit,
+	fileReviewList,
+	fileReviewRemove,
+	fileReviewSend,
 } from './commands/diff-review';
 import { promptLinkCreate, promptLinkList, promptLinkRevoke } from './commands/prompt-link';
 import { removePlaybook } from './commands/remove-playbook';
@@ -567,6 +587,14 @@ program
 		'--with-context',
 		'Forward your current transcript as context. Off by default: ask sends a self-contained question in a fresh context'
 	)
+	.option(
+		'--btw',
+		"Ask a side question (`/btw`) instead: answered from a throwaway fork of the agent's tab conversation, runs even while that tab is busy, and is never written to it. Claude Code agents only; the answer also shows on that tab's /btw card"
+	)
+	.option(
+		'--tab <tab-id>',
+		'With --btw: the AI tab whose conversation to fork (default: its active tab)'
+	)
 	.option('--timeout <seconds>', 'How long to wait for the answer (default 600, min 10, max 3600)')
 	.option('--json', 'Output the answer as JSON')
 	.action(ask);
@@ -619,6 +647,28 @@ windowCmd
 	.option('--to <window>', '"new", "main", a window number, a window id, or a window name')
 	.option('--json', 'Output as JSON')
 	.action(windowMoveGroup);
+
+// Provider accounts - the CLI half of the Switch Account modal. `list` shows the
+// login accounts an agent can run as; `switch` moves the agent onto one without
+// logging in again.
+const account = program
+	.command('account')
+	.description("List an agent's provider accounts, or switch the agent to another");
+
+account
+	.command('list')
+	.description('List the provider accounts an agent can run as, with who is signed in')
+	.requiredOption('-a, --agent <id>', 'Agent to list accounts for')
+	.option('--json', 'Output as JSON')
+	.action(accountList);
+
+account
+	.command('switch')
+	.description('Run an agent as another provider account (no login; open conversations carry over)')
+	.requiredOption('-a, --agent <id>', 'Agent to switch')
+	.requiredOption('--to <accountKey>', 'Account directory to switch to (see `account list`)')
+	.option('--json', 'Output as JSON')
+	.action(accountSwitch);
 
 // Snooze commands - the CLI half of the Snooze dialog (Opt+Cmd+S), the Snoozed
 // Tabs list, and its history log. `<when>` takes the same expressions the dialog
@@ -749,6 +799,10 @@ groupChat
 		'--moderator <agent-type>',
 		"Moderator agent type (e.g. claude-code); defaults to the first participant's type"
 	)
+	.option(
+		'--moderator-ssh-remote <id>',
+		'Run the moderator on this SSH remote (ID or unique prefix) instead of this machine'
+	)
 	.option('-m, --message <text>', 'Opening message for the moderator (defaults to the name)')
 	.option('--message-file <path>', 'Read the opening message from a file')
 	.option('--json', 'Output as JSON (for scripting)')
@@ -798,6 +852,18 @@ groupChat
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(groupChatArchive);
 
+groupChat
+	.command('unread <chat>')
+	.description('Mark a group chat unread (the red dot on its Left Bar row)')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action((chat: string, options: { json?: boolean }) => groupChatUnread(chat, true, options));
+
+groupChat
+	.command('read <chat>')
+	.description("Clear a group chat's unread dot")
+	.option('--json', 'Output as JSON (for scripting)')
+	.action((chat: string, options: { json?: boolean }) => groupChatUnread(chat, false, options));
+
 // Open file command - open a file in the Maestro desktop app.
 //
 // Also the verb that PLAYS media: the renderer's open path recognizes a
@@ -825,6 +891,26 @@ program
 	)
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(openFile);
+
+// Open a Codex `visualize` fragment as a standalone page in the system browser,
+// as the "Open in browser" button on its inline frame does.
+program
+	.command('open-visualization <path>')
+	.description(
+		"Open a Codex visualize fragment in the system browser as a standalone page (Codex's own shell around the sandboxed frame), as the inline frame's Open in browser button does"
+	)
+	.option(
+		'-a, --agent <id>',
+		"Agent whose CODEX_HOME supplies the visualize plugin (defaults to the agent owning this shell, else the path's owning agent, else ~/.codex)"
+	)
+	.option('--title <title>', 'Page title (default: from the file name, as render.py titles it)')
+	.option(
+		'-o, --output <file>',
+		'Write the page here instead of the default temp file (~ expanded)'
+	)
+	.option('--no-open', 'Only write the page; do not open a browser')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(openVisualization);
 
 // Open graph command - render a Document Graph over specific documents.
 //
@@ -905,21 +991,54 @@ program
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(closeBrowser);
 
-// Browser pick command - Design Mode by selector: add an element of a browser
-// tab (selector, trimmed HTML, computed styles, cropped screenshot) to the
-// owning agent's composer, through the same code a click in Design Mode runs.
+// Browser pick command - Design Mode by selector or by region: stage an element
+// of a browser tab (selector, trimmed HTML, computed styles, cropped screenshot),
+// or a region of it (--rect: its screenshot and the outermost elements in it), as
+// a chip in the owning agent's composer, through the same code a click or a drag
+// in Design Mode runs. Exactly one of --selector and --rect. With --queue it is
+// queued as its own message instead, as the pick card's Queue button does.
 program
 	.command('browser-pick <tab>')
 	.description(
-		"Add an element of a browser tab to the agent's message, as Design Mode does (tab: id from open-browser, or browser:N)"
+		"Add an element or a region of a browser tab to the agent's message, as Design Mode does (tab: id from open-browser, or browser:N)"
 	)
-	.requiredOption('-s, --selector <css>', 'CSS selector of the element (the first match is used)')
-	.option('--note <text>', 'Note added under the element, as typed in the pick card')
+	.option('-s, --selector <css>', 'CSS selector of the element (the first match is used)')
+	.option('--rect <x,y,w,h>', 'Pick a region: x,y,width,height in viewport CSS px')
+	.option('--note <text>', 'Note added under the pick, as typed in the pick card')
 	.option('-a, --agent <id>', 'Agent that owns the tab (defaults to active)')
 	.option('--background', 'Add it without switching the view to the AI tab')
-	.option('--focus', 'Switch to the AI tab the element lands in (default)')
+	.option('--focus', 'Switch to the AI tab the pick lands in (default)')
+	.option('--queue', 'Queue it as its own message instead of a chip')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(browserPick);
+
+// Browser picks command - the Design Mode chips waiting in an agent's composer:
+// list them, each with the block it adds to the message at send, edit one's
+// note as the chip's note box does, or take one off by id, as the chip's X does.
+program
+	.command('browser-picks')
+	.description(
+		"List the Design Mode chips waiting in an agent's composer, edit one's note, or remove one"
+	)
+	.option('-a, --agent <id>', 'Agent whose composer holds the chips (defaults to active)')
+	.option('--edit <pickId>', "Replace this chip's note (with --note)")
+	.option('--note <text>', 'The new note for --edit (an empty string clears it)')
+	.option('--remove <pickId>', 'Remove this chip (id from the list, or from browser-pick)')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(browserPicks);
+
+// Browser viewport command - the width a browser tab shows its page at (Fit,
+// Desktop 1440, Laptop 1280, Tablet 768, Phone 390), as the toolbar's viewport
+// control sets it. Gives the preset to set it; always reports the one the tab
+// shows afterwards and the one it showed before. Never moves the view.
+program
+	.command('browser-viewport <tab> [preset]')
+	.description(
+		`Set or read the width a browser tab shows its page at (preset: ${BROWSER_VIEWPORT_PRESETS.join(', ')}; omit to read). tab: id from open-browser, or browser:N`
+	)
+	.option('-a, --agent <id>', 'Agent that owns the tab (defaults to active)')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(browserViewport);
 
 // Open terminal command - open a new terminal tab in the Maestro desktop app
 program
@@ -976,6 +1095,22 @@ program
 	)
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(refreshFiles);
+
+// Files root command - choose which directory an agent's Files panel shows
+// (mirrors the switcher beside the path in the Files panel)
+program
+	.command('files-root [directory]')
+	.description(
+		"Show or set which directory an agent's Files panel lists: its working directory or one of its Additional Directories (view only; never moves the view)"
+	)
+	.option('-a, --agent <id>', 'Target agent by ID (defaults to active)')
+	.option('--main', 'Show the working directory again')
+	.option(
+		'--background',
+		'Accepted and ignored: this switch never moves the view or shows a notice'
+	)
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(filesRoot);
 
 // Refresh auto-run command - refresh Auto Run documents in the Maestro desktop app
 program
@@ -1181,6 +1316,69 @@ diffReview
 	.option('--json', 'Output what was sent, what was left behind, and the prompt as JSON')
 	.action(diffReviewSend);
 
+// File review comments - the CLI half of the File Preview's Review tray.
+// Comments are pinned to lines of one file ("Comment on line" on the File
+// Preview's right-click menu) and sent to the agent as one prompt, each with
+// its path:lines and the lines it quotes.
+const fileReview = program
+	.command('file-review')
+	.description('Pin review comments to lines of a file and send them to an agent as one review');
+
+fileReview
+	.command('list <file>')
+	.description('Show the pending comments on a file, flagging any whose lines changed since')
+	.requiredOption('-a, --agent <id>', 'Agent the review goes to')
+	.option('--background', 'Accepted and ignored: listing comments changes nothing on screen')
+	.option('--focus', 'Accepted and ignored: listing comments changes nothing on screen')
+	.option('--json', 'Output as JSON')
+	.action(fileReviewList);
+
+fileReview
+	.command('add <file> <lines> <comment>')
+	.description('Pin a comment to lines of a file (lines: 12 or 12-14), quoting them from disk')
+	.requiredOption('-a, --agent <id>', 'Agent the review goes to')
+	.option('--background', 'Accepted and ignored: adding a comment raises no notice')
+	.option('--focus', 'Accepted and ignored: adding a comment raises no notice')
+	.option('--json', 'Output the new comment as JSON')
+	.action(fileReviewAdd);
+
+fileReview
+	.command('edit <file> <comment-id> <comment>')
+	.description('Reword a pending comment, keeping its id and lines (accepts a unique id prefix)')
+	.requiredOption('-a, --agent <id>', 'Agent the review goes to')
+	.option('--background', 'Accepted and ignored: editing a comment raises no notice')
+	.option('--focus', 'Accepted and ignored: editing a comment raises no notice')
+	.option('--json', 'Output the updated comment as JSON')
+	.action(fileReviewEdit);
+
+fileReview
+	.command('remove <file> <comment-id>')
+	.description('Drop one pending comment (accepts a unique id prefix)')
+	.requiredOption('-a, --agent <id>', 'Agent the review goes to')
+	.option('--background', 'Accepted and ignored: removing a comment raises no notice')
+	.option('--focus', 'Accepted and ignored: removing a comment raises no notice')
+	.option('--json', 'Output the removed comment as JSON')
+	.action(fileReviewRemove);
+
+fileReview
+	.command('clear <file>')
+	.description('Discard every pending comment on a file')
+	.requiredOption('-a, --agent <id>', 'Agent the review goes to')
+	.option('--background', 'Accepted and ignored: discarding raises no notice')
+	.option('--focus', 'Accepted and ignored: discarding raises no notice')
+	.option('--json', 'Output as JSON')
+	.action(fileReviewClear);
+
+fileReview
+	.command('send <file>')
+	.description('Send every current comment on a file to the agent as one queued prompt')
+	.requiredOption('-a, --agent <id>', 'Agent to send the review to')
+	.option('--compose', "Put the review in the agent's message box instead of sending it")
+	.option('--background', 'Deliver without switching the view (the default)')
+	.option('--focus', 'Take the user to the agent, as the Send Review button does')
+	.option('--json', 'Output what was sent, what was left behind, and the prompt as JSON')
+	.action(fileReviewSend);
+
 // Prompt Links - `maestro://run/<token>` URLs that open a new tab in one agent
 // and send one stored prompt. The URL carries only a random token; creating a
 // link needs the Prompt Links Encore Feature. Same service as the Prompt Links
@@ -1275,6 +1473,12 @@ cue
 	.description('List all Cue subscriptions across agents')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(cueList);
+
+cue
+	.command('status')
+	.description('Show whether the Cue engine is running, stopped, or blocked by a lease')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(cueStatus);
 
 // Read or change the model one subscription runs on. No setting flag = read.
 // Works with the desktop app closed; the engine's YAML watcher picks it up.
@@ -1425,6 +1629,10 @@ directorNotes
 	.option('-f, --format <type>', 'Output format: json, markdown, text (default: text)')
 	.option('--filter <type>', 'Filter by entry type: auto, user, cue, agent')
 	.option('-l, --limit <n>', 'Maximum entries to show (default: 100)')
+	.option(
+		'-s, --search <text>',
+		'Only entries whose summary, response, tab name, agent name, or sender match <text>'
+	)
 	.option('--json', 'Output as JSON (shorthand for --format json)')
 	.action(directorNotesHistory);
 
@@ -1469,6 +1677,19 @@ program
 	)
 	.option('--json', 'Output as JSON (for scripting)')
 	.action((provider: string, options) => installCommand(provider, options));
+
+// Rollback - Check for Updates -> Roll Back: list earlier releases, or download one
+program
+	.command('rollback [version]')
+	.description(
+		'List earlier Maestro releases you can roll back to, or download one (e.g. 1.0.3) so the next restart installs it'
+	)
+	.option(
+		'--prerelease',
+		'Include beta and RC releases (default: the "Include pre-release updates" setting)'
+	)
+	.option('--json', 'Output as JSON (for scripting)')
+	.action((version: string | undefined, options) => rollback(version, options));
 
 // Completions command - emit a shell completion script (introspects the program)
 program
@@ -1981,6 +2202,20 @@ display
 	)
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(displayPreset);
+
+display
+	.command('heading [level]')
+	.description(
+		'Get or set the font and size of a markdown heading level (h1-h6). Omit the level to list all six. Pass "default" to --font or --size to clear one field, or --reset to clear the level (or every level when none is named).'
+	)
+	.option(
+		'--font <family>',
+		'Font family for this level ("default" keeps the surrounding text font)'
+	)
+	.option('--size <px>', 'Size in px before zoom ("default" keeps the stylesheet size)')
+	.option('--reset', 'Restore the default style (one level, or all six when no level is named)')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(displayHeading);
 
 display
 	.command('fonts')

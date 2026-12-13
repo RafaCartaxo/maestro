@@ -4,6 +4,8 @@ import {
 	CUE_GITHUB_LABEL_TARGETS,
 	CUE_GITHUB_STATES,
 	CUE_SCHEDULE_DAYS,
+	MAX_CUE_CONCURRENT_COMMANDS,
+	MAX_CUE_FAILURE_ALERT_THRESHOLD,
 	type CueGitHubLabelTarget,
 	type CueGitHubState,
 	type CueScheduleDay,
@@ -582,6 +584,29 @@ function validateEventSpecificFields(
 				);
 			}
 		}
+	} else if (event === 'presence.return' || event === 'presence.leave') {
+		if (sub.away_minutes !== undefined) {
+			if (
+				typeof sub.away_minutes !== 'number' ||
+				!Number.isFinite(sub.away_minutes) ||
+				sub.away_minutes < 1
+			) {
+				errors.push(`${prefix}: "away_minutes" must be a number >= 1 for ${event} events`);
+			}
+		}
+		if (sub.settle_minutes !== undefined) {
+			if (event === 'presence.leave') {
+				errors.push(
+					`${prefix}: "settle_minutes" only applies to presence.return events (a leave already waits "away_minutes")`
+				);
+			} else if (
+				typeof sub.settle_minutes !== 'number' ||
+				!Number.isFinite(sub.settle_minutes) ||
+				sub.settle_minutes < 0
+			) {
+				errors.push(`${prefix}: "settle_minutes" must be a number >= 0 for presence.return events`);
+			}
+		}
 	} else if (event === 'github.pull_request' || event === 'github.issue') {
 		if (sub.repo !== undefined && typeof sub.repo !== 'string') {
 			errors.push(`${prefix}: "repo" must be a string (e.g., "owner/repo") for ${event} events`);
@@ -739,6 +764,18 @@ function validateSettings(rawSettings: unknown): string[] {
 			errors.push('"settings.max_concurrent" must be a positive integer between 1 and 10');
 		}
 	}
+	if (settings.max_concurrent_commands !== undefined) {
+		if (
+			typeof settings.max_concurrent_commands !== 'number' ||
+			!Number.isInteger(settings.max_concurrent_commands) ||
+			settings.max_concurrent_commands < 0 ||
+			settings.max_concurrent_commands > MAX_CUE_CONCURRENT_COMMANDS
+		) {
+			errors.push(
+				`"settings.max_concurrent_commands" must be an integer between 0 and ${MAX_CUE_CONCURRENT_COMMANDS} (0 or unset shares the max_concurrent slots)`
+			);
+		}
+	}
 	if (settings.queue_size !== undefined) {
 		if (
 			typeof settings.queue_size !== 'number' ||
@@ -765,6 +802,18 @@ function validateSettings(rawSettings: unknown): string[] {
 			settings.susfactor_threshold > 1
 		) {
 			errors.push('"settings.susfactor_threshold" must be a number greater than 0 and at most 1');
+		}
+	}
+	if (settings.failure_alert_threshold !== undefined) {
+		if (
+			typeof settings.failure_alert_threshold !== 'number' ||
+			!Number.isInteger(settings.failure_alert_threshold) ||
+			settings.failure_alert_threshold < 0 ||
+			settings.failure_alert_threshold > MAX_CUE_FAILURE_ALERT_THRESHOLD
+		) {
+			errors.push(
+				`"settings.failure_alert_threshold" must be an integer between 0 and ${MAX_CUE_FAILURE_ALERT_THRESHOLD} (0 turns the alert off)`
+			);
 		}
 	}
 	if (settings.owner_agent_id !== undefined) {

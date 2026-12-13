@@ -28,7 +28,7 @@ export function createGroupChatRemoteApi() {
 				topic: string,
 				participantIds: string[],
 				responseChannel: string,
-				options?: { moderatorAgentId?: string; message?: string }
+				options?: { moderatorAgentId?: string; moderatorSshRemoteId?: string; message?: string }
 			) => void
 		): (() => void) => {
 			const handler = (
@@ -36,7 +36,7 @@ export function createGroupChatRemoteApi() {
 				topic: string,
 				participantIds: string[],
 				responseChannel: string,
-				options?: { moderatorAgentId?: string; message?: string }
+				options?: { moderatorAgentId?: string; moderatorSshRemoteId?: string; message?: string }
 			) => callback(topic, participantIds, responseChannel, options);
 			ipcRenderer.on('remote:startGroupChat', handler);
 			return () => ipcRenderer.removeListener('remote:startGroupChat', handler);
@@ -109,6 +109,26 @@ export function createGroupChatRemoteApi() {
 		 * Send response for remote archive group chat
 		 */
 		sendRemoteArchiveGroupChatResponse: (responseChannel: string, success: boolean): void => {
+			ipcRenderer.send(responseChannel, success);
+		},
+
+		/**
+		 * Subscribe to remote set/clear of a group chat's unread dot
+		 * (maestro-cli group-chat unread|read). Request-response with a unique responseChannel.
+		 */
+		onRemoteSetGroupChatUnread: (
+			callback: (chatId: string, unread: boolean, responseChannel: string) => void
+		): (() => void) => {
+			const handler = (_: unknown, chatId: string, unread: boolean, responseChannel: string) =>
+				callback(chatId, unread, responseChannel);
+			ipcRenderer.on('remote:setGroupChatUnread', handler);
+			return () => ipcRenderer.removeListener('remote:setGroupChatUnread', handler);
+		},
+
+		/**
+		 * Send response for remote set group chat unread (false when the chat does not exist)
+		 */
+		sendRemoteSetGroupChatUnreadResponse: (responseChannel: string, success: boolean): void => {
 			ipcRenderer.send(responseChannel, success);
 		},
 

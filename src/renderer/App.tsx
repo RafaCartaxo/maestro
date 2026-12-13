@@ -113,6 +113,7 @@ import {
 	useIdleNotification,
 	// Deferred update-restart (installs downloaded update on idle transition)
 	useRestartWhenIdle,
+	useAutoInstallUpdates,
 	// Queue handlers (queue browser UI operations)
 	useQueueHandlers,
 	// Queue processing (execution queue processing + startup recovery)
@@ -146,6 +147,7 @@ import { useSshReachability } from './hooks/remote/useSshReachability';
 import { installFeedbackLiveStateHook } from './services/feedbackLiveState';
 import { useSessionRecovery } from './hooks/agent/useSessionRecovery';
 import { useAutoResumeCoordinator } from './hooks/agent/useAutoResumeCoordinator';
+import { useAutoRunRestartResume } from './hooks/batch/useAutoRunRestartResume';
 import { useCapabilitiesPriming } from './hooks/agent/useCapabilitiesPriming';
 import { useSymphonyContribution } from './hooks/symphony/useSymphonyContribution';
 import { useCueAutoDiscovery } from './hooks/useCueAutoDiscovery';
@@ -156,6 +158,7 @@ import { useCueVisibilityWiring } from './hooks/cue/useCueVisibilityWiring';
 import { useLayerStack } from './contexts/LayerStackContext';
 import { notifyToast } from './stores/notificationStore';
 import { notifyCenterFlash } from './stores/centerFlashStore';
+import { toggleChatRawTextMode } from './services/chatRawTextMode';
 import { useComposerInputStore } from './stores/composerInputStore';
 import { useModalActions, useModalStore } from './stores/modalStore';
 import { GitStatusProvider } from './contexts/GitStatusContext';
@@ -424,6 +427,7 @@ function MaestroConsoleInner() {
 		state: wizardState,
 		openWizard: _baseOpenWizardModal,
 		restoreState: restoreWizardState,
+		resetWizard: resetWizardState,
 		loadResumeState: _loadResumeState,
 		clearResumeState,
 		completeWizard,
@@ -1273,9 +1277,7 @@ function MaestroConsoleInner() {
 	} = useGroupChatHandlers();
 
 	const handleToggleGroupChatMarkdownMode = useCallback(() => {
-		const { chatRawTextMode: currentMode, setChatRawTextMode: setCurrentMode } =
-			useSettingsStore.getState();
-		setCurrentMode(!currentMode);
+		toggleChatRawTextMode();
 	}, []);
 
 	const handleGroupChatFlashNotification = useCallback((message: string) => {
@@ -1787,6 +1789,11 @@ function MaestroConsoleInner() {
 	// shared entry point that unblocks both spec- and goal-driven Auto Runs.
 	useAutoResumeCoordinator({ resumeAutoRunAfterError });
 
+	// --- AUTO RUN RESUME AFTER UPDATE RESTART ---
+	// Starts the Auto Runs the update modal saved before the app restarted, at
+	// the document and loop pass each one stopped on. Primary window only.
+	useAutoRunRestartResume({ enabled: isLifecycleOwner, sessionsLoaded, startBatchRun });
+
 	// --- AGENT CAPABILITY CACHE PRIMING ---
 	// One bulk fetch on mount so synchronous `hasCapabilityCached` callers that
 	// run outside the active session's tree (CLI/web dispatch) see real values
@@ -1812,7 +1819,7 @@ function MaestroConsoleInner() {
 	// Edit a queued message's prompt text and attached images in place.
 	const handleEditQueuedItem = useCallback((itemId: string, patch: QueuedItemEditPatch) => {
 		updateSessionWith(activeSessionIdRef.current, (s) => {
-			const { crossAgent, slashCommand } = resolveQueuedItemEdit(s, patch);
+			const { crossAgent, slashCommand } = resolveQueuedItemEdit(s, itemId, patch);
 			return {
 				...s,
 				executionQueue: applyQueuedItemEdit(
@@ -1912,6 +1919,7 @@ function MaestroConsoleInner() {
 			// after the resume prompt, and openWizardModal would find the saved
 			// state still on disk and raise the same prompt again (#1835).
 			openWizard: _baseOpenWizardModal,
+			resetWizard: resetWizardState,
 			restoreState: restoreWizardState,
 		},
 		spawnBackgroundSynopsis,
@@ -2365,6 +2373,8 @@ function MaestroConsoleInner() {
 
 	// Restart-when-idle - installs a downloaded update once the app is idle
 	useRestartWhenIdle();
+	// Automatic updates (opt-in) - restarts into a downloaded update once no work would be lost
+	useAutoInstallUpdates();
 
 	// Queue processing - narrow idle-queue signature (not full sessions) so
 	// streaming updates do not re-render MaestroConsoleInner
