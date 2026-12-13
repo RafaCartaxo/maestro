@@ -35,7 +35,10 @@ export interface CodexCostState {
 	previousTotal?: string;
 }
 
-export function priceCodexUsage(state: CodexCostState, info: CodexTokenCountInfo | undefined): void {
+export function priceCodexUsage(
+	state: CodexCostState,
+	info: CodexTokenCountInfo | undefined
+): void {
 	const last = info?.last_token_usage;
 	const totals = info?.total_token_usage;
 	const key =
