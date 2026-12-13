@@ -1607,7 +1607,8 @@ describe('agentStore', () => {
 				expect.objectContaining({ id: 'session-1' }),
 				'tab-1',
 				undefined,
-				'(Design Mode pick)\n\nask @Backend about it'
+				'(Design Mode pick)\n\nask @Backend about it',
+				item.id
 			);
 		});
 

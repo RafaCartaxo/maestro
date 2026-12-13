@@ -1447,7 +1447,8 @@ describe('useInputProcessing', () => {
 				message,
 				session,
 				session.activeTabId,
-				[SHOT_A]
+				[SHOT_A],
+				userLogs().at(-1)?.id
 			);
 			expect(userLogs().at(-1)?.text).toBe(message);
 			expect(liveChipIds()).toEqual([]);

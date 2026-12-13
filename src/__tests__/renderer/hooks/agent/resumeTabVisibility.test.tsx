@@ -62,10 +62,11 @@ describe('Session List Quick Resume tab visibility', () => {
 			});
 			return useAgentSessionsResume({
 				viewingSession: null,
-				messages: [],
+				ownerAgentId: session.id,
 				starredSessions: new Set(),
 				onResumeSession: (...args) => {
 					resumed = management.handleResumeSession(...args);
+					return resumed;
 				},
 				onClose,
 			});
@@ -93,7 +94,7 @@ describe('Session List Quick Resume tab visibility', () => {
 		const updated = useSessionStore.getState().sessions[0];
 		const activeTab = getActiveTab(updated);
 		expect(onClose).toHaveBeenCalledOnce();
-		expect(setActiveAgentSessionId).toHaveBeenCalledWith(listedSession.sessionId);
+		expect(setActiveAgentSessionId).not.toHaveBeenCalled();
 		expect(updated.activeTabId).toBe(tab.id);
 		expect(updated.aiTabs).toHaveLength(3);
 		expect(
