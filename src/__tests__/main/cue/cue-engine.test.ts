@@ -16,6 +16,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as yaml from 'js-yaml';
 import type { CueConfig, CueEvent, CueRunResult } from '../../../main/cue/cue-types';
+import type { CueFailureStreakRecord } from '../../../main/cue/cue-db';
+import { ORPHANED_RUN_MESSAGE } from '../../../main/cue/cue-recovery-service';
 
 // Mock the yaml loader
 const mockLoadCueConfig = vi.fn<(projectRoot: string) => CueConfig | null>();
@@ -26,6 +28,14 @@ type DetailedResult =
 	| { ok: false; reason: 'invalid'; errors: string[] };
 const mockLoadCueConfigDetailed = vi.fn<(projectRoot: string) => DetailedResult>();
 const mockWatchCueYaml = vi.fn<(projectRoot: string, onChange: () => void) => () => void>();
+// Fake project roots: the cross-process cue.yaml lock under `<root>/.maestro/`
+// cannot be created, so run the guarded section without it. The lock is
+// covered on a real filesystem in cue-yaml-coordination.test.ts.
+vi.mock('../../../shared/crossProcessLock', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../shared/crossProcessLock')>()),
+	withFileLockSync: <T>(_lockPath: string, fn: () => T): T => fn(),
+}));
+
 vi.mock('../../../main/cue/cue-yaml-loader', () => ({
 	loadCueConfig: (...args: unknown[]) => mockLoadCueConfig(args[0] as string),
 	loadCueConfigDetailed: (...args: unknown[]) => mockLoadCueConfigDetailed(args[0] as string),
@@ -70,10 +80,18 @@ vi.mock('../../../main/cue/cue-task-scanner', async () => {
 const mockInitCueDb = vi.fn();
 const mockCloseCueDb = vi.fn();
 const mockPruneCueEvents = vi.fn();
+const mockClearPersistedQueue = vi.fn();
+const mockUpdateHeartbeat = vi.fn();
+const mockGetCueFailureStreakRecords = vi.fn<(orphanedMessage: string) => CueFailureStreakRecord[]>(
+	() => []
+);
 vi.mock('../../../main/cue/cue-db', () => ({
 	initCueDb: (...args: unknown[]) => mockInitCueDb(...args),
 	closeCueDb: () => mockCloseCueDb(),
 	pruneCueEvents: (...args: unknown[]) => mockPruneCueEvents(...args),
+	updateHeartbeat: () => mockUpdateHeartbeat(),
+	getCueFailureStreakRecords: (orphanedMessage: string) =>
+		mockGetCueFailureStreakRecords(orphanedMessage),
 	failOrphanedRunningEvents: () => 0,
 	isCueDbReady: () => true,
 	recordCueEvent: vi.fn(),
@@ -83,7 +101,7 @@ vi.mock('../../../main/cue/cue-db', () => ({
 	persistQueuedEvent: vi.fn(),
 	removeQueuedEvent: vi.fn(),
 	getQueuedEvents: vi.fn(() => []),
-	clearPersistedQueue: vi.fn(),
+	clearPersistedQueue: () => mockClearPersistedQueue(),
 	safePersistQueuedEvent: vi.fn(),
 	safeRemoveQueuedEvent: vi.fn(),
 	clearGitHubSeenForSubscription: vi.fn(),
@@ -112,6 +130,7 @@ vi.mock('../../../main/cue/config/cue-config-repository', async () => {
 });
 
 import { CueEngine, type CueEngineDeps } from '../../../main/cue/cue-engine';
+import type { CueEngineLease } from '../../../main/cue/cue-engine-lease';
 // `calculateNextScheduledTime` moved to triggers/cue-schedule-utils as part of
 // the Phase 4 trigger source isolation. cue-subscription-setup.ts is gone.
 import { calculateNextScheduledTime } from '../../../main/cue/triggers/cue-schedule-utils';
@@ -1220,10 +1239,12 @@ describe('CueEngine', () => {
 			]);
 			expect(a).toBe(true);
 			expect(b).toBe(true);
-			// Strict alternation - the second read happens AFTER the first
-			// write. Interleaved `read, read, write, write` would surface a
+			// Strict alternation - the second toggle's reads happen AFTER the
+			// first write. Each toggle reads twice: once to mutate, once for the
+			// stale-read check right before its write (`assertCueYamlUnchanged`).
+			// Interleaved reads before the first write would surface a
 			// regression of the unguarded race window.
-			expect(callLog).toEqual(['read', 'write', 'read', 'write']);
+			expect(callLog).toEqual(['read', 'read', 'write', 'read', 'read', 'write']);
 		});
 	});
 
@@ -3765,6 +3786,7 @@ describe('CueEngine', () => {
 			engine.stop();
 		});
 	});
+
 	describe('plugin event emission', () => {
 		const heartbeatConfig = () =>
 			createMockConfig({
@@ -3851,6 +3873,607 @@ describe('CueEngine', () => {
 			expect(engine.getActivityLog()[0].status).toBe('completed');
 
 			engine.stop();
+		});
+	});
+
+	describe('failure streak alerts', () => {
+		const triggerConfig = (settings?: Partial<CueConfig['settings']>) =>
+			createMockConfig({
+				subscriptions: [
+					{ name: 'sms-poll', event: 'cli.trigger', enabled: true, prompt: 'Poll SMS' },
+				],
+				...(settings
+					? {
+							settings: {
+								timeout_minutes: 30,
+								timeout_on_fail: 'break',
+								max_concurrent: 1,
+								queue_size: 10,
+								...settings,
+							},
+						}
+					: {}),
+			});
+
+		/** onCueRun that returns the next queued status for each run. */
+		function scriptedRuns(statuses: CueRunResult['status'][]) {
+			return vi.fn(async (request: Parameters<CueEngineDeps['onCueRun']>[0]) => {
+				const status = statuses.shift() ?? 'completed';
+				return {
+					runId: request.runId,
+					sessionId: 'session-1',
+					sessionName: 'Test Session',
+					subscriptionName: request.subscriptionName,
+					event: request.event,
+					status,
+					stdout: '',
+					stderr: status === 'completed' ? '' : 'Claude Code trust prompt: No, exit',
+					exitCode: status === 'completed' ? 0 : 1,
+					durationMs: 10,
+					startedAt: new Date().toISOString(),
+					endedAt: new Date().toISOString(),
+				} satisfies CueRunResult;
+			});
+		}
+
+		async function runTimes(engine: CueEngine, n: number) {
+			for (let i = 0; i < n; i++) {
+				engine.triggerSubscription('sms-poll');
+				await vi.advanceTimersByTimeAsync(10);
+			}
+		}
+
+		function streakPayloads(deps: CueEngineDeps, type: string) {
+			return (deps.onLog as ReturnType<typeof vi.fn>).mock.calls
+				.map((c) => c[2] as { type?: string } | undefined)
+				.filter((p): p is Record<string, unknown> & { type: string } => p?.type === type);
+		}
+
+		it('alerts once when a subscription fails the threshold number of runs in a row', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(5).fill('failed')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			await runTimes(engine, 2);
+			expect(streakPayloads(deps, 'subscriptionFailing')).toHaveLength(0);
+			expect(engine.getStatus()[0].failingSubscriptions).toBeUndefined();
+
+			await runTimes(engine, 3);
+			const alerts = streakPayloads(deps, 'subscriptionFailing');
+			expect(alerts).toHaveLength(1);
+			expect(alerts[0]).toMatchObject({
+				sessionId: 'session-1',
+				sessionName: 'Test Session',
+				subscriptionName: 'sms-poll',
+				consecutiveFailures: 3,
+				threshold: 3,
+				escalated: false,
+				lastError: 'Claude Code trust prompt: No, exit',
+			});
+
+			const failing = engine.getStatus()[0].failingSubscriptions;
+			expect(failing).toHaveLength(1);
+			expect(failing![0]).toMatchObject({ subscriptionName: 'sms-poll', consecutiveFailures: 5 });
+
+			engine.stop();
+		});
+
+		it('escalates once at ten times the threshold and then stays quiet', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig({ failure_alert_threshold: 2 }));
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(25).fill('timeout')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			await runTimes(engine, 25);
+			const alerts = streakPayloads(deps, 'subscriptionFailing');
+			expect(alerts.map((a) => [a.consecutiveFailures, a.escalated])).toEqual([
+				[2, false],
+				[20, true],
+			]);
+
+			engine.stop();
+		});
+
+		it('clears the failing state and announces recovery when a run succeeds', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			const deps = createMockDeps({
+				onCueRun: scriptedRuns(['failed', 'failed', 'failed', 'failed', 'completed', 'failed']),
+			});
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			await runTimes(engine, 4);
+			expect(engine.getStatus()[0].failingSubscriptions).toHaveLength(1);
+
+			await runTimes(engine, 1);
+			expect(engine.getStatus()[0].failingSubscriptions).toBeUndefined();
+			expect(engine.getFailureStreaks()).toEqual([]);
+			const recovered = streakPayloads(deps, 'subscriptionRecovered');
+			expect(recovered).toHaveLength(1);
+			expect(recovered[0]).toMatchObject({ subscriptionName: 'sms-poll', consecutiveFailures: 4 });
+
+			// The next failure starts a fresh streak, below the threshold again.
+			await runTimes(engine, 1);
+			expect(engine.getFailureStreaks()[0]).toMatchObject({
+				consecutiveFailures: 1,
+				failing: false,
+			});
+
+			engine.stop();
+		});
+
+		it('never alerts when failure_alert_threshold is 0, but still counts', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig({ failure_alert_threshold: 0 }));
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(4).fill('failed')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			await runTimes(engine, 4);
+			expect(streakPayloads(deps, 'subscriptionFailing')).toHaveLength(0);
+			expect(engine.getStatus()[0].failingSubscriptions).toBeUndefined();
+			expect(engine.getFailureStreaks()[0]).toMatchObject({ consecutiveFailures: 4 });
+
+			engine.stop();
+		});
+
+		it('forgets the streaks of a removed session', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(3).fill('failed')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+			await runTimes(engine, 3);
+			expect(engine.getFailureStreaks()).toHaveLength(1);
+
+			engine.removeSession('session-1');
+			expect(engine.getFailureStreaks()).toEqual([]);
+			engine.stop();
+		});
+
+		/** One open streak as `getCueFailureStreakRecords` returns it. */
+		const storedStreak = (consecutiveFailures: number): CueFailureStreakRecord => ({
+			sessionId: 'session-1',
+			subscriptionName: 'sms-poll',
+			consecutiveFailures,
+			firstFailedAt: Date.UTC(2026, 10, 17, 1),
+			lastFailedAt: Date.UTC(2026, 10, 17, 2),
+			lastStatus: 'failed',
+			lastError: 'Claude Code trust prompt: No, exit',
+		});
+
+		it('restores a failing streak from cue_events on start without announcing it again', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			mockGetCueFailureStreakRecords.mockReturnValueOnce([storedStreak(5)]);
+			const deps = createMockDeps({ onCueRun: scriptedRuns(['failed', 'completed']) });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			// Orphaned runs are excluded in SQL by the sweep's message.
+			expect(mockGetCueFailureStreakRecords).toHaveBeenCalledWith(ORPHANED_RUN_MESSAGE);
+			expect(engine.getStatus()[0].failingSubscriptions).toEqual([
+				expect.objectContaining({
+					sessionName: 'Test Session',
+					subscriptionName: 'sms-poll',
+					consecutiveFailures: 5,
+					firstFailedAt: '2026-11-17T01:00:00.000Z',
+					lastError: 'Claude Code trust prompt: No, exit',
+					failing: true,
+				}),
+			]);
+
+			// The user was told before the restart: the next failure is quiet...
+			await runTimes(engine, 1);
+			expect(streakPayloads(deps, 'subscriptionFailing')).toHaveLength(0);
+			// ...but recovery is still announced.
+			await runTimes(engine, 1);
+			expect(streakPayloads(deps, 'subscriptionRecovered')).toEqual([
+				expect.objectContaining({ consecutiveFailures: 6 }),
+			]);
+
+			engine.stop();
+		});
+
+		it('alerts on the live run that takes a restored streak to the threshold', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			mockGetCueFailureStreakRecords.mockReturnValueOnce([storedStreak(2)]);
+			const deps = createMockDeps({ onCueRun: scriptedRuns(['failed']) });
+			const engine = new CueEngine(deps);
+			engine.start();
+			expect(engine.getFailureStreaks()[0]).toMatchObject({
+				consecutiveFailures: 2,
+				failing: false,
+			});
+
+			await runTimes(engine, 1);
+			expect(streakPayloads(deps, 'subscriptionFailing')).toEqual([
+				expect.objectContaining({ consecutiveFailures: 3, escalated: false }),
+			]);
+		});
+
+		it('re-judges existing streaks when failure_alert_threshold changes in cue.yaml', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(3).fill('failed')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+			await runTimes(engine, 3);
+			expect(engine.getStatus()[0].failingSubscriptions).toHaveLength(1);
+
+			// Alert turned off: no longer failing, but the count is kept.
+			mockLoadCueConfig.mockReturnValue(triggerConfig({ failure_alert_threshold: 0 }));
+			engine.refreshSession('session-1', '/projects/test');
+			expect(engine.getStatus()[0].failingSubscriptions).toBeUndefined();
+			expect(engine.getFailureStreaks()[0]).toMatchObject({
+				consecutiveFailures: 3,
+				alertThreshold: 0,
+				failing: false,
+			});
+
+			// Back on at 2: already past it, so it reads failing again at once.
+			mockLoadCueConfig.mockReturnValue(triggerConfig({ failure_alert_threshold: 2 }));
+			engine.refreshSession('session-1', '/projects/test');
+			expect(engine.getStatus()[0].failingSubscriptions).toEqual([
+				expect.objectContaining({ consecutiveFailures: 3, alertThreshold: 2 }),
+			]);
+
+			engine.stop();
+		});
+
+		it('forgets streaks when the engine stops', async () => {
+			mockLoadCueConfig.mockReturnValue(triggerConfig());
+			const deps = createMockDeps({ onCueRun: scriptedRuns(Array(3).fill('failed')) });
+			const engine = new CueEngine(deps);
+			engine.start();
+			await runTimes(engine, 3);
+			expect(engine.getFailureStreaks()).toHaveLength(1);
+
+			engine.stop();
+			expect(engine.getFailureStreaks()).toEqual([]);
+		});
+	});
+
+	// Cross-process exclusion: the lease is what keeps a second Maestro process
+	// on the same data directory from running a second engine (and firing every
+	// subscription twice). The lease module itself is covered in
+	// cue-engine-lease.test.ts; these pin how the engine reacts to it.
+	describe('engine lease', () => {
+		function createLease(overrides: Partial<CueEngineLease> = {}) {
+			return {
+				acquire: vi.fn<CueEngineLease['acquire']>(() => ({ ok: true })),
+				renew: vi.fn<CueEngineLease['renew']>(() => true),
+				release: vi.fn<CueEngineLease['release']>(),
+				...overrides,
+			};
+		}
+
+		beforeEach(() => {
+			mockInitCueDb.mockImplementation(() => {});
+			mockLoadCueConfig.mockReturnValue(null);
+		});
+
+		it('acquires the lease before opening the database and releases it on stop', () => {
+			const lease = createLease();
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+
+			engine.start();
+			expect(lease.acquire).toHaveBeenCalledTimes(1);
+			expect(lease.acquire.mock.invocationCallOrder[0]).toBeLessThan(
+				mockInitCueDb.mock.invocationCallOrder[0]
+			);
+			expect(engine.isEnabled()).toBe(true);
+
+			engine.stop();
+			expect(lease.release).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not start (or touch the database) while another process holds the lease', () => {
+			const lease = createLease({
+				acquire: vi.fn(() => ({
+					ok: false as const,
+					holder: null,
+					reason: 'Cue engine lease is held by another Maestro process (pid 4242)',
+				})),
+			});
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+
+			engine.start();
+
+			expect(engine.isEnabled()).toBe(false);
+			expect(mockInitCueDb).not.toHaveBeenCalled();
+			expect(deps.onLog).toHaveBeenCalledWith('warn', expect.stringContaining('pid 4242'));
+		});
+
+		// Cue is switched on, so being locked out is temporary by nature: the
+		// holder quits eventually. Before this, the app stayed idle until the user
+		// toggled Cue or restarted, while the setting said Cue was on.
+		it('keeps retrying and starts once the other process releases the lease', () => {
+			const acquire = vi
+				.fn<CueEngineLease['acquire']>()
+				.mockReturnValueOnce({
+					ok: false as const,
+					holder: null,
+					reason: 'Cue engine lease is held by another Maestro process (pid 4242)',
+				})
+				.mockReturnValue({ ok: true });
+			const engine = new CueEngine(createMockDeps({ engineLease: createLease({ acquire }) }));
+
+			engine.start();
+			expect(engine.isEnabled()).toBe(false);
+			expect(engine.getLeaseBlockedReason()).toContain('pid 4242');
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(true);
+			expect(engine.getLeaseBlockedReason()).toBeNull();
+			engine.stop();
+		});
+
+		it('stops retrying once the user switches Cue off', () => {
+			const acquire = vi.fn<CueEngineLease['acquire']>(() => ({
+				ok: false as const,
+				holder: null,
+				reason: 'held elsewhere',
+			}));
+			const engine = new CueEngine(createMockDeps({ engineLease: createLease({ acquire }) }));
+
+			engine.start();
+			engine.stop();
+			const callsAtStop = acquire.mock.calls.length;
+
+			// Even if the peer releases the lease later, the engine must stay off.
+			acquire.mockReturnValue({ ok: true });
+			vi.advanceTimersByTime(120_000);
+			expect(acquire).toHaveBeenCalledTimes(callsAtStop);
+			expect(engine.isEnabled()).toBe(false);
+		});
+
+		it('takes the engine back after a peer that took it over goes away', () => {
+			const lease = createLease({ renew: vi.fn(() => false) });
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(false);
+			expect(engine.getLeaseBlockedReason()).toContain('took over');
+
+			// The peer quits; the retry claims it again.
+			lease.renew.mockReturnValue(true);
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(true);
+			engine.stop();
+		});
+
+		it('releases the lease when the database fails to open', () => {
+			mockInitCueDb.mockImplementation(() => {
+				throw new Error('DB corrupted');
+			});
+			const lease = createLease();
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+
+			engine.start();
+
+			expect(engine.isEnabled()).toBe(false);
+			expect(lease.release).toHaveBeenCalledTimes(1);
+		});
+
+		it('starts anyway when the lease file itself cannot be written', () => {
+			const lease = createLease({
+				acquire: vi.fn(() => {
+					throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+				}),
+			});
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+
+			engine.start();
+
+			expect(engine.isEnabled()).toBe(true);
+			expect(deps.onLog).toHaveBeenCalledWith(
+				'warn',
+				expect.stringContaining('starting without it')
+			);
+			engine.stop();
+		});
+
+		// An engine that started fail-open holds no lease, so `renew()` answers
+		// false for it. Reading that as a takeover switched Cue off 30s after every
+		// fail-open start, and logged a peer that did not exist.
+		it('does not mistake a fail-open start for a peer takeover on the next tick', () => {
+			const lease = createLease({
+				acquire: vi.fn(() => {
+					throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+				}),
+				renew: vi.fn(() => false),
+			});
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(true);
+			expect(lease.renew).not.toHaveBeenCalled();
+			expect(deps.onLog).not.toHaveBeenCalledWith('warn', expect.stringContaining('took over'));
+			engine.stop();
+		});
+
+		it('takes the lease on a later tick once the file becomes usable', () => {
+			const acquire = vi
+				.fn<CueEngineLease['acquire']>()
+				.mockImplementationOnce(() => {
+					throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+				})
+				.mockImplementation(() => ({ ok: true }));
+			const lease = createLease({ acquire, renew: vi.fn(() => true) });
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+			expect(acquire).toHaveBeenCalledTimes(2);
+
+			// Now it is ours, so the tick after that renews rather than re-acquiring.
+			vi.advanceTimersByTime(30_000);
+			expect(acquire).toHaveBeenCalledTimes(2);
+			expect(lease.renew).toHaveBeenCalledTimes(1);
+			expect(engine.isEnabled()).toBe(true);
+			engine.stop();
+		});
+
+		it('stops a fail-open engine once a live peer is found holding the lease', () => {
+			const acquire = vi
+				.fn<CueEngineLease['acquire']>()
+				.mockImplementationOnce(() => {
+					throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+				})
+				.mockImplementation(() => ({
+					ok: false as const,
+					holder: null,
+					reason: 'Cue engine lease is held by another Maestro process (pid 4242)',
+				}));
+			const lease = createLease({ acquire });
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(false);
+			expect(deps.onLog).toHaveBeenCalledWith('warn', expect.stringContaining('pid 4242'));
+			// Cue is still on: the dashboard says why, and the engine keeps polling
+			// so it takes over once the peer quits.
+			expect(engine.getLeaseBlockedReason()).toContain('pid 4242');
+			expect(acquire).toHaveBeenCalledTimes(2);
+
+			vi.advanceTimersByTime(30_000);
+			expect(acquire).toHaveBeenCalledTimes(3);
+			expect(engine.isEnabled()).toBe(false);
+
+			acquire.mockImplementation(() => ({ ok: true }));
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(true);
+			expect(engine.getLeaseBlockedReason()).toBeNull();
+
+			engine.stop();
+		});
+
+		it('keeps a fail-open engine running when retry sees an unreadable lease file', () => {
+			const acquire = vi
+				.fn<CueEngineLease['acquire']>()
+				.mockImplementationOnce(() => {
+					throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+				})
+				.mockImplementationOnce(() => ({
+					ok: false as const,
+					holder: null,
+					unreadable: true,
+					reason: 'Could not read the Cue engine lease (EBUSY), retrying',
+				}))
+				.mockImplementation(() => ({ ok: true }));
+			const lease = createLease({ acquire });
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+
+			engine.start();
+			expect(engine.isEnabled()).toBe(true);
+
+			// Heartbeat retry hits unreadable lease -> stays running.
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(true);
+			expect(engine.getLeaseBlockedReason()).toBeNull();
+
+			// Next heartbeat acquires the lease cleanly.
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(true);
+			engine.stop();
+		});
+
+		it('renews the lease on each heartbeat tick', () => {
+			const lease = createLease();
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+			expect(lease.renew).toHaveBeenCalledTimes(1);
+			vi.advanceTimersByTime(30_000);
+			expect(lease.renew).toHaveBeenCalledTimes(2);
+
+			engine.stop();
+		});
+
+		it('stops the engine when a peer has taken the lease over without clearing the shared queue', () => {
+			const lease = createLease({ renew: vi.fn(() => false) });
+			const deps = createMockDeps({ engineLease: lease });
+			const engine = new CueEngine(deps);
+			engine.start();
+			mockClearPersistedQueue.mockClear();
+			mockUpdateHeartbeat.mockClear();
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(false);
+			expect(deps.onLog).toHaveBeenCalledWith('warn', expect.stringContaining('took over'));
+			expect(mockClearPersistedQueue).not.toHaveBeenCalled();
+			expect(lease.release).not.toHaveBeenCalled();
+			expect(mockUpdateHeartbeat).not.toHaveBeenCalled();
+		});
+
+		it('keeps the takeover retry armed when the database fails to open on retry', () => {
+			const acquire = vi
+				.fn<CueEngineLease['acquire']>()
+				.mockReturnValueOnce({
+					ok: false as const,
+					holder: null,
+					reason: 'held elsewhere',
+				})
+				.mockReturnValue({ ok: true });
+			mockInitCueDb
+				.mockImplementationOnce(() => {
+					throw new Error('DB busy');
+				})
+				.mockImplementation(() => {});
+			const lease = createLease({ acquire });
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+
+			engine.start();
+			expect(engine.isEnabled()).toBe(false);
+
+			// First retry acquires the lease, hits DB failure, and releases it.
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(false);
+			expect(lease.release).toHaveBeenCalledTimes(1);
+
+			// Next retry succeeds once the DB recovers.
+			vi.advanceTimersByTime(30_000);
+			expect(engine.isEnabled()).toBe(true);
+			engine.stop();
+		});
+
+		it('keeps running when a renewal write fails transiently', () => {
+			const lease = createLease({
+				renew: vi.fn(() => {
+					throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+				}),
+			});
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+			engine.start();
+
+			vi.advanceTimersByTime(30_000);
+
+			expect(engine.isEnabled()).toBe(true);
+			engine.stop();
+		});
+
+		it('checks the lease on wake before reconciling, and stops if it was lost', () => {
+			const lease = createLease();
+			const engine = new CueEngine(createMockDeps({ engineLease: lease }));
+			engine.start();
+
+			lease.renew.mockReturnValue(false);
+			engine.reconcileAfterWake();
+
+			expect(lease.renew).toHaveBeenCalledTimes(1);
+			expect(engine.isEnabled()).toBe(false);
 		});
 	});
 });

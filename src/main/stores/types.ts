@@ -60,6 +60,7 @@ export interface MaestroSettings {
 	filePreviewFontSize: number;
 	fileEditorFontSize: number;
 	documentGraphFontSize: number;
+	headingTypography: Record<string, { fontFamily: string; fontSize: number }>;
 	fontZoom: number;
 	typographySnapshot: unknown;
 	typographyPromptSeen: boolean;
@@ -93,6 +94,9 @@ export interface MaestroSettings {
 	webAuthToken: string | null;
 	// Persistent web link (reuse token across restarts)
 	persistentWebLink: boolean;
+	// Persistent web link restart memory: Live Mode was on, and the port it held
+	webInterfaceWasLive: boolean;
+	webInterfaceLastPort: number | null;
 	// Turn on the full web interface automatically when Maestro starts
 	webInterfaceAutoStart: boolean;
 	// Web interface custom port

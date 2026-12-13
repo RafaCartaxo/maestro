@@ -216,13 +216,15 @@ Consolidated tracking of all duplicate/dead code in the Maestro codebase. Grep-v
 - **CONSOLIDATE:** Replace 71 inline finds with store selector usage. 8 wizard re-lookups are especially wasteful (re-finding `activeSession` that's already in scope)
 - **Estimated savings:** ~100 lines
 
-### 16. getSshRemoteById Re-definitions (6 definitions, 5 redundant)
+### 16. getSshRemoteById Re-definitions (RESOLVED)
 
 - **Evidence:** SCAN-STATE.md, "getSshRemoteById - definitions"
-- **Count:** 6 definitions: canonical at `main/stores/getters.ts:115`, plus local copies in `agentSessions.ts:82`, `agents.ts:202`, `autorun.ts:43`, `git.ts:54`, `marketplace.ts:66`
-- **KEEP:** `main/stores/getters.ts:115`
-- **REMOVE:** 5 local re-definitions, import from canonical source
-- **Estimated savings:** ~50 lines
+- **Status:** Consolidated onto `src/main/stores/getters.ts:137` (`getSshRemoteById()`):
+  - `git.ts` was already migrated prior to this cleanup.
+  - `autorun.ts` and `marketplace.ts` now call the canonical getter directly (`marketplace.ts` preserves its `enabled` filter inline at its single call site).
+  - `agentSessions.ts` intentionally keeps a thin wrapper over the canonical getter to preserve its `enabled` filter.
+  - `agents.ts` intentionally keeps a thin wrapper over the canonical getter to preserve its "not found" warning.
+- **KEEP:** `src/main/stores/getters.ts:137`
 
 ### 17. setTimeout Focus Pattern (45 calls, 28 files)
 
@@ -381,13 +383,12 @@ Numbered out of document order for the same reason as #41: a targeted 2026-09-15
 - **REMOVE:** `main/utils/stripAnsi.ts` (or redirect as re-export)
 - **Estimated savings:** ~30 lines
 
-### 33. formatFileSize (2 redundant definitions)
+### 33. formatFileSize (RESOLVED 2026-12-08)
 
 - **Evidence:** SCAN-FORMATTERS.md, "Local re-definitions of formatFileSize"
-- **Count:** 2 local definitions; canonical `formatSize` exists at `shared/formatters.ts:27`
-- **KEEP:** `shared/formatters.ts:27` (rename or alias to `formatFileSize`)
-- **REMOVE:** `FilePreview.tsx:265`, `documentStats.ts:92`
-- **Estimated savings:** ~15 lines
+- **Status:** Canonical `formatSize()` lives at `src/shared/formatters.ts:124`.
+  - `FilePreview/filePreviewUtils.ts:412` (`formatFileSize`) and `renderer/utils/documentStats.ts:99` (`formatFileSize`) are thin wrappers that delegate to `formatSize()` with a non-positive/negative byte guard.
+  - `FileExplorerPanel/utils/pathHelpers.ts` (`formatBytes`) and `UsageDashboardModal/formatters.ts` (`formatDatabaseSize`) were removed and their callers (`FileExplorerPanel.tsx` and `UsageDashboardModal.tsx`) switched to `formatSize()`.
 
 ### 34. createMockTab/createMockAITab (12 definitions)
 

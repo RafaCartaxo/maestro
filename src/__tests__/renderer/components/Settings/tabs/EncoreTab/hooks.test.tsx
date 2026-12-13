@@ -103,7 +103,10 @@ describe('EncoreTab hooks', () => {
 		vi.mocked(window.maestro.wakatime.checkCli).mockResolvedValue({ available: true });
 		vi.mocked(window.maestro.wakatime.validateApiKey).mockResolvedValue({ valid: true });
 		vi.mocked(cueService.getSettings).mockResolvedValue(DEFAULT_CUE_SETTINGS);
-		vi.mocked(cueService.saveSettings).mockResolvedValue({ writtenRoots: ['/repo'] });
+		vi.mocked(cueService.saveSettings).mockResolvedValue({
+			writtenRoots: ['/repo'],
+			failedRoots: [],
+		});
 		vi.mocked(useAgentConfiguration).mockReturnValue(makeAgentConfiguration());
 	});
 
@@ -240,6 +243,45 @@ describe('EncoreTab hooks', () => {
 				max_concurrent: 3,
 			});
 			expect(result.current.cueQueueSizeStr).toBe(String(DEFAULT_CUE_SETTINGS.queue_size));
+			expect(result.current.cueCommandLaneStr).toBe('');
+		});
+
+		it('shows a loaded command lane and saves an emptied field as an explicit 0', async () => {
+			vi.mocked(cueService.getSettings).mockResolvedValue({
+				...DEFAULT_CUE_SETTINGS,
+				max_concurrent_commands: 6,
+			});
+			const { result } = renderHook(() =>
+				useCueSettingsState({ isOpen: true, maestroCueEnabled: true })
+			);
+			await flushPromises();
+			expect(result.current.cueCommandLaneStr).toBe('6');
+
+			act(() => {
+				result.current.handleCommandLaneChange('');
+			});
+			expect(result.current.cueCommandLaneStr).toBe('');
+			expect(result.current.cueSettings.max_concurrent_commands).toBe(0);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(400);
+			});
+			expect(cueService.saveSettings).toHaveBeenLastCalledWith(
+				expect.objectContaining({ max_concurrent_commands: 0 })
+			);
+
+			act(() => {
+				result.current.handleCommandLaneChange('abc');
+			});
+			expect(result.current.cueSettings.max_concurrent_commands).toBe(0);
+			act(() => {
+				result.current.handleCommandLaneBlur();
+			});
+			expect(result.current.cueCommandLaneStr).toBe('');
+
+			act(() => {
+				result.current.handleCommandLaneChange('3');
+			});
+			expect(result.current.cueSettings.max_concurrent_commands).toBe(3);
 		});
 
 		it('skips Cue setting load while hidden or disabled', () => {
@@ -303,7 +345,10 @@ describe('EncoreTab hooks', () => {
 		});
 
 		it('reports no-targets and error save states', async () => {
-			vi.mocked(cueService.saveSettings).mockResolvedValueOnce({ writtenRoots: [] });
+			vi.mocked(cueService.saveSettings).mockResolvedValueOnce({
+				writtenRoots: [],
+				failedRoots: [],
+			});
 			const noTargets = renderHook(() =>
 				useCueSettingsState({ isOpen: true, maestroCueEnabled: true })
 			);
@@ -333,6 +378,26 @@ describe('EncoreTab hooks', () => {
 				await vi.advanceTimersByTimeAsync(400);
 			});
 			expect(failed.result.current.cueSettingsSaveState).toBe('error');
+		});
+
+		it('reports error, not saved, when one root refused the write', async () => {
+			vi.mocked(cueService.saveSettings).mockResolvedValueOnce({
+				writtenRoots: ['/repo'],
+				failedRoots: ['/other'],
+			});
+			const { result } = renderHook(() =>
+				useCueSettingsState({ isOpen: true, maestroCueEnabled: true })
+			);
+			await flushPromises();
+			expect(result.current.cueSettingsLoaded).toBe(true);
+
+			act(() => {
+				result.current.handleTimeoutMinutesChange('45');
+			});
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(400);
+			});
+			expect(result.current.cueSettingsSaveState).toBe('error');
 		});
 
 		it('lets the queue size field clear while keeping numeric settings clamped', async () => {

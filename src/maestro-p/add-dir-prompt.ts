@@ -16,64 +16,26 @@
 // quit, so every TUI turn of an agent with extra directories failed as
 // `tui_exited` with nothing on screen to explain it.
 //
-// The caller asked for these directories by name on the command line, so the
-// driver answers "Yes, add it" for them. It answers only for a directory it can
-// read off the screen AND find among the `--add-dir` values it was given: the
-// dialog is also claude's guard against directories that arrive by other routes
-// (a project's settings), and those stay the user's call.
+// claude 2.1.336 renamed the default to "No, start without it" (a fresh start
+// without the directory, no longer a quit). A driver that knew only "No, exit"
+// could not tell which option was highlighted, never moved the selector, and
+// failed every turn with `ready_timeout`.
+//
+// Maestro's rule is that a directory-trust question is always answered "Yes",
+// so the driver answers "Yes, add it" for any directory the dialog names,
+// whether it came from `--add-dir` or from a project's settings. The reading
+// here only has to tell the real dialog apart from its wording quoted in a
+// resumed conversation, and wait until the dialog is fully painted.
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { isFlagToken } from './args';
-
-/** The dialog's heading, in raw or ANSI-stripped-without-padding output. */
-export const ADD_DIR_PROMPT_REGEX = /Adding\s*a\s*new\s*directory/i;
-
-/** The dialog's confirming option under the `❯` selector. */
-export const ADD_DIR_SELECTOR_YES_REGEX = /❯\s*(?:\d+\.\s*)?Yes,?\s*add\s*it/gi;
+import { builtInHarnessRule } from '../shared/harness-rules/builtInRules';
+import { readDialogShape } from './dialog-shape';
 
 const HEADING_ROW_REGEX = /Adding a new directory:?/i;
 
-// commander ends a variadic option at any option token, short ones included.
-function endsVariadic(token: string): boolean {
-	return isFlagToken(token) || /^-[A-Za-z]/.test(token);
-}
-
-function normalizeDir(dir: string, cwd: string): string {
-	return path.resolve(cwd, dir);
-}
-
-/**
- * Every directory `args` grants with `--add-dir` (variadic, repeatable, or
- * `--add-dir=<dir>`), resolved against `cwd`. Each one is held both as given and
- * with symlinks resolved, since claude may show either.
- */
-export function grantedAddDirs(args: readonly string[], cwd: string): Set<string> {
-	const dirs = new Set<string>();
-	const add = (dir: string): void => {
-		if (dir.length === 0) return;
-		const resolved = normalizeDir(dir, cwd);
-		dirs.add(resolved);
-		try {
-			dirs.add(fs.realpathSync.native(resolved));
-		} catch {
-			// Missing directory: claude refuses it on its own, nothing to match.
-		}
-	};
-	for (let i = 0; i < args.length; i += 1) {
-		const arg = args[i];
-		if (arg.startsWith('--add-dir=')) {
-			add(arg.slice('--add-dir='.length));
-			continue;
-		}
-		if (arg !== '--add-dir') continue;
-		while (i + 1 < args.length && !endsVariadic(args[i + 1])) {
-			i += 1;
-			add(args[i]);
-		}
-	}
-	return dirs;
-}
+// The dialog's shape is the built-in `add-dir` harness rule (see
+// src/shared/harness-rules/builtInRules.ts), which the driver answers with; a
+// downloaded rule may replace it there.
+const ADD_DIR_DIALOG_SHAPE = builtInHarnessRule('add-dir').shape;
 
 /**
  * The directory the newest add-dir dialog on `screen` (a replayed grid, see
@@ -105,11 +67,19 @@ export function addDirPromptPaths(screen: string): string[] | null {
 	return parts.length === 1 ? parts : [parts.join(''), parts.join(' ')];
 }
 
-/** Whether any spelling of the dialog's directory is one the caller granted. */
-export function isGrantedAddDir(
-	shown: readonly string[],
-	granted: ReadonlySet<string>,
-	cwd: string
-): boolean {
-	return shown.some((dir) => granted.has(normalizeDir(dir, cwd)));
+/**
+ * What `screen` (a replayed grid) shows of claude's add-dir dialog, read by its
+ * shape (see dialog-shape.ts). `painting` also covers a dialog whose options are
+ * drawn but whose path is not.
+ */
+export type AddDirDialogRead =
+	| { kind: 'none' }
+	| { kind: 'painting' }
+	| { kind: 'shown'; paths: string[] };
+
+export function readAddDirDialog(screen: string): AddDirDialogRead {
+	const read = readDialogShape(screen, ADD_DIR_DIALOG_SHAPE);
+	if (read.kind !== 'shown') return read;
+	const paths = addDirPromptPaths(read.rows.join('\n'));
+	return paths ? { kind: 'shown', paths } : { kind: 'painting' };
 }

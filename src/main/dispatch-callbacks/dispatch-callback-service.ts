@@ -15,6 +15,39 @@ import { getAutoRunStateTracker } from '../autorun/autorun-state-tracker';
 import { DispatchCallbackRegistry } from './dispatch-callback-registry';
 import { renderCallbackPrompt } from './dispatch-callback-prompt';
 import type { DispatchCallbackFire } from './types';
+import type { HistoryEntry } from '../../shared/types';
+
+/**
+ * Which History entries may stand in for a dispatch's result. History is per
+ * agent, so without a scope the newest entry can belong to an unrelated turn
+ * in another tab (#2220).
+ */
+export interface DispatchTargetOutputScope {
+	/** The tab the prompt was dispatched to. */
+	tabId: string;
+	/**
+	 * The callback waited for an Auto Run batch. Its summary is an `AUTO` entry
+	 * that carries no tab id; one batch runs per agent, so the type scopes it.
+	 */
+	autoRun: boolean;
+}
+
+/**
+ * Pick the History entry that reports this dispatch: the newest one written at
+ * or after `since` by the dispatched tab (or, for an awaited Auto Run, the
+ * batch summary). Returns undefined rather than borrow another tab's turn.
+ */
+export function selectDispatchTargetOutput(
+	entries: readonly HistoryEntry[],
+	since: number,
+	scope: DispatchTargetOutputScope
+): string | undefined {
+	const candidate = entries
+		.filter((entry) => entry.timestamp >= since)
+		.filter((entry) => (scope.autoRun ? entry.type === 'AUTO' : entry.tabId === scope.tabId))
+		.sort((a, b) => b.timestamp - a.timestamp)[0];
+	return candidate?.fullResponse || candidate?.summary || undefined;
+}
 
 export interface DispatchCallbackServiceDeps {
 	/**
@@ -26,10 +59,14 @@ export interface DispatchCallbackServiceDeps {
 		prompt: string,
 		tabId?: string
 	) => Promise<{ success: boolean; error?: string; reason?: string }>;
-	/** Best-effort result text for the finished dispatch. */
+	/**
+	 * Fallback result text for the finished dispatch, used only when the
+	 * registry captured no live output for it.
+	 */
 	getTargetOutput?: (
 		agentId: string,
-		since: number
+		since: number,
+		scope: DispatchTargetOutputScope
 	) => Promise<string | undefined> | string | undefined;
 	/** Display name lookup for {{DISPATCH_TARGET_NAME}} at fire time. */
 	logger?: {
@@ -99,14 +136,26 @@ async function deliverCallback(
 	deps: DispatchCallbackServiceDeps
 ): Promise<void> {
 	const { entry } = fire;
-	let output: string | undefined;
-	try {
-		output = await deps.getTargetOutput?.(entry.targetAgentId, entry.createdAt);
-	} catch (error) {
-		deps.logger?.warn(
-			`Failed to read target output for ${entry.callbackId}: ${String(error)}`,
-			LOG_CONTEXT
-		);
+	// Prefer the text the dispatched process itself emitted. The History
+	// fallback rarely has an entry yet: an interactive turn writes one only after
+	// its opt-in synopsis, which lands well after the callback fires. An Auto Run
+	// callback is the reverse: the captured text is the turn's launch reply, and
+	// the batch summary is already in History when the batch reports done.
+	const captured = fire.output?.trim() ? fire.output : undefined;
+	let output: string | undefined = fire.awaitedAutoRun ? undefined : captured;
+	if (output === undefined) {
+		try {
+			output = await deps.getTargetOutput?.(entry.targetAgentId, entry.createdAt, {
+				tabId: entry.targetTabId,
+				autoRun: fire.awaitedAutoRun === true,
+			});
+		} catch (error) {
+			deps.logger?.warn(
+				`Failed to read target output for ${entry.callbackId}: ${String(error)}`,
+				LOG_CONTEXT
+			);
+		}
+		if (!output) output = captured;
 	}
 
 	const prompt = renderCallbackPrompt({ fire, output });

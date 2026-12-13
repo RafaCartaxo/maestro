@@ -16,6 +16,8 @@ import {
 	CUE_GITHUB_STATES,
 	CUE_SCHEDULE_DAYS,
 	DEFAULT_CUE_SETTINGS,
+	resolveCommandLaneCap,
+	resolveFailureAlertThreshold,
 } from '../../../shared/cue';
 import { asTierLevel } from '../../../shared/modelTiers';
 
@@ -366,6 +368,14 @@ function normalizeSubscription(
 				? sub.agent_id.trim()
 				: undefined,
 		label: typeof sub.label === 'string' ? sub.label : undefined,
+		away_minutes:
+			typeof sub.away_minutes === 'number' && Number.isFinite(sub.away_minutes)
+				? sub.away_minutes
+				: undefined,
+		settle_minutes:
+			typeof sub.settle_minutes === 'number' && Number.isFinite(sub.settle_minutes)
+				? sub.settle_minutes
+				: undefined,
 		fire_at: typeof sub.fire_at === 'string' ? sub.fire_at : undefined,
 		grace_minutes:
 			typeof sub.grace_minutes === 'number' &&
@@ -448,6 +458,7 @@ function normalizeSubscription(
 }
 
 function normalizeSettings(rawSettings: Record<string, unknown> | undefined): CueSettings {
+	const commandLaneCap = resolveCommandLaneCap(rawSettings?.max_concurrent_commands);
 	return {
 		// Reject non-positive / non-finite / non-integer values defensively. The
 		// validator rejects them too, but `loadCueConfig` (the legacy entry point)
@@ -468,6 +479,9 @@ function normalizeSettings(rawSettings: Record<string, unknown> | undefined): Cu
 			typeof rawSettings?.max_concurrent === 'number'
 				? rawSettings.max_concurrent
 				: DEFAULT_CUE_SETTINGS.max_concurrent,
+		// Opt-in command lane. Spread so the key is ABSENT when off (unset, 0,
+		// or out of range; `loadCueConfig` skips validation).
+		...(commandLaneCap === undefined ? {} : { max_concurrent_commands: commandLaneCap }),
 		queue_size:
 			typeof rawSettings?.queue_size === 'number'
 				? rawSettings.queue_size
@@ -495,6 +509,11 @@ function normalizeSettings(rawSettings: Record<string, unknown> | undefined): Cu
 			rawSettings.susfactor_threshold <= 1
 				? rawSettings.susfactor_threshold
 				: DEFAULT_CUE_SETTINGS.susfactor_threshold,
+		// Same defensive fallback: a negative or fractional count would make the
+		// failure alert fire never or on a run count that cannot occur.
+		failure_alert_threshold: resolveFailureAlertThreshold(
+			rawSettings as Partial<CueSettings> | undefined
+		),
 	};
 }
 

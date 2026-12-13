@@ -57,9 +57,13 @@ vi.mock('../../../renderer/hooks/batch/useBatchProcessor', () => ({
 const mockQueueLeaderboardDelta = vi.fn(() => Promise.resolve());
 const mockNoteAutoRunCreditSettled = vi.fn(() => Promise.resolve());
 
-vi.mock('../../../renderer/services/leaderboard', () => ({
+vi.mock('../../../renderer/services/leaderboard', async (importOriginal) => ({
 	queueLeaderboardDelta: (args: unknown) => mockQueueLeaderboardDelta(args as never),
 	noteAutoRunCreditSettled: (ms: unknown) => mockNoteAutoRunCreditSettled(ms as never),
+	// The real payload builder: the submit tests assert on what it produces.
+	leaderboardProfileFields: (
+		await importOriginal<typeof import('../../../renderer/services/leaderboard')>()
+	).leaderboardProfileFields,
 }));
 
 // ============================================================================
@@ -70,7 +74,10 @@ import {
 	useBatchHandlers,
 	type UseBatchHandlersDeps,
 } from '../../../renderer/hooks/batch/useBatchHandlers';
-import { useBatchProcessor } from '../../../renderer/hooks/batch/useBatchProcessor';
+import {
+	useBatchProcessor,
+	type BatchCompleteInfo,
+} from '../../../renderer/hooks/batch/useBatchProcessor';
 import { useSessionStore } from '../../../renderer/stores/sessionStore';
 import { useSettingsStore } from '../../../renderer/stores/settingsStore';
 import { useBatchStore } from '../../../renderer/stores/batchStore';
@@ -1925,7 +1932,10 @@ describe('useBatchHandlers', () => {
 			emailConfirmed: true,
 		};
 
-		function completeRun(overrides: Record<string, unknown> = {}) {
+		function completeRun(
+			overrides: Record<string, unknown> = {},
+			infoOverrides: Partial<BatchCompleteInfo> = {}
+		) {
 			const session = createMockSession({ id: 'session-1', name: 'My Agent' });
 			useSessionStore.setState({ sessions: [session], activeSessionId: 'session-1' });
 			useSettingsStore.setState({
@@ -1958,6 +1968,7 @@ describe('useBatchHandlers', () => {
 					outputTokens: 500,
 					totalCostUsd: 0.05,
 					documentsProcessed: 2,
+					...infoOverrides,
 				});
 				await Promise.resolve();
 				await Promise.resolve();
@@ -1975,6 +1986,31 @@ describe('useBatchHandlers', () => {
 				deltaRuns: 1,
 				source: 'auto-run',
 			});
+		});
+
+		it('submits every profile handle in the registration', async () => {
+			// The server treats a submission that carries any handle as the whole
+			// profile, so a handle missing here is cleared on runmaestro.ai.
+			const handles = {
+				githubUsername: 'octocat',
+				twitterHandle: 'tweeter',
+				linkedinHandle: 'linked',
+				discordUsername: 'discorder',
+				blueskyHandle: 'user.bsky.social',
+			};
+			vi.mocked(window.maestro.leaderboard.submit).mockResolvedValue({
+				success: true,
+			} as never);
+
+			await completeRun({ leaderboardRegistration: { ...REGISTRATION, ...handles } });
+
+			expect(window.maestro.leaderboard.submit).toHaveBeenCalledWith(
+				expect.objectContaining({
+					email: REGISTRATION.email,
+					displayName: REGISTRATION.displayName,
+					...handles,
+				})
+			);
 		});
 
 		it('queues the delta when the server rejects the submission', async () => {
@@ -2020,6 +2056,83 @@ describe('useBatchHandlers', () => {
 			// The 60s timer already credited this time locally; the completion now
 			// owns the delta, so the crash-recovery counter must give it back.
 			expect(mockNoteAutoRunCreditSettled).toHaveBeenCalledWith(60000);
+		});
+
+		describe('a run resumed after a quit or update restart', () => {
+			// Before the quit, the 60s achievement timer accrued the pre-quit time
+			// into the uncommitted counter, and the next launch's
+			// recoverUncommittedAutoRunCredit shipped it as its own delta. The
+			// resumed run's clock is seeded with that same time (carriedElapsedMs),
+			// so its completion must ship only what it added after the relaunch.
+			const CARRIED_MS = 10 * 60 * 60 * 1000;
+			const NEW_MS = 30 * 60 * 1000;
+			const resumed = {
+				elapsedTimeMs: CARRIED_MS + NEW_MS,
+				carriedElapsedMs: CARRIED_MS,
+			};
+
+			it('submits only the time added after the relaunch as the delta', async () => {
+				vi.mocked(window.maestro.leaderboard.submit).mockResolvedValue({
+					success: true,
+				} as never);
+
+				await completeRun({ leaderboardRegistration: REGISTRATION }, resumed);
+
+				expect(window.maestro.leaderboard.submit).toHaveBeenCalledWith(
+					expect.objectContaining({
+						deltaMs: NEW_MS,
+						deltaRuns: 1,
+						// Still one continuous run for the longest-run record.
+						currentRunMs: CARRIED_MS + NEW_MS,
+						longestRunMs: CARRIED_MS + NEW_MS,
+					})
+				);
+			});
+
+			it('retires only the post-relaunch time from the uncommitted counter', async () => {
+				await completeRun({ leaderboardRegistration: REGISTRATION }, resumed);
+
+				expect(mockNoteAutoRunCreditSettled).toHaveBeenCalledWith(NEW_MS);
+			});
+
+			it.each([
+				['the auth token has not arrived yet', { ...REGISTRATION, authToken: undefined }, 'none'],
+				['the server rejects the submission', REGISTRATION, 'reject'],
+				['the submission throws', REGISTRATION, 'throw'],
+			] as const)(
+				'queues only the post-relaunch time when %s',
+				async (_label, registration, mode) => {
+					if (mode === 'reject') {
+						vi.mocked(window.maestro.leaderboard.submit).mockResolvedValue({
+							success: false,
+							error: 'rate limited',
+						} as never);
+					} else if (mode === 'throw') {
+						vi.mocked(window.maestro.leaderboard.submit).mockRejectedValue(new Error('offline'));
+					}
+
+					await completeRun({ leaderboardRegistration: registration }, resumed);
+
+					expect(mockQueueLeaderboardDelta).toHaveBeenCalledWith({
+						deltaMs: NEW_MS,
+						deltaRuns: 1,
+						source: 'auto-run',
+					});
+				}
+			);
+
+			it('still records the full elapsed time locally', async () => {
+				const recordAutoRunComplete = vi
+					.fn()
+					.mockReturnValue({ newBadgeLevel: null, isNewRecord: false });
+
+				await completeRun(
+					{ leaderboardRegistration: REGISTRATION, recordAutoRunComplete },
+					resumed
+				);
+
+				expect(recordAutoRunComplete).toHaveBeenCalledWith(CARRIED_MS + NEW_MS);
+			});
 		});
 	});
 });

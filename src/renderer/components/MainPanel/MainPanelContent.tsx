@@ -33,12 +33,13 @@ import { updateSessionWith } from '../../stores/sessionStore';
 import { useBrowserTabMounting } from '../../hooks/browser/useBrowserTabMounting';
 import { useUIStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { setChatRawTextModeFromUser } from '../../services/chatRawTextMode';
 import { useSurfaceTypography } from '../../hooks/ui/useSurfaceTypography';
 import { useToastAvoidZone } from '../../hooks/ui/useToastAvoidZone';
 import { useTabStore } from '../../stores/tabStore';
 import { useLayerStack } from '../../contexts/LayerStackContext';
 import { outputSearchKeyFor } from '../../utils/outputSearch';
-import { deliverDesignPick } from '../../services/designModePick';
+import { deliverDesignPick, queueDesignPick } from '../../services/designModePick';
 import type {
 	Session,
 	Theme,
@@ -753,7 +754,7 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 			getForceSendContext,
 			onInterrupt: handleInterrupt,
 			setLightboxImage,
-			setMarkdownEditMode: useSettingsStore.getState().setChatRawTextMode,
+			setMarkdownEditMode: setChatRawTextModeFromUser,
 			onReplayMessage,
 			onForkConversation,
 			onSessionRecover,
@@ -937,6 +938,8 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 							// jumped, so subsequent re-renders don't re-scroll.
 							onSendSelectionToAgent={onFileSendSelectionToAgent}
 							onQuoteSelection={(text) => quoteIntoAgentComposer(activeSession.id, text)}
+							// Line review comments go to the agent this file tab belongs to.
+							reviewSessionId={activeSession.id}
 							pendingScrollToLine={activeFileTab.pendingScrollToLine}
 							onPendingScrollToLineConsumed={() =>
 								useTabStore.getState().clearFileTabPendingScrollToLine(activeFileTabId)
@@ -1029,7 +1032,7 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 								initialScrollTop={activeTab?.scrollTop}
 								initialIsAtBottom={activeTab?.isAtBottom}
 								markdownEditMode={chatRawTextMode}
-								setMarkdownEditMode={useSettingsStore.getState().setChatRawTextMode}
+								setMarkdownEditMode={setChatRawTextModeFromUser}
 								onReplayMessage={onReplayMessage}
 								onForkConversation={onForkConversation}
 								onSessionRecover={onSessionRecover}
@@ -1276,6 +1279,10 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 				const isBrowserFocusActive = isBrowserTiled
 					? groupFocusedBrowserTabId === tabId && layerCount === 0
 					: isBrowserVisible && layerCount === 0;
+				// The browser tab the user is looking at, whether or not a dialog is open
+				// over it: visible, and when tiled the group's focused browser pane.
+				const isBrowserCurrent =
+					isBrowserVisible && (!isBrowserTiled || groupFocusedBrowserTabId === tabId);
 				return (
 					<div
 						key={tabId}
@@ -1314,6 +1321,7 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 							tab={browserTab}
 							theme={theme}
 							isActive={isBrowserFocusActive}
+							isCurrent={isBrowserCurrent}
 							onUpdateTab={(tid, updates) =>
 								handleBrowserTabUpdate?.(activeSession.id, tid, updates)
 							}
@@ -1323,6 +1331,13 @@ export const MainPanelContent = React.memo(function MainPanelContent(props: Main
 									sessionId: activeSession.id,
 									browserTabId: tabId,
 								}))
+							}
+							onDesignQueue={(capture) =>
+								queueDesignPick({
+									...capture,
+									sessionId: activeSession.id,
+									browserTabId: tabId,
+								})
 							}
 						/>
 					</div>

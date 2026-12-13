@@ -38,8 +38,8 @@ import {
 	formatTokensCompact,
 } from '../../../shared/formatters';
 import { getAgentDisplayName } from '../../../shared/agentMetadata';
-import { aggregateRangeUsage } from '../../../shared/usageStats';
-import { countTabStrip } from '../../../shared/tabStripMembership';
+import { aggregateRangeUsage, providersWithoutUsage } from '../../../shared/usageStats';
+import { countTabStrip, countUnreadStripTabs } from '../../../shared/tabStripMembership';
 import { countActiveAgents } from '../../../shared/statsActiveAgents';
 import { Sparkline } from '../widgets';
 import { DelegationSplitBar } from './DelegationSplitBar';
@@ -239,6 +239,45 @@ export const AnimatedNumber = memo(function AnimatedNumber({
 	return <>{display}</>;
 });
 
+/** One figure on a metric tile, with an optional caption over it. */
+function MetricValue({
+	caption,
+	value,
+	color,
+	captionColor,
+}: {
+	caption?: string;
+	value: string;
+	color: string;
+	captionColor: string;
+}) {
+	return (
+		<div className="min-w-0">
+			{caption && (
+				<div className="text-2xs uppercase tracking-wide" style={{ color: captionColor }}>
+					{caption}
+				</div>
+			)}
+			<div
+				className="font-bold"
+				style={{
+					color,
+					fontSize: 'clamp(18px, 3vw, 28px)',
+					// A formatted figure carries no spaces, so without this a
+					// value too wide for its column (`~$39,605.06` in a 176px
+					// card on a phone) had nowhere to break and painted
+					// straight out past the card's own edge. Wrapping rather
+					// than truncating: the whole number is the point.
+					overflowWrap: 'anywhere',
+				}}
+				title={value}
+			>
+				<AnimatedNumber value={value} />
+			</div>
+		</div>
+	);
+}
+
 /**
  * The dashboard's metric tile: icon, label, headline value, optional detail.
  */
@@ -253,6 +292,21 @@ export interface MetricCardProps {
 	 * of the range the grid around it answers for.
 	 */
 	labelHint?: string;
+	/**
+	 * A short status pill pinned to the header's right edge ("39 unread",
+	 * "92% priced"). It holds the note a card would otherwise spend a whole
+	 * extra detail line on, so one tall card does not stretch its grid row.
+	 */
+	headerBadge?: React.ReactNode;
+	/** Unit beside the label, in normal case ("tok/s"), so the values stay bare numbers. */
+	unit?: string;
+	/** Caption over the headline value. Shown only when `secondary` is set ("Avg"). */
+	valueLabel?: string;
+	/**
+	 * A second figure beside the headline, split by a rule ("Avg 75.8 | Peak 472"),
+	 * for a measure whose two readings are compared side by side.
+	 */
+	secondary?: { label: string; value: string };
 	/** Animation delay index for staggered entrance (0-based) */
 	animationIndex?: number;
 	/** Optional content rendered below the value (e.g. status breakdown) */
@@ -269,6 +323,8 @@ export interface MetricCardProps {
 	sparklineColor?: string;
 	/** Test id for the card root (defaults to `metric-card`). */
 	testId?: string;
+	/** Hover tooltip for the whole card: what the figure means and what it is not. */
+	hint?: string;
 }
 
 export const MetricCard = memo(function MetricCard({
@@ -277,6 +333,10 @@ export const MetricCard = memo(function MetricCard({
 	value,
 	theme,
 	labelHint,
+	headerBadge,
+	unit,
+	valueLabel,
+	secondary,
 	animationIndex = 0,
 	extra,
 	subValue,
@@ -285,6 +345,7 @@ export const MetricCard = memo(function MetricCard({
 	sparklineData,
 	sparklineColor,
 	testId = 'metric-card',
+	hint,
 }: MetricCardProps) {
 	const [hovered, setHovered] = useState(false);
 
@@ -298,10 +359,13 @@ export const MetricCard = memo(function MetricCard({
 				filter: hovered ? 'brightness(1.1)' : undefined,
 			}}
 			data-testid={testId}
+			title={hint}
 			role="group"
-			aria-label={`${label}${labelHint ? ` (${labelHint})` : ''}: ${value}${
-				subValue ? `, ${subValue}` : ''
-			}`}
+			aria-label={`${label}${labelHint ? ` (${labelHint})` : ''}${unit ? ` ${unit}` : ''}: ${
+				secondary
+					? `${valueLabel ?? ''} ${value}, ${secondary.label} ${secondary.value}`.trim()
+					: value
+			}${subValue ? `, ${subValue}` : ''}`}
 			onMouseEnter={() => setHovered(true)}
 			onMouseLeave={() => setHovered(false)}
 		>
@@ -320,32 +384,41 @@ export const MetricCard = memo(function MetricCard({
 					style={{ color: theme.colors.textDim }}
 				>
 					<span>{label}</span>
-					{labelHint && (
-						<span
-							className="text-3xs normal-case tracking-normal px-1 rounded"
-							style={{ border: `1px solid ${theme.colors.border}` }}
-							data-testid="metric-card-label-hint"
-						>
-							{labelHint}
+					{unit && (
+						<span className="normal-case tracking-normal" data-testid="metric-card-unit">
+							{unit}
 						</span>
 					)}
+					{labelHint && (
+						<HeaderPill theme={theme} testId="metric-card-label-hint">
+							{labelHint}
+						</HeaderPill>
+					)}
+					{headerBadge && <span className="ml-auto flex-shrink-0">{headerBadge}</span>}
 				</div>
-				<div
-					className="font-bold"
-					style={{
-						color: theme.colors.textMain,
-						fontSize: 'clamp(18px, 3vw, 28px)',
-						// A formatted figure carries no spaces, so without this a
-						// value too wide for its column (`~$39,605.06` in a 176px
-						// card on a phone) had nowhere to break and painted
-						// straight out past the card's own edge. Wrapping rather
-						// than truncating: the whole number is the point.
-						overflowWrap: 'anywhere',
-					}}
-					title={value}
-				>
-					<AnimatedNumber value={value} />
-				</div>
+				{secondary ? (
+					<div className="flex items-stretch gap-4" data-testid="metric-card-split">
+						<MetricValue
+							caption={valueLabel}
+							value={value}
+							color={theme.colors.textMain}
+							captionColor={theme.colors.textDim}
+						/>
+						<div className="w-px flex-shrink-0" style={{ backgroundColor: theme.colors.border }} />
+						<MetricValue
+							caption={secondary.label}
+							value={secondary.value}
+							color={theme.colors.accent}
+							captionColor={theme.colors.textDim}
+						/>
+					</div>
+				) : (
+					<MetricValue
+						value={value}
+						color={theme.colors.textMain}
+						captionColor={theme.colors.textDim}
+					/>
+				)}
 				{subValue && (
 					<div className="text-xs mt-1" style={{ color: theme.colors.textDim }}>
 						{subValue}
@@ -367,6 +440,39 @@ export const MetricCard = memo(function MetricCard({
 	);
 });
 
+/**
+ * The small bordered pill a card header carries: the scope hint beside the
+ * label ("now"), or a status badge at the header's right edge ("39 unread").
+ * `accent` lights it in the theme accent for a figure that wants attention.
+ */
+export function HeaderPill({
+	theme,
+	children,
+	accent = false,
+	title,
+	testId,
+}: {
+	theme: Theme;
+	children: React.ReactNode;
+	accent?: boolean;
+	title?: string;
+	testId?: string;
+}) {
+	return (
+		<span
+			className="text-3xs normal-case tracking-normal px-1 rounded tabular-nums whitespace-nowrap"
+			style={{
+				border: `1px solid ${accent ? `${theme.colors.accent}80` : theme.colors.border}`,
+				color: accent ? theme.colors.accent : undefined,
+			}}
+			title={title}
+			data-testid={testId}
+		>
+			{children}
+		</span>
+	);
+}
+
 /** A dim, uppercase detail line under a card's value. */
 function DetailLine({ theme, children }: { theme: Theme; children: React.ReactNode }) {
 	return (
@@ -375,6 +481,16 @@ function DetailLine({ theme, children }: { theme: Theme; children: React.ReactNo
 		</div>
 	);
 }
+
+/**
+ * What the Cost figure is. Every rate in `modelPricing` is an API list price,
+ * and Claude Code's own reported cost is too, so on a subscription plan the
+ * number is what the same work would cost on the API, not what was billed.
+ */
+export const COST_CARD_HINT =
+	'API list-price equivalent: what these tokens would cost on pay-as-you-go API rates. ' +
+	'A subscription plan bills a flat fee, not this. Turns whose provider reported no ' +
+	'cost are estimated from the model, or the provider default when the model is unknown.';
 
 export const SummaryCards = memo(function SummaryCards({
 	data,
@@ -416,15 +532,18 @@ export const SummaryCards = memo(function SummaryCards({
 	// `maestro-cli session list --type all`, so the two numbers agree (#2008).
 	const openTabs = useMemo(() => {
 		const byType = { ai: 0, file: 0, browser: 0, terminal: 0 };
+		let unread = 0;
 		for (const s of sessions ?? []) {
 			const counts = countTabStrip(s);
 			byType.ai += counts.ai.visible;
 			byType.file += counts.file.visible;
 			byType.browser += counts.browser.visible;
 			byType.terminal += counts.terminal.visible;
+			unread += countUnreadStripTabs(s);
 		}
 		return {
 			byType,
+			unread,
 			total: byType.ai + byType.file + byType.browser + byType.terminal,
 		};
 	}, [sessions]);
@@ -466,6 +585,17 @@ export const SummaryCards = memo(function SummaryCards({
 			{formatNumber(openTabs.byType.browser)} browser · {formatNumber(openTabs.byType.terminal)}{' '}
 			terminal
 		</div>
+	) : undefined;
+
+	const openTabUnread = sessions ? (
+		<HeaderPill
+			theme={theme}
+			accent={openTabs.unread > 0}
+			title="AI tabs with replies you have not read yet"
+			testId="open-tab-unread"
+		>
+			{formatNumber(openTabs.unread)} unread
+		</HeaderPill>
 	) : undefined;
 
 	const statusBreakdown = statusCounts ? (
@@ -544,15 +674,35 @@ export const SummaryCards = memo(function SummaryCards({
 		data.totalQueries > 0 && usageAgg.pricedQueries < data.totalQueries
 			? `${formatNumber(usageAgg.pricedQueries)} of ${formatNumber(data.totalQueries)} queries priced`
 			: null;
+	// The same coverage, short enough for a header pill on the Tokens and Cost
+	// cards; the full sentence is its tooltip. Floored so a range with any
+	// unpriced query never reads "100%".
+	const tokenCoverageBadge = tokenCoverage ? (
+		<HeaderPill theme={theme} title={tokenCoverage}>
+			{Math.floor((usageAgg.pricedQueries / data.totalQueries) * 100)}% priced
+		</HeaderPill>
+	) : undefined;
 	const cacheTokens = usageAgg.cacheReadInputTokens + usageAgg.cacheCreationInputTokens;
+	// Providers that ran in range but reported no tokens (Grok reports none), so
+	// the unpriced remainder in the coverage line has a named cause.
+	const unpricedProviders = useMemo(
+		() => providersWithoutUsage(data.byAgent, data.bySessionTokens),
+		[data.byAgent, data.bySessionTokens]
+	);
+	const unpricedNote =
+		tokenCoverage && unpricedProviders.length > 0
+			? `No usage reported by ${unpricedProviders.map((id) => getAgentDisplayName(id)).join(', ')}`
+			: null;
 
 	const metrics: Array<{
 		icon: React.ReactNode;
 		label: string;
 		labelHint?: string;
+		headerBadge?: React.ReactNode;
 		value: string;
 		extra?: React.ReactNode;
 		sparklineData?: number[];
+		hint?: string;
 	}> = [
 		{
 			icon: <Layers className="w-4 h-4" />,
@@ -566,6 +716,7 @@ export const SummaryCards = memo(function SummaryCards({
 			label: 'Open Tabs',
 			labelHint: 'now',
 			value: formatNumber(openTabs.total),
+			headerBadge: openTabUnread,
 			extra: openTabBreakdown,
 		},
 		{
@@ -590,6 +741,7 @@ export const SummaryCards = memo(function SummaryCards({
 			icon: <Coins className="w-4 h-4" />,
 			label: 'Tokens',
 			value: usageAgg.totalTokens > 0 ? formatTokensCompact(usageAgg.totalTokens) : EMPTY_VALUE,
+			headerBadge: usageAgg.totalTokens > 0 ? tokenCoverageBadge : undefined,
 			extra:
 				usageAgg.totalTokens > 0 ? (
 					<div data-testid="tokens-card-detail">
@@ -598,7 +750,6 @@ export const SummaryCards = memo(function SummaryCards({
 							{formatTokensCompact(usageAgg.outputTokens)} out · {formatTokensCompact(cacheTokens)}{' '}
 							cache
 						</DetailLine>
-						{tokenCoverage && <DetailLine theme={theme}>{tokenCoverage}</DetailLine>}
 					</div>
 				) : undefined,
 		},
@@ -609,10 +760,14 @@ export const SummaryCards = memo(function SummaryCards({
 				usageAgg.costUsd > 0
 					? `${usageAgg.costEstimated ? '~' : ''}${formatCost(usageAgg.costUsd)}`
 					: EMPTY_VALUE,
+			headerBadge: usageAgg.costUsd > 0 ? tokenCoverageBadge : undefined,
 			extra:
-				usageAgg.costUsd > 0 && tokenCoverage ? (
-					<DetailLine theme={theme}>{tokenCoverage}</DetailLine>
+				usageAgg.costUsd > 0 && unpricedNote ? (
+					<div data-testid="cost-card-detail">
+						<DetailLine theme={theme}>{unpricedNote}</DetailLine>
+					</div>
 				) : undefined,
+			hint: COST_CARD_HINT,
 		},
 		{
 			icon: <Clock className="w-4 h-4" />,
@@ -725,11 +880,13 @@ export const SummaryCards = memo(function SummaryCards({
 					icon={metric.icon}
 					label={metric.label}
 					labelHint={metric.labelHint}
+					headerBadge={metric.headerBadge}
 					value={metric.value}
 					theme={theme}
 					animationIndex={index}
 					extra={metric.extra}
 					sparklineData={metric.sparklineData}
+					hint={metric.hint}
 				/>
 			))}
 		</div>

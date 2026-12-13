@@ -28,6 +28,7 @@ import { createAgentConfigLookup } from './agents/agent-config-lookup';
 import { shouldDropSentryEvent } from '../shared/sentryFilters';
 import { sentryUserForInstallation } from '../shared/sentryContext';
 import { v8OomFingerprint } from '../shared/sentryGrouping';
+import { serializeError } from '../shared/serializeError';
 import { getBuildProvenance } from './utils/build-provenance';
 import {
 	initGlobalHotkey,
@@ -35,6 +36,8 @@ import {
 	disposeGlobalHotkey,
 } from './global-hotkey-manager';
 import { CueEngine } from './cue/cue-engine';
+import { createCueEngineLease } from './cue/cue-engine-lease';
+import { getCueSubscriptionTriggerStats } from './cue/cue-db';
 import { createCueSupervisorHooks } from './cue/cue-first-party';
 import { PianolaSupervisor } from './pianola/pianola-supervisor';
 import { PianolaRelearnScheduler } from './pianola/pianola-relearn-scheduler';
@@ -106,12 +109,17 @@ import { executeCueNotify } from './cue/cue-notify-executor';
 import { reportCueAuthFailure } from './cue/cue-auth-detector';
 import { setSusFactorNotifier } from './cue/cue-susfactor';
 import { emitCueNotifyToast } from './cue/cue-notify-bridge';
+import {
+	createPowerMonitorPresenceProvider,
+	installCuePresenceProvider,
+} from './cue/cue-presence-monitor';
+import { failureStreakToast } from './cue/cue-failure-streak';
 import { getAgentDisplayName } from '../shared/agentMetadata';
 import { logger } from './utils/logger';
 import { tunnelManager } from './tunnel-manager';
 import { powerManager } from './power-manager';
 import { getHistoryManager } from './history-manager';
-import { initDispatchCallbacks } from './dispatch-callbacks';
+import { initDispatchCallbacks, selectDispatchTargetOutput } from './dispatch-callbacks';
 import { MAX_ENTRIES_PER_SESSION } from '../shared/history';
 import { DEFAULT_CUE_HISTORY_RETENTION_DAYS } from '../shared/cue/retention';
 import { resolveCueTurnSettings } from '../shared/cue/turn-settings';
@@ -164,6 +172,7 @@ import { DEMO_MODE, DEMO_DATA_PATH, resolveSharedDataPath } from './constants';
 // initAutoUpdater is now used by window-manager.ts (Phase 4 refactoring)
 import { checkWslEnvironment } from './utils/wslDetector';
 import { setupDeepLinkHandling, flushPendingDeepLink } from './deep-links';
+import { startMainRuntimeDiagnostics } from './utils/main-runtime-diagnostics';
 // Extracted modules (Phase 1 refactoring)
 import { wireProcessListeners } from './process-listeners-wiring';
 // Phase 2 refactoring - dependency injection
@@ -171,7 +180,7 @@ import { createSafeSend, isWebContentsAvailable } from './utils/safe-send';
 import { capabilitySnapshots, createSnapshotBroadcaster } from './agents/capability-snapshot';
 import { setModelsRefreshedBroadcaster } from './agents/model-discovery';
 import { createWebServerFactory } from './web-server/web-server-factory';
-import { configureLiveMode } from './web-server/live-mode';
+import { configureLiveMode, restorePersistentLiveMode } from './web-server/live-mode';
 import type { DebugPackageDependencies } from './debug-package';
 // Phase 4 refactoring - app lifecycle
 import {
@@ -198,6 +207,7 @@ import { startAgentRunStoreWatcher } from './agent-run/store-watcher';
 import { setupAgentRunRecovery } from './agent-run/setup-recovery';
 import { createTimeZoneWatcher } from './utils/timezone-watcher';
 import { noteSystemSuspend, noteSystemResume } from './utils/sleep-tracker';
+import { createWakeStallGuard } from './process-manager/wake-stall-guard';
 import { clearGhCache } from './utils/cliDetection';
 import { WakaTimeManager } from './wakatime-manager';
 import { setWakaTimeManager } from './wakatime-instance';
@@ -207,7 +217,10 @@ import {
 	type InteractiveReplayController,
 } from './agents/claude-interactive-replay';
 import { sampleUsage as sampleClaudeUsage } from './agents/claude-usage-sampler';
-import { setSnapshot as setClaudeUsageSnapshot } from './stores/claudeUsageStore';
+import {
+	getStoredExplicitConfigDir,
+	setSnapshot as setClaudeUsageSnapshot,
+} from './stores/claudeUsageStore';
 import { rememberQuotaAccounts } from './stores/quotaAccountsStore';
 import { getMaestroPBinPath, runStartupUsageSampling } from './agents/claude-usage-startup';
 import { UsageRefreshScheduler } from './agents/usage-refresh-scheduler';
@@ -725,6 +738,10 @@ const createWebServer = createWebServerFactory({
 		if (!cueEngine) return false;
 		return cueEngine.triggerSubscription(subscriptionName, prompt, sourceAgentId);
 	},
+	getCueStatus: () => ({
+		enabled: cueEngine?.isEnabled() ?? false,
+		leaseBlockedReason: cueEngine?.getLeaseBlockedReason() ?? null,
+	}),
 	getCueGraphData: () => {
 		if (!cueEngine) return [];
 		return cueEngine.getGraphData();
@@ -736,6 +753,11 @@ const createWebServer = createWebServerFactory({
 	getCueActivityLog: () => {
 		if (!cueEngine) return [];
 		return cueEngine.getActivityLog();
+	},
+	getCueSubscriptionTriggerStats,
+	getCueFailureStreaks: () => {
+		if (!cueEngine) return [];
+		return cueEngine.getFailureStreaks();
 	},
 	addGroupChatParticipant: async (chatId, agentId) => {
 		if (!processManager) return { success: false, error: 'Process manager not initialized' };
@@ -869,10 +891,27 @@ function restoreWindows() {
 setupGlobalErrorHandlers();
 
 // Set up deep link protocol handling (must be before app.whenReady for requestSingleInstanceLock)
-const gotSingleInstanceLock = setupDeepLinkHandling(() => mainWindow);
+const recordMainRuntime = isMacOS() && process.env.MAESTRO_MAIN_RUNTIME_DIAGNOSTICS === '1';
+const gotSingleInstanceLock = setupDeepLinkHandling(() => mainWindow, {
+	requireSingleInstance: recordMainRuntime,
+});
 if (!gotSingleInstanceLock) {
 	app.quit();
 	process.exit(0);
+}
+
+if (recordMainRuntime) {
+	void startMainRuntimeDiagnostics(app.getPath('userData'), app.getVersion(), () => {
+		return powerManager.getStatus().reasons;
+	})
+		.then((stop) => app.once('will-quit', () => void stop()))
+		.catch((error: unknown) =>
+			logger.warn(
+				'Could not start local main runtime diagnostics',
+				'Startup',
+				serializeError(error)
+			)
+		);
 }
 
 app
@@ -1061,9 +1100,11 @@ app
 				// dashboard reflects the post-fallback quota state.
 				const binPath = getMaestroPBinPath();
 				if (!binPath) return;
+				const explicitConfigDir = getStoredExplicitConfigDir(configDirKey);
 				const snapshot = await sampleClaudeUsage({
 					binPath,
-					configDir: configDirKey,
+					...(explicitConfigDir === true ? { configDir: configDirKey } : { configDirKey }),
+					explicitConfigDir,
 				});
 				if (snapshot) {
 					setClaudeUsageSnapshot(snapshot);
@@ -1142,16 +1183,12 @@ app
 					...(result.reason ? { reason: result.reason } : {}),
 				};
 			},
-			getTargetOutput: async (agentId, since) => {
-				// Best-effort: the newest history entry the target wrote after the
-				// dispatch was armed. History is per agent (entries carry no tabId),
-				// so the timestamp floor is the correlation we have - the tab handle
-				// in the callback prompt is how the caller reads the real transcript.
+			getTargetOutput: async (agentId, since, scope) => {
+				// Best-effort: the newest history entry the dispatched TAB wrote after
+				// the dispatch was armed. History is per agent, so an unscoped pick
+				// returned another tab's turn (#2220).
 				const entries = await getHistoryManager().getEntries(agentId);
-				const candidate = entries
-					.filter((entry) => entry.timestamp >= since)
-					.sort((a, b) => b.timestamp - a.timestamp)[0];
-				return candidate?.fullResponse || candidate?.summary || undefined;
+				return selectDispatchTargetOutput(entries, since, scope);
 			},
 			logger: {
 				info: (msg, context) => logger.info(msg, context ?? 'DispatchCallback'),
@@ -1305,6 +1342,12 @@ app
 					: { kind: 'jump-session', sessionId: notice.sessionId },
 			});
 		});
+
+		// Presence signals (lock/unlock, suspend/resume, idle time) for the
+		// presence.return / presence.leave triggers. Installed before the engine
+		// so its first session init can subscribe. The monitor stays inert -
+		// no listeners, no idle polling - until a presence subscription exists.
+		installCuePresenceProvider(createPowerMonitorPresenceProvider(powerMonitor));
 
 		// Initialize Cue Engine for event-driven automation
 		const cueHealthToastAt = new Map<string, number>();
@@ -1614,6 +1657,11 @@ app
 						if (delivered) cueHealthToastAt.set(payload.sessionId, now);
 					}
 				}
+				// A subscription failing N runs in a row. The engine emits this at
+				// most twice per streak, so no coalescing is needed here. Same
+				// always-mounted channel, so it lands with the Cue modal closed.
+				const streakToast = failureStreakToast(payload);
+				if (streakToast) emitCueNotifyToast(mainWindow, streakToast);
 				// Push activity updates to renderer (and web-desktop bridge clients)
 				if (data) {
 					safeSend('cue:activityUpdate', data);
@@ -1641,6 +1689,15 @@ app
 			// next time Cue is enabled, without an app restart.
 			getCueHistoryRetentionDays: () =>
 				store.get('cueHistoryRetentionDays', DEFAULT_CUE_HISTORY_RETENTION_DAYS),
+			// One engine per data directory. The lease lives beside cue.db;
+			// `ownsDataDirectory` is only consulted when `probeProcess` is
+			// inconclusive (`'unknown'`), since `dev:prod-data` shares the
+			// directory without holding Electron's single-instance lock.
+			engineLease: createCueEngineLease({
+				lockPath: path.join(app.getPath('userData'), 'cue-engine.lock'),
+				version: app.getVersion(),
+				ownsDataDirectory: () => app.hasSingleInstanceLock(),
+			}),
 		});
 
 		// Configure Cue telemetry submitter. Reads installationId / encore flags
@@ -3193,6 +3250,12 @@ app
 		// our actual port/token.
 		await ensureCliServer(cliServerDeps);
 
+		// A Persistent Web Link that was live when Maestro last ran (quit,
+		// crash, or update restart) comes back on, at the same URL. Without
+		// this the link reads as "off" after every update. Its own failure is
+		// logged inside; it must not stop the rest of startup.
+		await restorePersistentLiveMode(cliServerDeps);
+
 		// Start settings file watcher for external changes (e.g., maestro-cli settings set)
 		settingsWatcher.start();
 
@@ -3205,6 +3268,11 @@ app
 			}
 		});
 
+		// Turns that were waiting on their provider across a sleep can come back
+		// holding a dead connection and never finish. The guard watches them after
+		// wake and fails the silent ones so Agent Resilience resends them.
+		const wakeStallGuard = processManager ? createWakeStallGuard({ processManager, logger }) : null;
+
 		// The main process is the only place that can measure a sleep gap: the
 		// renderer is frozen through the whole suspend and its Page Visibility
 		// state never changes, so a renderer-side `Date.now()` span silently
@@ -3212,6 +3280,7 @@ app
 		powerMonitor.on('suspend', () => {
 			logger.info('System suspending', 'PowerMonitor');
 			noteSystemSuspend();
+			wakeStallGuard?.noteSuspend();
 		});
 
 		// Listen for system resume (after sleep/suspend) and notify renderer
@@ -3223,6 +3292,7 @@ app
 				`System resumed from sleep/suspend (slept ${Math.round(sleptMs / 1000)}s)`,
 				'PowerMonitor'
 			);
+			wakeStallGuard?.noteResume(sleptMs);
 			// Broadcast: every window runs its own Auto Run timers, so a secondary
 			// window must hear about the sleep too.
 			for (const win of BrowserWindow.getAllWindows()) {

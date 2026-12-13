@@ -427,6 +427,9 @@ const mockMaestro = {
 		getClaudeUsageAccountKeys: vi.fn().mockResolvedValue([]),
 		getCodexUsageSnapshots: vi.fn().mockResolvedValue({}),
 		getCodexUsageAccountKeys: vi.fn().mockResolvedValue([]),
+		getProviderAccounts: vi.fn().mockResolvedValue([]),
+		resolveAccountDir: vi.fn().mockResolvedValue(null),
+		carryProviderSession: vi.fn().mockResolvedValue('shared'),
 		getKnownAuthDirs: vi.fn().mockResolvedValue({ claudeConfigDirs: [], codexHomes: [] }),
 		refreshClaudeUsageSnapshots: vi.fn().mockResolvedValue({ refreshed: 0 }),
 		refreshCodexUsageSnapshots: vi.fn().mockResolvedValue({ refreshed: 0 }),
@@ -505,6 +508,8 @@ const mockMaestro = {
 		unwatchFolder: vi.fn(),
 		readFolder: vi.fn().mockResolvedValue({ success: true, files: [] }),
 		listDocs: vi.fn().mockResolvedValue({ success: true, files: [] }),
+		saveRestartResume: vi.fn().mockResolvedValue(0),
+		takeRestartResume: vi.fn().mockResolvedValue([]),
 	},
 	playbooks: {
 		list: vi.fn().mockResolvedValue({ success: true, playbooks: [] }),
@@ -812,11 +817,12 @@ const mockMaestro = {
 			max_concurrent: 1,
 			queue_size: 512,
 		}),
-		saveSettings: vi.fn().mockResolvedValue({ writtenRoots: [] }),
+		saveSettings: vi.fn().mockResolvedValue({ writtenRoots: [], failedRoots: [] }),
 		getStatus: vi.fn().mockResolvedValue([]),
 		getActiveRuns: vi.fn().mockResolvedValue([]),
 		getActivityLog: vi.fn().mockResolvedValue([]),
 		getEventCount: vi.fn().mockResolvedValue(0),
+		getLeaseBlockedReason: vi.fn().mockResolvedValue(null),
 		enable: vi.fn().mockResolvedValue(undefined),
 		disable: vi.fn().mockResolvedValue(undefined),
 		setActive: vi.fn().mockResolvedValue(undefined),
@@ -879,6 +885,12 @@ const mockMaestro = {
 	// override this with their own resolved value.
 	tabNaming: {
 		generateTabName: vi.fn().mockResolvedValue(null),
+	},
+	// Terminal scrollback persistence. No saved snapshot by default.
+	terminalScrollback: {
+		save: vi.fn().mockResolvedValue(true),
+		load: vi.fn().mockResolvedValue(null),
+		prune: vi.fn().mockResolvedValue(0),
 	},
 	// Synchronous platform string (replaces async os.getPlatform IPC)
 	platform: 'darwin',

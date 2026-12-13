@@ -148,7 +148,7 @@ export { usePagination } from './usePagination';
 export type { UsePaginationResult } from './usePagination';
 
 // ResizeObserver-backed element width, for JS-computed layout
-export { useElementWidth, useFreeHeightInFlexColumn } from './useElementWidth';
+export { useElementSize, useElementWidth, useFreeHeightInFlexColumn } from './useElementWidth';
 
 // Composer rects the toast stack lifts itself above
 export { useToastAvoidZone, useToastAvoidZoneStore, toastBottomInset } from './useToastAvoidZone';
@@ -173,6 +173,7 @@ export { useIdleNotification } from './useIdleNotification';
 
 // Deferred update-restart (installs downloaded update on idle transition)
 export { useRestartWhenIdle } from './useRestartWhenIdle';
+export { useAutoInstallUpdates } from './useAutoInstallUpdates';
 
 // Responsive viewport breakpoint (drives drawer-mode sidebars on narrow widths)
 export { useViewportBreakpoint } from './useViewportBreakpoint';
@@ -181,3 +182,7 @@ export type { Breakpoint } from './useViewportBreakpoint';
 // Per-window panel-collapse state (reads/persists left/right panel collapse
 // through window.maestro.windows.*, keyed per-window not as a global setting)
 export { useWindowState } from './useWindowState';
+
+// Folds the Left Bar and Right Bar while Design Mode is up in a browser tab,
+// then brings back only what it closed (rules in utils/sidePanelCollapse.ts)
+export { useDesignModePanelCollapse } from './useDesignModePanelCollapse';

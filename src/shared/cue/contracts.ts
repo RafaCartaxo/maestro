@@ -5,6 +5,7 @@
  */
 
 import type { EffortLevel, ModelTier } from '../modelTiers';
+import type { CueFailureStreak } from './failure-streak';
 
 /** Days of the week for scheduled triggers */
 export type CueScheduleDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
@@ -33,6 +34,8 @@ export type CueEventType =
 	| 'github.label'
 	| 'task.pending'
 	| 'cli.trigger'
+	| 'presence.return'
+	| 'presence.leave'
 	| 'webhook.received';
 
 /** All valid event type values */
@@ -48,8 +51,13 @@ export const CUE_EVENT_TYPES: CueEventType[] = [
 	'github.label',
 	'task.pending',
 	'cli.trigger',
+	'presence.return',
+	'presence.leave',
 	'webhook.received',
 ];
+
+/** Default `away_minutes` for `presence.*` subscriptions that omit it. */
+export const DEFAULT_PRESENCE_AWAY_MINUTES = 10;
 
 /**
  * Per-subscription config for `webhook.received` triggers.
@@ -206,6 +214,19 @@ export interface CueSubscription {
 	 *  a failure. Completed runs always self-destruct regardless of this flag.
 	 *  Only meaningful for `time.once`. */
 	self_destruct_on_failure?: boolean;
+	/** How long the user must have been away from the machine for a
+	 *  `presence.*` subscription to count it as an absence. For
+	 *  `presence.return` it is the minimum absence that fires on return (so a
+	 *  coffee break does not); for `presence.leave` it is how long after the
+	 *  user stops using the machine the event fires. Minutes, >= 1. Defaults
+	 *  to {@link DEFAULT_PRESENCE_AWAY_MINUTES}. Ignored by other event types. */
+	away_minutes?: number;
+	/** `presence.return` only. `0` / omitted fires on the very first sign of
+	 *  use after the absence. A positive value waits that many minutes after
+	 *  the return and fires only if the user is still there, so a quick
+	 *  unlock-glance-lock does not fire and bursty return activity collapses
+	 *  into one event. Minutes, >= 0. */
+	settle_minutes?: number;
 	/** Toast notification config for `action: 'notify'` subscriptions.
 	 *  Required when `action === 'notify'`. See {@link CueNotifyConfig}. */
 	notify?: CueNotifyConfig;
@@ -358,6 +379,20 @@ export interface CueSettings {
 	timeout_minutes: number;
 	timeout_on_fail: 'break' | 'continue';
 	max_concurrent: number;
+	/**
+	 * Opt-in separate lane for `action: command` runs (1-10). When set, command
+	 * runs are counted against this cap on their own per-agent counter, and
+	 * `max_concurrent` covers only the remaining (agent prompt and notify)
+	 * runs, so a long agent prompt cannot delay a shell job that must start on
+	 * time.
+	 *
+	 * Unset (the default) keeps commands in the shared `max_concurrent` slots.
+	 * In memory the key is ABSENT when off, never `undefined`: the settings
+	 * block is dumped back to YAML and js-yaml refuses an `undefined` value.
+	 * `0` is accepted in YAML and from the Settings panel as an explicit "off";
+	 * the normalizer drops it, and `saveSettings` treats it as a clear.
+	 */
+	max_concurrent_commands?: number;
 	queue_size: number;
 	/**
 	 * When multiple agents share the same projectRoot, the config is otherwise
@@ -391,6 +426,34 @@ export interface CueSettings {
 	 * ordinary security-flavored text such as "stop logging the bearer token".
 	 */
 	susfactor_threshold?: number;
+	/**
+	 * Consecutive failed (or timed-out) runs of one subscription before it
+	 * reads as failing: a red toast names the subscription and agent, and the
+	 * dashboard and `cue list` show it as failing until a run succeeds. A
+	 * second alert fires at ten times this count; nothing more until recovery.
+	 * `0` turns the alert off.
+	 *
+	 * Defaults to 3 (`DEFAULT_CUE_FAILURE_ALERT_THRESHOLD`).
+	 */
+	failure_alert_threshold?: number;
+}
+
+/** Highest accepted `settings.max_concurrent_commands`. */
+export const MAX_CUE_CONCURRENT_COMMANDS = 10;
+
+/**
+ * The command-lane cap a raw `settings.max_concurrent_commands` value turns
+ * on, or `undefined` when it leaves the lane off: unset, `0`, or anything that
+ * is not an integer in 1..`MAX_CUE_CONCURRENT_COMMANDS`. An invalid value
+ * falls back to the shared-slot behavior instead of a lane that never admits.
+ */
+export function resolveCommandLaneCap(raw: unknown): number | undefined {
+	return typeof raw === 'number' &&
+		Number.isInteger(raw) &&
+		raw >= 1 &&
+		raw <= MAX_CUE_CONCURRENT_COMMANDS
+		? raw
+		: undefined;
 }
 
 /** Default Cue settings */
@@ -401,7 +464,34 @@ export const DEFAULT_CUE_SETTINGS: CueSettings = {
 	queue_size: 512,
 	susfactor_enabled: true,
 	susfactor_threshold: 0.95,
+	failure_alert_threshold: 3,
 };
+
+/**
+ * Drop the settings that belong to ONE cue.yaml from a settings object, so the
+ * Settings -> Encore Features -> Maestro Cue panel neither reads nor writes
+ * them. That panel reads the first agent's settings and saves the whole object
+ * into EVERY cue.yaml, so a per-root value carried through it would overwrite
+ * every other project's own choice:
+ * - `owner_agent_id` names an agent at that root only (a broadcast owner flags
+ *   every other project with a bogus ownership warning).
+ * - `failure_alert_threshold` is a per-project choice the panel does not show
+ *   (a broadcast would replace one project's `0` opt-out with another's `3`).
+ */
+export function withoutPerRootCueSettings(settings: CueSettings): CueSettings {
+	const { owner_agent_id: _owner, failure_alert_threshold: _threshold, ...global } = settings;
+	return global;
+}
+
+/**
+ * Result of saving the global Cue settings to every known cue.yaml.
+ * `writtenRoots` empty and `failedRoots` empty: there was no cue.yaml to write.
+ * A root in `failedRoots` kept its old settings on disk and in memory.
+ */
+export interface CueSaveSettingsResult {
+	writtenRoots: string[];
+	failedRoots: string[];
+}
 
 /** Top-level Cue configuration */
 export interface CueConfig {
@@ -476,6 +566,10 @@ export interface CueSessionStatus {
 	 *  projectRoot) or unresolvable (owner_agent_id matches no agent). The
 	 *  dashboard renders a red indicator with this text as the tooltip. */
 	ownershipWarning?: string;
+	/** Subscriptions on this agent whose consecutive-failure streak reached the
+	 *  alert threshold. Omitted when none are failing. The dashboard shows the
+	 *  agent as Failing (red) instead of Active while this is non-empty. */
+	failingSubscriptions?: CueFailureStreak[];
 }
 
 /** Session data with subscriptions for the Cue graph visualization */

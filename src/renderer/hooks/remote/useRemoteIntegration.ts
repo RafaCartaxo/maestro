@@ -22,12 +22,17 @@ import {
 import { logger } from '../../utils/logger';
 import { buildQueuedMessageItem } from '../../services/queuedPrompt';
 import { runCrossAgentAsk } from '../../services/crossAgentAsk';
+import { runRemoteSideQuestion } from '../../services/sideQuestion';
 import { runRemoteSnoozeCommand } from '../../services/snoozeActions';
 import { reopenClosedTabInAgent } from '../../services/reopenClosedTab';
 import { runRemoteSteeringCommand } from '../../services/autoRunSteering';
 import { runRemoteDiffReviewCommand } from '../../services/diffReview';
+import { runRemoteFileReviewCommand } from '../../services/fileReview';
+import { runRemoteDesignPickCommand } from '../../services/designModePick';
 import type { DiffReviewCommandResult } from '../../../shared/diffReviewCommands';
 import type { SnoozeCommandResult } from '../../../shared/snoozeCommands';
+import type { AccountCommandResult } from '../../../shared/agentAccountCommands';
+import { runRemoteAccountCommand } from '../../services/agentAccountCommands';
 import type { ReopenClosedTabResult } from '../../../shared/reopenClosedTab';
 import type { SteeringCommandResult } from '../../../shared/autoRunSteeringCommands';
 import { recordAgentDelegation } from '../../services/agentDelegation';
@@ -759,7 +764,22 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 
 		const unsubscribeCrossAgentAsk = window.maestro.process.onRemoteCrossAgentAsk(
 			(request, responseChannel) => {
-				void runCrossAgentAsk(request)
+				// `ask --btw` rides the same wire but forks the target's tab instead of
+				// consulting it, exactly as a typed `/btw` in that tab would.
+				const run = request.sideQuestion
+					? runRemoteSideQuestion({
+							targetSessionId: request.targetSessionId,
+							question: request.question,
+							tabId: request.targetTabId,
+						}).then((outcome) => ({
+							success: outcome.success,
+							answer: outcome.answer,
+							error: outcome.error,
+							targetAgentName: outcome.agentName,
+							targetTabId: outcome.tabId,
+						}))
+					: runCrossAgentAsk(request);
+				void run
 					.then((result) => {
 						window.maestro.process.sendRemoteCrossAgentAskResponse(responseChannel, result);
 					})
@@ -994,6 +1014,18 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 			}
 		);
 
+		// `maestro-cli account` - list provider accounts, or switch the agent to one.
+		// The service decides; this only relays the answer back to the waiting caller.
+		const unsubscribeAccountCommand = window.maestro.process.onRemoteAccountCommand(
+			(request, responseChannel) => {
+				const reply = (result: AccountCommandResult) =>
+					window.maestro.process.sendRemoteAccountCommandResponse(responseChannel, result);
+				runRemoteAccountCommand(request).then(reply, (error: unknown) =>
+					reply({ success: false, error: error instanceof Error ? error.message : String(error) })
+				);
+			}
+		);
+
 		// Handle remote reorder tab from web interface
 		const unsubscribeReorderTab = window.maestro.process.onRemoteReorderTab(
 			(sessionId: string, fromIndex: number, toIndex: number) => {
@@ -1215,6 +1247,7 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 			unsubscribeStarTab();
 			unsubscribeReopenClosedTab();
 			unsubscribeSnoozeCommand();
+			unsubscribeAccountCommand();
 			unsubscribeReorderTab();
 			unsubscribeToggleBookmark();
 			unsubscribeEnqueueCommand();
@@ -1802,19 +1835,24 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 		};
 	}, []);
 
-	// Handle a remote Git Diff review verb (`maestro-cli diff-review`). The
-	// pending comments are this renderer's state (the viewer draws them), so
-	// every verb is answered here, through the same service the viewer's Send
-	// Review and Edit in Composer buttons call.
+	// Handle a remote review verb: `maestro-cli diff-review` (Git Diff viewer)
+	// or `maestro-cli file-review` (File Preview line comments, which name a
+	// `file`). The pending comments are this renderer's state (the views draw
+	// them), so every verb is answered here, through the same service the
+	// views' Send Review and Edit in Composer buttons call.
 	useEffect(() => {
 		const unsubscribe = window.maestro.process.onRemoteDiffReviewCommand(
 			(request, responseChannel) => {
 				const reply = (result: DiffReviewCommandResult) =>
 					window.maestro.process.sendRemoteDiffReviewCommandResponse(responseChannel, result);
-				runRemoteDiffReviewCommand(request)
+				const { file } = request;
+				(file
+					? runRemoteFileReviewCommand({ ...request, file })
+					: runRemoteDiffReviewCommand(request)
+				)
 					.then(reply)
 					.catch((error) => {
-						logger.error('[useRemoteIntegration] Diff review command failed', undefined, error);
+						logger.error('[useRemoteIntegration] Review command failed', undefined, error);
 						reply({
 							success: false,
 							error: error instanceof Error ? error.message : String(error),
@@ -1826,6 +1864,16 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 			unsubscribe();
 		};
 	}, []);
+
+	// Handle a remote Design Mode chip verb (`maestro-cli browser-picks`): list
+	// the chips waiting in an agent's composer, or take one off. The chips are
+	// this renderer's state (the composer draws them), so the service answers
+	// from the live store, through the same remover the chip's X calls. The
+	// preload sends the answer back, a throw included.
+	useEffect(
+		() => window.maestro.process.onRemoteDesignPickCommand?.(runRemoteDesignPickCommand),
+		[]
+	);
 
 	// Handle a remote Auto Run steering verb (`maestro-cli steer-auto-run`). The
 	// notes are this renderer's state and its run loop is what reads them, so

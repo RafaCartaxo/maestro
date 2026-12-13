@@ -230,6 +230,55 @@ subscriptions:
 			expect(result!.settings.timeout_on_fail).toBe('break');
 			expect(result!.settings.max_concurrent).toBe(1);
 			expect(result!.settings.queue_size).toBe(512);
+			expect(result!.settings.failure_alert_threshold).toBe(3);
+			expect('max_concurrent_commands' in result!.settings).toBe(false);
+		});
+
+		it('omits max_concurrent_commands unless it is a valid opt-in', () => {
+			const load = (settingsYaml: string) => {
+				mockExistsSync.mockReturnValue(true);
+				mockReadFileSync.mockReturnValue(`
+subscriptions:
+  - name: minimal
+    event: time.heartbeat
+    prompt: Do stuff
+    interval_minutes: 5
+${settingsYaml}`);
+				return loadCueConfig('/projects/test')!.settings;
+			};
+
+			expect('max_concurrent_commands' in load('settings:\n  max_concurrent_commands: 0\n')).toBe(
+				false
+			);
+			expect('max_concurrent_commands' in load('settings:\n  max_concurrent_commands: 11\n')).toBe(
+				false
+			);
+			expect(load('settings:\n  max_concurrent_commands: 6\n').max_concurrent_commands).toBe(6);
+		});
+
+		it('keeps a valid failure_alert_threshold and falls back on an invalid one', () => {
+			mockExistsSync.mockReturnValue(true);
+			mockReadFileSync.mockReturnValue(`
+subscriptions:
+  - name: test-sub
+    event: time.heartbeat
+    prompt: Do stuff
+    interval_minutes: 5
+settings:
+  failure_alert_threshold: 0
+`);
+			expect(loadCueConfig('/projects/test')!.settings.failure_alert_threshold).toBe(0);
+
+			mockReadFileSync.mockReturnValue(`
+subscriptions:
+  - name: test-sub
+    event: time.heartbeat
+    prompt: Do stuff
+    interval_minutes: 5
+settings:
+  failure_alert_threshold: -4
+`);
+			expect(loadCueConfig('/projects/test')!.settings.failure_alert_threshold).toBe(3);
 		});
 
 		it('defaults enabled to true when not specified', () => {
@@ -1103,6 +1152,25 @@ subscriptions:
 			);
 		});
 
+		it.each([0, 1, 6, 10])('accepts max_concurrent_commands of %p (0 means off)', (value) => {
+			const result = validateCueConfig({
+				subscriptions: [],
+				settings: { max_concurrent_commands: value },
+			});
+			expect(result.valid).toBe(true);
+		});
+
+		it.each([-1, 11, 1.5, '6'])('rejects max_concurrent_commands of %p', (value) => {
+			const result = validateCueConfig({
+				subscriptions: [],
+				settings: { max_concurrent_commands: value },
+			});
+			expect(result.valid).toBe(false);
+			expect(result.errors).toEqual(
+				expect.arrayContaining([expect.stringContaining('max_concurrent_commands')])
+			);
+		});
+
 		it('rejects max_concurrent above 10', () => {
 			const result = validateCueConfig({
 				subscriptions: [],
@@ -1159,6 +1227,25 @@ subscriptions:
 			const result = validateCueConfig({
 				subscriptions: [],
 				settings: { queue_size: 0 },
+			});
+			expect(result.valid).toBe(true);
+		});
+
+		it.each([-1, 1.5, 1001, 'three'])('rejects failure_alert_threshold of %s', (value) => {
+			const result = validateCueConfig({
+				subscriptions: [],
+				settings: { failure_alert_threshold: value },
+			});
+			expect(result.valid).toBe(false);
+			expect(result.errors).toEqual(
+				expect.arrayContaining([expect.stringContaining('failure_alert_threshold')])
+			);
+		});
+
+		it.each([0, 3, 1000])('accepts failure_alert_threshold of %s', (value) => {
+			const result = validateCueConfig({
+				subscriptions: [],
+				settings: { failure_alert_threshold: value },
 			});
 			expect(result.valid).toBe(true);
 		});

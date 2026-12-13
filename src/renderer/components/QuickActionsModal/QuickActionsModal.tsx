@@ -826,6 +826,7 @@ export const QuickActionsModal = memo(function QuickActionsModal(props: QuickAct
 				usageDashboard: shortcuts.usageDashboard,
 				agentSessions: shortcuts.agentSessions,
 				openMemoryViewer: shortcuts.openMemoryViewer,
+				switchAccount: shortcuts.switchAccount,
 				executionQueue: shortcuts.executionQueue,
 				editLastQueuedMessage: shortcuts.editLastQueuedMessage,
 				openSymphony: shortcuts.openSymphony,
@@ -946,6 +947,7 @@ export const QuickActionsModal = memo(function QuickActionsModal(props: QuickAct
 			newGroupChatShortcut: shortcuts.newGroupChat,
 			killShortcut: shortcuts.killInstance,
 			moderatorOnlyShortcut: shortcuts.toggleGroupChatModeratorOnly,
+			toggleUnreadShortcut: tabShortcuts?.toggleTabUnread,
 		}),
 		...buildDebugCommands({
 			activeSession,

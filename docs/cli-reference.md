@@ -257,12 +257,14 @@ no unread - and prints the answer on stdout. `dispatch` hands over WORK: the pro
 in a real tab, so it appears mid-conversation in whatever the user has open with that
 agent, and you get a tab id back instead of an answer.
 
-| Option                | Description                                                                                                                                                                            | Default |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `--from <agent-id>`   | Your own agent id. Names the consult on the target, keeps continuity across repeat asks, forwards your working directory so it can read your project, and lets Stop cancel the consult | -       |
-| `--with-context`      | Forward your current transcript as context. Off by default: ask sends a self-contained question in a fresh context                                                                     | -       |
-| `--timeout <seconds>` | How long to wait for the answer (min 10, max 3600)                                                                                                                                     | 600     |
-| `--json`              | Output the answer as JSON                                                                                                                                                              | -       |
+| Option                | Description                                                                                                                                                                                                                                | Default |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `--from <agent-id>`   | Your own agent id. Names the consult on the target, keeps continuity across repeat asks, forwards your working directory so it can read your project, and lets Stop cancel the consult                                                     | -       |
+| `--with-context`      | Forward your current transcript as context. Off by default: ask sends a self-contained question in a fresh context                                                                                                                         | -       |
+| `--btw`               | Ask a side question (`/btw`) instead: answered from a throwaway fork of the agent's tab conversation, runs even while that tab is busy, and is never written to it. Claude Code agents only; the answer also shows on that tab's /btw card | -       |
+| `--tab <tab-id>`      | With --btw: the AI tab whose conversation to fork (default: its active tab)                                                                                                                                                                | -       |
+| `--timeout <seconds>` | How long to wait for the answer (min 10, max 3600)                                                                                                                                                                                         | 600     |
+| `--json`              | Output the answer as JSON                                                                                                                                                                                                                  | -       |
 
 ```bash
 # Ask another agent how it solved something, from inside your own turn
@@ -453,13 +455,14 @@ Start, message, and inspect group chats in the desktop app
 
 Create a group chat and send its moderator the opening message
 
-| Option                      | Description                                                                       | Default |
-| --------------------------- | --------------------------------------------------------------------------------- | ------- |
-| `-p, --participant <agent>` | Participant agent ID or name (repeatable; at least one)                           | `[]`    |
-| `--moderator <agent-type>`  | Moderator agent type (e.g. claude-code); defaults to the first participant's type | -       |
-| `-m, --message <text>`      | Opening message for the moderator (defaults to the name)                          | -       |
-| `--message-file <path>`     | Read the opening message from a file                                              | -       |
-| `--json`                    | Output as JSON (for scripting)                                                    | -       |
+| Option                        | Description                                                                        | Default |
+| ----------------------------- | ---------------------------------------------------------------------------------- | ------- |
+| `-p, --participant <agent>`   | Participant agent ID or name (repeatable; at least one)                            | `[]`    |
+| `--moderator <agent-type>`    | Moderator agent type (e.g. claude-code); defaults to the first participant's type  | -       |
+| `--moderator-ssh-remote <id>` | Run the moderator on this SSH remote (ID or unique prefix) instead of this machine | -       |
+| `-m, --message <text>`        | Opening message for the moderator (defaults to the name)                           | -       |
+| `--message-file <path>`       | Read the opening message from a file                                               | -       |
+| `--json`                      | Output as JSON (for scripting)                                                     | -       |
 
 ## `maestro-cli group-chat send <chat> [message]`
 
@@ -513,6 +516,22 @@ Archive a group chat (stops its moderator and participants); --restore brings it
 | `--restore` | Unarchive the chat instead     | -       |
 | `--json`    | Output as JSON (for scripting) | -       |
 
+## `maestro-cli group-chat unread <chat>`
+
+Mark a group chat unread (the red dot on its Left Bar row)
+
+| Option   | Description                    | Default |
+| -------- | ------------------------------ | ------- |
+| `--json` | Output as JSON (for scripting) | -       |
+
+## `maestro-cli group-chat read <chat>`
+
+Clear a group chat's unread dot
+
+| Option   | Description                    | Default |
+| -------- | ------------------------------ | ------- |
+| `--json` | Output as JSON (for scripting) | -       |
+
 ## `maestro-cli open-file <file-path>`
 
 Open a file as a preview tab in the Maestro desktop app (audio and video play in the floating media player instead; an http(s) URL to an MP4 or audio file streams in the player; a folder is revealed in the Files panel)
@@ -525,6 +544,18 @@ Open a file as a preview tab in the Maestro desktop app (audio and video play in
 | `--no-switch`      | Don't switch to the target agent, but still activate the tab there                                        | -       |
 | `--queue`          | Audio/video only: add to the media player queue and show the player without starting playback             | -       |
 | `--json`           | Output as JSON (for scripting)                                                                            | -       |
+
+## `maestro-cli open-visualization <path>`
+
+Open a Codex visualize fragment in the system browser as a standalone page (Codex's own shell around the sandboxed frame), as the inline frame's Open in browser button does
+
+| Option                | Description                                                                                                                                 | Default |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `-a, --agent <id>`    | Agent whose CODEX_HOME supplies the visualize plugin (defaults to the agent owning this shell, else the path's owning agent, else ~/.codex) | -       |
+| `--title <title>`     | Page title (default: from the file name, as render.py titles it)                                                                            | -       |
+| `-o, --output <file>` | Write the page here instead of the default temp file (~ expanded)                                                                           | -       |
+| `--no-open`           | Only write the page; do not open a browser                                                                                                  | -       |
+| `--json`              | Output as JSON (for scripting)                                                                                                              | -       |
 
 ## `maestro-cli open-graph [paths]`
 
@@ -595,16 +626,39 @@ Close a browser tab in the Maestro desktop app (owning agent resolved by tab ID)
 
 ## `maestro-cli browser-pick <tab>`
 
-Add an element of a browser tab to the agent's message, as Design Mode does (tab: id from open-browser, or browser:N)
+Add an element or a region of a browser tab to the agent's message, as Design Mode does (tab: id from open-browser, or browser:N)
 
-| Option                 | Description                                             | Default |
-| ---------------------- | ------------------------------------------------------- | ------- |
-| `-s, --selector <css>` | CSS selector of the element (the first match is used)   | -       |
-| `--note <text>`        | Note added under the element, as typed in the pick card | -       |
-| `-a, --agent <id>`     | Agent that owns the tab (defaults to active)            | -       |
-| `--background`         | Add it without switching the view to the AI tab         | -       |
-| `--focus`              | Switch to the AI tab the element lands in (default)     | -       |
-| `--json`               | Output as JSON (for scripting)                          | -       |
+| Option                 | Description                                           | Default |
+| ---------------------- | ----------------------------------------------------- | ------- |
+| `-s, --selector <css>` | CSS selector of the element (the first match is used) | -       |
+| `--rect <x,y,w,h>`     | Pick a region: x,y,width,height in viewport CSS px    | -       |
+| `--note <text>`        | Note added under the pick, as typed in the pick card  | -       |
+| `-a, --agent <id>`     | Agent that owns the tab (defaults to active)          | -       |
+| `--background`         | Add it without switching the view to the AI tab       | -       |
+| `--focus`              | Switch to the AI tab the pick lands in (default)      | -       |
+| `--queue`              | Queue it as its own message instead of a chip         | -       |
+| `--json`               | Output as JSON (for scripting)                        | -       |
+
+## `maestro-cli browser-picks`
+
+List the Design Mode chips waiting in an agent's composer, edit one's note, or remove one
+
+| Option              | Description                                               | Default |
+| ------------------- | --------------------------------------------------------- | ------- |
+| `-a, --agent <id>`  | Agent whose composer holds the chips (defaults to active) | -       |
+| `--edit <pickId>`   | Replace this chip's note (with --note)                    | -       |
+| `--note <text>`     | The new note for --edit (an empty string clears it)       | -       |
+| `--remove <pickId>` | Remove this chip (id from the list, or from browser-pick) | -       |
+| `--json`            | Output as JSON (for scripting)                            | -       |
+
+## `maestro-cli browser-viewport <tab> [preset]`
+
+Set or read the width a browser tab shows its page at (preset: fit, desktop, laptop, tablet, phone; omit to read). tab: id from open-browser, or browser:N
+
+| Option             | Description                                  | Default |
+| ------------------ | -------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent that owns the tab (defaults to active) | -       |
+| `--json`           | Output as JSON (for scripting)               | -       |
 
 ## `maestro-cli open-terminal`
 
@@ -653,6 +707,17 @@ Refresh the file tree in the Maestro desktop app (never moves the view)
 | `-a, --agent <id>` | Target agent by ID (defaults to active)                                   | -       |
 | `--background`     | Accepted and ignored: this refresh never moves the view or shows a notice | -       |
 | `--json`           | Output as JSON (for scripting)                                            | -       |
+
+## `maestro-cli files-root [directory]`
+
+Show or set which directory an agent's Files panel lists: its working directory or one of its Additional Directories (view only; never moves the view)
+
+| Option             | Description                                                              | Default |
+| ------------------ | ------------------------------------------------------------------------ | ------- |
+| `-a, --agent <id>` | Target agent by ID (defaults to active)                                  | -       |
+| `--main`           | Show the working directory again                                         | -       |
+| `--background`     | Accepted and ignored: this switch never moves the view or shows a notice | -       |
+| `--json`           | Output as JSON (for scripting)                                           | -       |
 
 ## `maestro-cli refresh-auto-run`
 
@@ -850,6 +915,77 @@ Discard every pending comment
 ## `maestro-cli diff-review send`
 
 Send every current comment to the agent as one queued prompt
+
+| Option             | Description                                                        | Default |
+| ------------------ | ------------------------------------------------------------------ | ------- |
+| `-a, --agent <id>` | Agent to send the review to                                        | -       |
+| `--compose`        | Put the review in the agent's message box instead of sending it    | -       |
+| `--background`     | Deliver without switching the view (the default)                   | -       |
+| `--focus`          | Take the user to the agent, as the Send Review button does         | -       |
+| `--json`           | Output what was sent, what was left behind, and the prompt as JSON | -       |
+
+## `maestro-cli file-review`
+
+Pin review comments to lines of a file and send them to an agent as one review
+
+## `maestro-cli file-review list <file>`
+
+Show the pending comments on a file, flagging any whose lines changed since
+
+| Option             | Description                                                      | Default |
+| ------------------ | ---------------------------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent the review goes to                                         | -       |
+| `--background`     | Accepted and ignored: listing comments changes nothing on screen | -       |
+| `--focus`          | Accepted and ignored: listing comments changes nothing on screen | -       |
+| `--json`           | Output as JSON                                                   | -       |
+
+## `maestro-cli file-review add <file> <lines> <comment>`
+
+Pin a comment to lines of a file (lines: 12 or 12-14), quoting them from disk
+
+| Option             | Description                                             | Default |
+| ------------------ | ------------------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent the review goes to                                | -       |
+| `--background`     | Accepted and ignored: adding a comment raises no notice | -       |
+| `--focus`          | Accepted and ignored: adding a comment raises no notice | -       |
+| `--json`           | Output the new comment as JSON                          | -       |
+
+## `maestro-cli file-review edit <file> <comment-id> <comment>`
+
+Reword a pending comment, keeping its id and lines (accepts a unique id prefix)
+
+| Option             | Description                                              | Default |
+| ------------------ | -------------------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent the review goes to                                 | -       |
+| `--background`     | Accepted and ignored: editing a comment raises no notice | -       |
+| `--focus`          | Accepted and ignored: editing a comment raises no notice | -       |
+| `--json`           | Output the updated comment as JSON                       | -       |
+
+## `maestro-cli file-review remove <file> <comment-id>`
+
+Drop one pending comment (accepts a unique id prefix)
+
+| Option             | Description                                               | Default |
+| ------------------ | --------------------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent the review goes to                                  | -       |
+| `--background`     | Accepted and ignored: removing a comment raises no notice | -       |
+| `--focus`          | Accepted and ignored: removing a comment raises no notice | -       |
+| `--json`           | Output the removed comment as JSON                        | -       |
+
+## `maestro-cli file-review clear <file>`
+
+Discard every pending comment on a file
+
+| Option             | Description                                       | Default |
+| ------------------ | ------------------------------------------------- | ------- |
+| `-a, --agent <id>` | Agent the review goes to                          | -       |
+| `--background`     | Accepted and ignored: discarding raises no notice | -       |
+| `--focus`          | Accepted and ignored: discarding raises no notice | -       |
+| `--json`           | Output as JSON                                    | -       |
+
+## `maestro-cli file-review send <file>`
+
+Send every current comment on a file to the agent as one queued prompt
 
 | Option             | Description                                                        | Default |
 | ------------------ | ------------------------------------------------------------------ | ------- |
@@ -1102,13 +1238,14 @@ Director's Notes: unified history and AI synopsis
 
 Show unified history across all agents
 
-| Option                | Description                                          | Default |
-| --------------------- | ---------------------------------------------------- | ------- |
-| `-d, --days <n>`      | Lookback period in days (default: from app settings) | -       |
-| `-f, --format <type>` | Output format: json, markdown, text (default: text)  | -       |
-| `--filter <type>`     | Filter by entry type: auto, user, cue, agent         | -       |
-| `-l, --limit <n>`     | Maximum entries to show (default: 100)               | -       |
-| `--json`              | Output as JSON (shorthand for --format json)         | -       |
+| Option                | Description                                                                           | Default |
+| --------------------- | ------------------------------------------------------------------------------------- | ------- |
+| `-d, --days <n>`      | Lookback period in days (default: from app settings)                                  | -       |
+| `-f, --format <type>` | Output format: json, markdown, text (default: text)                                   | -       |
+| `--filter <type>`     | Filter by entry type: auto, user, cue, agent                                          | -       |
+| `-l, --limit <n>`     | Maximum entries to show (default: 100)                                                | -       |
+| `-s, --search <text>` | Only entries whose summary, response, tab name, agent name, or sender match &lt;text> | -       |
+| `--json`              | Output as JSON (shorthand for --format json)                                          | -       |
 
 ## `maestro-cli director-notes synopsis`
 
@@ -1148,6 +1285,15 @@ Print the command that installs a provider CLI (e.g. codex) on this platform, fo
 | ----------------------- | ---------------------------------------------------------------- | ------- |
 | `--platform <platform>` | Target platform: darwin, linux, or win32 (default: this machine) | -       |
 | `--json`                | Output as JSON (for scripting)                                   | -       |
+
+## `maestro-cli rollback [version]`
+
+List earlier Maestro releases you can roll back to, or download one (e.g. 1.0.3) so the next restart installs it
+
+| Option         | Description                                                                       | Default |
+| -------------- | --------------------------------------------------------------------------------- | ------- |
+| `--prerelease` | Include beta and RC releases (default: the "Include pre-release updates" setting) | -       |
+| `--json`       | Output as JSON (for scripting)                                                    | -       |
 
 ## `maestro-cli completions <shell>`
 
@@ -1627,6 +1773,17 @@ Get the active typography preset, or reset every font and size to one (default |
 | Option   | Description                    | Default |
 | -------- | ------------------------------ | ------- |
 | `--json` | Output as JSON (for scripting) | -       |
+
+## `maestro-cli display heading [level]`
+
+Get or set the font and size of a markdown heading level (h1-h6). Omit the level to list all six. Pass "default" to --font or --size to clear one field, or --reset to clear the level (or every level when none is named).
+
+| Option            | Description                                                              | Default |
+| ----------------- | ------------------------------------------------------------------------ | ------- |
+| `--font <family>` | Font family for this level ("default" keeps the surrounding text font)   | -       |
+| `--size <px>`     | Size in px before zoom ("default" keeps the stylesheet size)             | -       |
+| `--reset`         | Restore the default style (one level, or all six when no level is named) | -       |
+| `--json`          | Output as JSON (for scripting)                                           | -       |
 
 ## `maestro-cli display fonts`
 

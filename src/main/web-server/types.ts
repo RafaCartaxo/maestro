@@ -6,6 +6,10 @@
 import type { AutoRunBroadcastState } from '../../shared/autoRunBroadcast';
 import type { DesktopTabEntry } from '../../shared/desktopTabs';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../../shared/snoozeCommands';
+import type {
+	AccountCommandRequest,
+	AccountCommandResult,
+} from '../../shared/agentAccountCommands';
 import type { ReopenClosedTabResult } from '../../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -16,10 +20,17 @@ import type {
 	DiffReviewCommandResult,
 } from '../../shared/diffReviewCommands';
 import type { WindowCommandRequest, WindowCommandResult } from '../../shared/windowCommands';
+import type {
+	DesignPickCommandRequest,
+	DesignPickCommandResult,
+} from '../../shared/designPickCommands';
+import type { BrowserPickTarget } from '../../shared/coworkingBrowser';
+import type { BrowserViewportPreset } from '../../shared/browserViewport';
 import type { UsageStats } from '../../shared/types';
 import type { RemoteGroupChatMessage, RemoteGroupChatState } from '../../shared/groupChatRemote';
 import type { ToastClickAction } from '../../shared/toastClickAction';
 import type { CueTurnSettings } from '../../shared/cue/turn-settings';
+import type { CueFailureStreak, CueSubscriptionHealth } from '../../shared/cue/failure-streak';
 import type { GroupAppearance, GroupUpdateRequest } from '../../shared/groupAppearance';
 import type { WebSocket } from 'ws';
 import type { Theme } from '../../shared/theme-types';
@@ -404,6 +415,10 @@ export type StarTabCallback = (
  * thrown error there reads as a broken command instead of "no such snooze".
  */
 export type SnoozeCommandCallback = (request: SnoozeCommandRequest) => Promise<SnoozeCommandResult>;
+/** `maestro-cli account` - list an agent's provider accounts, or switch it to one. Resolves on a miss. */
+export type AccountCommandCallback = (
+	request: AccountCommandRequest
+) => Promise<AccountCommandResult>;
 /**
  * Reopen an agent's most recently closed tab (`maestro-cli tab reopen`). The
  * closed-tab history lives only in the renderer, so it answers. Resolves rather
@@ -508,6 +523,13 @@ export type ConsultAgentParams = {
 	fromTabId?: string;
 	/** Forward the caller's transcript as context (off by default). */
 	withContext?: boolean;
+	/**
+	 * Ask a `/btw` side question instead of consulting: the answer comes from a
+	 * throwaway fork of one of the target's tabs, which is never written to.
+	 */
+	sideQuestion?: boolean;
+	/** The target's tab a side question forks. Defaults to its active tab. */
+	targetTabId?: string;
 	/** How long the caller is willing to wait, already clamped by the CLI. */
 	timeoutMs: number;
 };
@@ -645,18 +667,21 @@ export type OpenBrowserTabCallback = (
 export type CloseBrowserTabCallback = (tabId: string) => Promise<boolean>;
 
 /**
- * Design Mode by selector (`maestro-cli browser-pick`). `tab` is either the
- * tab id `open-browser` returned or the tab's Coworking id (`browser:N`),
- * resolved against `sessionId`. The pick runs through the Coworking browser
- * resolver, so it reaches the same renderer code a click in Design Mode does.
+ * Design Mode by selector or by region (`maestro-cli browser-pick`). Names an
+ * element (`selector`) or a region in guest CSS px (`rect`), exactly one.
+ * `tab` is either the tab id `open-browser` returned or the tab's Coworking id
+ * (`browser:N`), resolved against `sessionId`. The pick runs through the
+ * Coworking browser resolver, so it reaches the same renderer code a click or a
+ * drag in Design Mode does.
  */
-export interface PickBrowserElementRequest {
+export type PickBrowserElementRequest = BrowserPickTarget & {
 	sessionId: string;
 	tab: string;
-	selector: string;
 	note?: string;
 	background?: boolean;
-}
+	/** True queues the pick as its own message instead of staging a chip. */
+	queue?: boolean;
+};
 export interface PickBrowserElementResult {
 	success: boolean;
 	error?: string;
@@ -664,16 +689,57 @@ export interface PickBrowserElementResult {
 	tabId?: string;
 	/** Coworking id of that tab, when Coworking knows it and the tab is visible to agents. */
 	browserId?: string;
-	/** The text added to the composer draft. */
+	/** The block the chip (or the queued message) carries, note included. */
 	text?: string;
-	/** Whether a cropped screenshot was staged with it. */
+	/** Whether the pick carries a cropped screenshot. */
 	screenshot: boolean;
-	/** The AI tab the element was added to. */
+	/** The AI tab whose composer holds the chip, or whose queue holds the message. */
 	aiTabId?: string;
+	/** The staged chip's id, for `browser-picks --remove`. Not set when queued. */
+	pickId?: string;
+	/** The queued message's id, for `queue remove`. Only set when queued. */
+	queueItemId?: string;
 }
 export type PickBrowserElementCallback = (
 	request: PickBrowserElementRequest
 ) => Promise<PickBrowserElementResult>;
+/**
+ * Set or read a browser tab's viewport preset (`maestro-cli browser-viewport`).
+ * `tab` is either the tab id `open-browser` returned or the tab's Coworking id
+ * (`browser:N`), resolved against `sessionId`, as `PickBrowserElementRequest`'s
+ * is. With `preset` the tab is set to it; without, it is only read. Runs through
+ * the Coworking browser resolver as the host-only `viewport` op, so it reaches
+ * the same store write the toolbar's viewport control ends in.
+ */
+export interface BrowserViewportRequest {
+	sessionId: string;
+	tab: string;
+	preset?: BrowserViewportPreset;
+}
+export interface BrowserViewportResult {
+	success: boolean;
+	error?: string;
+	/** Renderer browser tab id. */
+	tabId?: string;
+	/** Coworking id of that tab, when Coworking knows it and the tab is visible to agents. */
+	browserId?: string;
+	/** The preset the tab shows after the call. */
+	preset?: BrowserViewportPreset;
+	/** The preset it showed before the call (the same, when nothing changed). */
+	previous?: BrowserViewportPreset;
+}
+export type BrowserViewportCallback = (
+	request: BrowserViewportRequest
+) => Promise<BrowserViewportResult>;
+/**
+ * One Design Mode chip verb (`maestro-cli browser-picks`), forwarded to the
+ * renderer that holds the chips staged in the agent's composer and answered
+ * with what it found or removed. Resolves rather than rejects on a miss, for
+ * the same reason `SnoozeCommandCallback` does.
+ */
+export type DesignPickCommandCallback = (
+	request: DesignPickCommandRequest
+) => Promise<DesignPickCommandResult>;
 export interface OpenTerminalTabConfig {
 	cwd?: string;
 	shell?: string;
@@ -1405,6 +1471,8 @@ export type GroupChatState = RemoteGroupChatState;
 export interface StartGroupChatOptions {
 	/** Agent type that moderates (e.g. 'claude-code'). Defaults to the first participant's type. */
 	moderatorAgentId?: string;
+	/** SSH remote the moderator runs on. Omitted = this machine. */
+	moderatorSshRemoteId?: string;
 	/** Opening message for the moderator. Defaults to the topic. */
 	message?: string;
 }
@@ -1423,6 +1491,7 @@ export type StartGroupChatCallback = (
 export type GetGroupChatStateCallback = (chatId: string) => Promise<GroupChatState | null>;
 export type StopGroupChatCallback = (chatId: string) => Promise<boolean>;
 export type ArchiveGroupChatCallback = (chatId: string, archived: boolean) => Promise<boolean>;
+export type SetGroupChatUnreadCallback = (chatId: string, unread: boolean) => Promise<boolean>;
 export interface AddGroupChatParticipantResult {
 	success: boolean;
 	/** The participant's name in the chat. */
@@ -1485,7 +1554,24 @@ export interface CueSubscriptionInfo {
 	tier?: CueTurnSettings['tier'];
 	model?: string;
 	effort?: CueTurnSettings['effort'];
+	/** `failing` once the subscription failed `failure_alert_threshold` runs in
+	 *  a row on this agent; back to `ok` when a run succeeds. */
+	health: CueSubscriptionHealth;
+	/** The current run of consecutive failures, present from the first failure
+	 *  (so a streak still below the threshold is visible too). */
+	failureStreak?: CueSubscriptionFailureStreakInfo;
 }
+
+/** `cue list` view of a {@link CueFailureStreak}. */
+export type CueSubscriptionFailureStreakInfo = Pick<
+	CueFailureStreak,
+	| 'consecutiveFailures'
+	| 'firstFailedAt'
+	| 'lastFailedAt'
+	| 'lastStatus'
+	| 'lastError'
+	| 'alertThreshold'
+>;
 
 /** Web-specific Cue activity log entry (simplified from engine types) */
 export interface CueActivityEntry {
@@ -1504,6 +1590,12 @@ export interface CueActivityEntry {
 // Cue Automation Callback Types
 // =============================================================================
 
+export interface CueEngineStatusInfo {
+	enabled: boolean;
+	leaseBlockedReason: string | null;
+}
+
+export type GetCueStatusCallback = () => Promise<CueEngineStatusInfo>;
 export type GetCueSubscriptionsCallback = (sessionId?: string) => Promise<CueSubscriptionInfo[]>;
 export type ToggleCueSubscriptionCallback = (
 	subscriptionId: string,

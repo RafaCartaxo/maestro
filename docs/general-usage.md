@@ -52,7 +52,7 @@ Pull and push stream their output as it happens, so you can watch the transfer a
 
 ### Reviewing a diff
 
-You can review an agent's changes like a pull request. In the diff viewer, click or drag line numbers (or use `Down` / `Up` and `C`) to pin a comment to one or more lines, collect comments across files in the **Review** tray, and send them back to the agent as one review. Each comment names its file and lines and quotes its hunk. See [Reviewing Diffs](./diff-review).
+You can review an agent's changes like a pull request. In the diff viewer, click or drag line numbers (or use `Down` / `Up` and `C`) to pin a comment to one or more lines, collect comments across files in the **Review** tray, and send them back to the agent as one review. Each comment names its file and lines and quotes its hunk. See [Reviewing Diffs](./diff-review). The same review works on any file: right-click a line in the File Preview or the file editor and pick **Comment on Line**. See [Reviewing Files](./file-review).
 
 Working-tree changes are shown by the **git status widget** beside the pill (`+` additions, `−` deletions, `~` modified). Hover it for a list of changed files with diff bars, plus shortcuts to the full diff and the log.
 
@@ -706,6 +706,14 @@ The command interpreter can be focused for a clean, terminal-only experience whe
 
 Each agent has a Command Terminal alongside its AI Terminal - a real PTY shell scoped to the agent's working directory. Open a new terminal tab with `Cmd+J` / `Ctrl+J` (or `Ctrl+Shift+` + `` ` ``); close, rename, and reorder it just like an AI tab. Jump to the nearest terminal tab with `Opt+Cmd+J` / `Alt+Ctrl+J`. To switch the current tab between AI and shell in place, run **Switch AI/Shell Mode** from Quick Actions (`Cmd+K` / `Ctrl+K`). It has no key of its own. Right-click (or hover) a terminal tab to open its action menu.
 
+### Scrollback Across Restarts
+
+Terminal tabs survive quitting and reopening Maestro, history included. Each tab's scrollback (colors intact) is saved to disk a few seconds after output settles, and when Maestro relaunches it is written back into the tab above a dim `--- restored from previous session ---` line, with a fresh shell starting underneath at the same working directory. The shell process itself does not survive a quit, so anything that was running needs to be started again (or configured as a startup command, below).
+
+- Up to the most recent 5,000 rows are kept per tab; a very colorful buffer keeps fewer to stay under a 1 MB cap.
+- Full-screen programs (`vim`, `less`, `htop`) are not captured - only the normal scrollback is.
+- Saved history for closed tabs and removed agents is cleaned up on the next launch.
+
 ### Startup Command
 
 Configure a command to run automatically every time a terminal tab's shell is started - including after you quit and reopen Maestro. This is the simplest way to keep something like `npm run dev`, a watcher, or a long-running log tail attached to a specific tab.
@@ -778,7 +786,7 @@ Agents are the core of Maestro - each agent represents an AI coding assistant ru
 - **Custom Arguments** - Additional command-line arguments
 - **Environment Variables** - Custom environment variables for the agent process
 - **Model Selection** - Choose a specific model and (where supported) reasoning/effort level. This sets the default for new tabs in this agent. You can override the model or effort on any individual tab using the model/effort pill in the input bar - per-tab overrides only affect that tab and don't change the agent default or any other tab.
-- **Additional Directories** - Grant the agent access to directories beyond its working directory. Add a row per directory, then toggle **R** (read) and **W** (write) independently: a directory can be read-only reference material, a write-only drop box the agent should never read back, or both. A row with neither toggle lit is inert and is not sent to the agent. Each row also takes an optional **description** - a short hint about what the directory is for or how the agent should use it, which is passed to the agent alongside the access rule. Providers that support directory flags (for example Claude Code's `--add-dir`) also receive these grants natively; the read/write split and the descriptions are always carried in the agent's system prompt.
+- **Additional Directories** - Grant the agent access to directories beyond its working directory. Add a row per directory, then toggle **R** (read) and **W** (write) independently: a directory can be read-only reference material, a write-only drop box the agent should never read back, or both. A row with neither toggle lit is inert and is not sent to the agent. Each row also takes an optional **description** - a short hint about what the directory is for or how the agent should use it, which is passed to the agent alongside the access rule. Providers that support directory flags (for example Claude Code's `--add-dir`) also receive these grants natively; the read/write split and the descriptions are always carried in the agent's system prompt. Once an agent has Additional Directories, a **⋯** button appears beside the path in the **Files** panel: pick a directory to browse it there, with **Read** and **Write** columns showing the agent's access and the working directory marked at the top. A strip under the path names the directory you are browsing, and **Main** takes you back. This changes only what the panel shows - the agent still runs in its working directory. Agents can do the same with `maestro-cli files-root`.
 
   Each response in the transcript is stamped underneath with the model and effort it was actually sent with (alongside the Claude [token source](/provider-notes#token-source) pill, where that applies). The stamp is taken when you press Enter, so changing the model while a turn is streaming labels your next message, never the one already running. A pill is omitted when no override was set and the agent's own default applied.
 

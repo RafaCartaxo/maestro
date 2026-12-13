@@ -7,6 +7,7 @@
  */
 
 import type {
+	CueSaveSettingsResult,
 	CueSettings,
 	CueSessionStatus,
 	CueGraphSession,
@@ -31,7 +32,7 @@ export const cueService = {
 		});
 	},
 
-	async saveSettings(settings: CueSettings): Promise<{ writtenRoots: string[] }> {
+	async saveSettings(settings: CueSettings): Promise<CueSaveSettingsResult> {
 		return createIpcMethod({
 			call: () => window.maestro.cue.saveSettings(settings),
 			errorContext: 'Cue saveSettings',
@@ -259,19 +260,27 @@ export const cueService = {
 		});
 	},
 
+	/** Write a cue.yaml. Subscriptions the existing file holds for agents on
+	 *  another install are carried into it unless `options.preserveForeign` is
+	 *  false; the result's `content` is the text now on disk. When
+	 *  `options.baseContent` is given and the file no longer holds it, nothing is
+	 *  written and `conflict` is true. */
 	async writeYaml(
 		projectRoot: string,
 		content: string,
-		promptFiles?: Record<string, string>
-	): Promise<{ changed: boolean }> {
+		promptFiles?: Record<string, string>,
+		options?: { preserveForeign?: boolean; baseContent?: string | null }
+	): Promise<{ changed: boolean; content: string; conflict?: boolean }> {
 		return createIpcMethod({
-			call: () => window.maestro.cue.writeYaml(projectRoot, content, promptFiles),
+			call: () => window.maestro.cue.writeYaml(projectRoot, content, promptFiles, options),
 			errorContext: 'Cue writeYaml',
 			rethrow: true,
 		});
 	},
 
-	async deleteYaml(projectRoot: string): Promise<boolean> {
+	/** Delete a cue.yaml. A file holding another install's subscriptions is
+	 *  kept, with only this install's removed (`preservedForeign` > 0). */
+	async deleteYaml(projectRoot: string): Promise<{ deleted: boolean; preservedForeign: number }> {
 		return createIpcMethod({
 			call: () => window.maestro.cue.deleteYaml(projectRoot),
 			errorContext: 'Cue deleteYaml',
