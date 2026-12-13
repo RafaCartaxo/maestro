@@ -285,21 +285,21 @@ export function claudeSnapshotWindows(snapshot: {
 	/** Absent when the /usage panel painted no 5-hour block (claude 2.1.317 for every account). */
 	session?: SnapshotWindow;
 	weekAllModels: SnapshotWindow;
-	weekSonnetOnly: SnapshotWindow & { label?: string };
+	weekSonnetOnly?: SnapshotWindow & { label?: string };
 }): AccountQuotaWindow[] {
 	if (snapshot.authState === 'unauthenticated') return [];
 	const windows: AccountQuotaWindow[] = [];
 	if (snapshot.session) windows.push({ label: 'Session', ...snapshot.session });
-	windows.push(
-		{ label: 'Weekly', ...snapshot.weekAllModels },
-		{
+	windows.push({ label: 'Weekly', ...snapshot.weekAllModels });
+	if (snapshot.weekSonnetOnly) {
+		windows.push({
 			label: snapshot.weekSonnetOnly.label
 				? `Weekly ${snapshot.weekSonnetOnly.label}`
 				: 'Weekly premium',
 			percent: snapshot.weekSonnetOnly.percent,
 			resetsAt: snapshot.weekSonnetOnly.resetsAt,
-		}
-	);
+		});
+	}
 	return windows;
 }
 
