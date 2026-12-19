@@ -169,10 +169,11 @@ Playbook import and Cue backup inspect/restore only need entry names and bytes. 
 
 ### Shared (`src/shared/stringUtils.ts` - Both)
 
-| Function                        | Signature            | Purpose                                                                                                                                                                                                                                    |
-| ------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `stripAnsiCodes(text)`          | `(string) => string` | Remove ANSI escape codes, OSC sequences, iTerm2/VSCode shell integration sequences. Handles SSH edge cases.                                                                                                                                |
-| `safeDecodeURIComponent(value)` | `(string) => string` | Percent-decode, returning the raw input on malformed escapes (`%`, `%ZZ`) instead of throwing `URIError`. Use for ANY untrusted path/href - agent output and Windows/non-ASCII paths routinely carry a bare `%`. Swallows only `URIError`. |
+| Function                        | Signature                                      | Purpose                                                                                                                                                                                                                                    |
+| ------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `stripAnsiCodes(text)`          | `(string) => string`                           | Remove ANSI escape codes, OSC sequences, iTerm2/VSCode shell integration sequences. Handles SSH edge cases.                                                                                                                                |
+| `safeDecodeURIComponent(value)` | `(string) => string`                           | Percent-decode, returning the raw input on malformed escapes (`%`, `%ZZ`) instead of throwing `URIError`. Use for ANY untrusted path/href - agent output and Windows/non-ASCII paths routinely carry a bare `%`. Swallows only `URIError`. |
+| `tailLines(content, tail?)`     | `(string, number?) => { content, totalLines }` | Last N lines of terminal or command output, capped at `MAX_TERMINAL_READ_LINES`, with the pre-truncation count.                                                                                                                            |
 
 ## Font Utilities (`src/shared/fontStack.ts` - Both)
 
@@ -765,14 +766,14 @@ Rendering rule: no surface may display the raw structured output as if it were t
 
 Singleton `logger` instance (class `Logger extends EventEmitter`):
 
-| Method                    | Signature                                            | Purpose                                                                                   |
-| ------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `debug/info/warn/error`   | `(message, context?, data?) => void`                 | Standard log levels. Filtered by `minLevel`.                                              |
-| `toast`                   | `(message, context?, data?) => void`                 | User-facing notification logs. Always logged.                                             |
-| `autorun`                 | `(message, context?, data?) => void`                 | Auto Run workflow tracking. Always logged.                                                |
-| `getLogs(filter?)`        | `({ level?, context?, limit? }) => SystemLogEntry[]` | Retrieve buffered logs with optional filtering.                                           |
-| `setLogLevel/getLogLevel` | Level control                                        | Default: `'info'`.                                                                        |
-| `enableFileLogging()`     | `() => void`                                         | Write to disk. Auto-enabled on Windows. Path: `%APPDATA%/Maestro/logs/maestro-debug.log`. |
+| Method                    | Signature                                            | Purpose                                                                                                                                               |
+| ------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `debug/info/warn/error`   | `(message, context?, data?) => void`                 | Standard log levels. Filtered by `minLevel`.                                                                                                          |
+| `toast`                   | `(message, context?, data?) => void`                 | User-facing notification logs. Always logged.                                                                                                         |
+| `autorun`                 | `(message, context?, data?) => void`                 | Auto Run workflow tracking. Always logged.                                                                                                            |
+| `getLogs(filter?)`        | `({ level?, context?, limit? }) => SystemLogEntry[]` | Retrieve buffered logs with optional filtering.                                                                                                       |
+| `setLogLevel/getLogLevel` | Level control                                        | Default: `'info'`.                                                                                                                                    |
+| `enableFileLogging()`     | `() => void`                                         | Write to disk. Auto-enabled in the desktop main process on every platform. Path: `<app data>/Maestro/logs/maestro-debug-YYYY-MM-DD.log`, kept 7 days. |
 
 ### Renderer Logger (`src/renderer/utils/logger.ts`)
 

@@ -10,7 +10,7 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 
 ## Base integrada
 
-- Versão oficial [v1.0.5](https://github.com/RunMaestro/Maestro/releases/tag/v1.0.5), commit `151e3c58`.
+- Versão oficial [v1.0.6](https://github.com/RunMaestro/Maestro/releases/tag/v1.0.6), commit `c321fd66`.
 - O parser de sessões Codex processa os arquivos locais em segundo plano e conserva as métricas de contexto, custo estimado e chamadas de ferramentas da distribuição.
 - A consulta OAuth oficial do Claude fornece a leitura de cotas e inventário de resets. A consulta automática do perfil Linux padrão continua restrita à leitura direta.
 - A contagem de uso do Claude incorpora o preço de cache de uma hora e mantém a atualização progressiva de respostas repetidas no histórico.
@@ -25,6 +25,16 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 | Barra de uso            | O cabeçalho mostra contexto e cotas da conta separadamente, com detalhes de tokens, atualização manual e indicação de leitura anterior.                                       | Abra os detalhes da barra e compare o contexto da conversa com as cotas de 5 horas e semanal.          |
 | Modelos e custo         | A interface usa o modelo reportado quando disponível. O custo do Codex pode ser estimado a partir das chamadas registradas e é identificado como estimativa.                  | Confira a identificação do modelo e o rótulo do custo no cabeçalho.                                    |
 | Instruções para agentes | O `AGENTS.md` cabe no limite de leitura informado pelo Codex e aponta para o guia completo em `CLAUDE.md`.                                                                    | Abra uma nova sessão Codex neste checkout.                                                             |
+
+## Acompanhamento do Auto Run no checkout
+
+Use `node dist/cli/maestro-cli.js auto-run-status -a <id>` após compilar a CLI. Durante a execução, o comando mostra o documento e o progresso disponíveis. Em uma pausa por erro, informa também a tarefa e a mensagem recebidas do aplicativo. Se estiver inativo, exibe até cinco eventos recentes do agente. Confira as datas, pois os eventos podem abranger mais de uma execução.
+
+No histórico do desktop, o detalhe de cada tentativa por documento registra o modelo e o esforço solicitados. O provedor pode escolher outros valores. O resumo de uma parada normal mostra o último avanço e o último erro registrados naquela execução, quando disponíveis. Um erro anterior pode já ter sido resolvido.
+
+Antes de reiniciar, confira os arquivos produzidos e a primeira tarefa aberta. Uma execução encerrada precisa de um novo início. A retomada de erro se aplica a uma execução ainda pausada.
+
+Os prompts padrão de execução por documento e por objetivo pedem autorização específica para commit e publicação. Essa orientação não bloqueia comandos de Git. Confira também prompts personalizados e a opção de criar PR automaticamente em worktrees.
 
 ## Como mantemos a distribuição
 

@@ -5,6 +5,7 @@
 import { Command } from 'commander';
 import { asThinkingMode, type ThinkingMode } from '../shared/types';
 import { BROWSER_VIEWPORT_PRESETS } from '../shared/browserViewport';
+import { DEFAULT_CHAT_SHELL_TAIL_LINES } from '../shared/chatShellCommands';
 import { parseCliBool, isInheritValue } from './utils/parse';
 import { listGroups } from './commands/list-groups';
 import { listAgents } from './commands/list-agents';
@@ -14,6 +15,7 @@ import { showAgent } from './commands/show-agent';
 import { cleanPlaybooks } from './commands/clean-playbooks';
 import { send } from './commands/send';
 import { dispatch } from './commands/dispatch';
+import { shellRead, shellStop, DEFAULT_SHELL_WAIT_SECONDS } from './commands/shell';
 import { ask } from './commands/ask';
 import { queueList, queueRemove } from './commands/queue';
 import {
@@ -24,6 +26,7 @@ import {
 	snoozeTabCommand,
 	snoozeWake,
 } from './commands/snooze';
+import { draftsDelete, draftsEdit, draftsList, draftsSend } from './commands/drafts';
 import { accountList, accountSwitch } from './commands/account';
 import { windowList, windowMoveAgent, windowMoveGroup } from './commands/window';
 import { sessionList, sessionShow } from './commands/session';
@@ -65,6 +68,7 @@ import { cueTrigger } from './commands/cue-trigger';
 import { cueList } from './commands/cue-list';
 import { cueStatus } from './commands/cue-status';
 import { cueEnable, cueDisable, cueActivity } from './commands/cue-control';
+import { cuePipelines, cueSuspend, cueResume } from './commands/cue-suspend';
 import { marketplaceList, marketplaceShow, marketplaceImport } from './commands/marketplace';
 import { cueSchedule } from './commands/cue-schedule';
 import { cueModel } from './commands/cue-model';
@@ -206,7 +210,14 @@ import { setTheme } from './commands/set-theme';
 import { gloss } from './commands/gloss';
 import { themeShow, themeExport, themeImport, themeSet } from './commands/theme';
 import { encoreList, encoreSet } from './commands/encore';
-import { liveStatus, liveOn, liveOff, liveTunnel } from './commands/live';
+import {
+	liveStatus,
+	liveOn,
+	liveOff,
+	liveTunnel,
+	liveTunnelConfig,
+	liveStableLink,
+} from './commands/live';
 import { setVerbosity } from './output/verbosity';
 import { pianolaWatch, pianolaRules, pianolaAddRule, pianolaLog } from './commands/pianola';
 import { pianolaLearn } from './commands/pianola-learn';
@@ -567,7 +578,40 @@ program
 		'--callback-timeout <seconds>',
 		'Give up and fire a timeout callback after this long (default 3600, max 86400)'
 	)
+	.option(
+		'--shell',
+		"Run <message> as a shell command in the chat (command mode, the composer's `!`) instead of sending it to the agent. It runs now in the agent's working directory, even mid-turn; the agent never sees it. Returns a runId for `shell read`. Takes --tab, --background and --focus only."
+	)
 	.action(dispatch);
+
+// Shell commands - the read and stop halves of `dispatch --shell`. They address a
+// command-mode card in an AI chat, not a terminal tab (that is `send-terminal`
+// and `read-terminal`).
+const shell = program
+	.command('shell')
+	.description('Read or stop a shell command run in an AI chat (start one with dispatch --shell)');
+
+shell
+	.command('read <agent-id> [run-id]')
+	.description(
+		"Print a chat shell command's output (default: the newest in the tab, whoever ran it)"
+	)
+	.option('-t, --tab <id>', "AI tab to read (default: the agent's active AI tab)")
+	.option('--tail <n>', `Return only the last N lines (default: ${DEFAULT_CHAT_SHELL_TAIL_LINES})`)
+	.option('--wait', 'Wait for the command to finish before printing')
+	.option(
+		'--timeout <seconds>',
+		`With --wait: give up and exit 1 after this long (default ${DEFAULT_SHELL_WAIT_SECONDS}); the command keeps running`
+	)
+	.option('--json', 'Output as JSON: status, exit code, duration, and output')
+	.action(shellRead);
+
+shell
+	.command('stop <agent-id> [run-id]')
+	.description("Stop a running chat shell command, as the card's Stop button does")
+	.option('-t, --tab <id>', "AI tab to act on (default: the agent's active AI tab)")
+	.option('--json', 'Output as JSON')
+	.action(shellStop);
 
 // Ask command - the agent-to-agent question. `dispatch` hands WORK to an agent
 // and lands in a real tab; `ask` asks a QUESTION and rides the cross-agent
@@ -732,6 +776,43 @@ snooze
 	.option('--limit <n>', 'Only show the newest <n> entries')
 	.option('--json', 'Output as JSON')
 	.action(snoozeHistory);
+
+// Draft commands - the CLI half of the Draft Messages review (Cmd+K -> "Send All
+// Draft Messages"): the unsent text, images and Design Mode picks waiting in AI
+// tab composers. Shell-mode drafts are never listed or sent.
+const drafts = program
+	.command('drafts')
+	.description('List, edit, send or delete unsent draft messages across agents');
+
+drafts
+	.command('list')
+	.description('List every unsent draft, agent by agent')
+	.option('-a, --agent <id>', 'Only list drafts in this agent')
+	.option('--json', 'Output as JSON')
+	.action(draftsList);
+
+drafts
+	.command('edit <tab-id> <text>')
+	.description("Replace a draft's text (accepts a unique tab id prefix; images and picks stay)")
+	.option('-a, --agent <id>', 'Agent that owns the tab')
+	.option('--json', 'Output the edited draft as JSON')
+	.action(draftsEdit);
+
+drafts
+	.command('send [tab-ids...]')
+	.description('Send drafts to their own tabs, queued behind any work the agent has')
+	.option('--all', 'Send every draft (of --agent, when given)')
+	.option('-a, --agent <id>', 'Only act on drafts in this agent')
+	.option('--json', 'Output as JSON')
+	.action(draftsSend);
+
+drafts
+	.command('delete [tab-ids...]')
+	.description('Discard drafts: their text, staged images and Design Mode picks')
+	.option('--all', 'Delete every draft (of --agent, when given)')
+	.option('-a, --agent <id>', 'Only act on drafts in this agent')
+	.option('--json', 'Output as JSON')
+	.action(draftsDelete);
 
 // `unsnooze` is the verb people reach for, and it is what the Snoozed Tabs list
 // calls the button, so it is spelled out here rather than left as `snooze wake`.
@@ -1204,7 +1285,7 @@ program
 
 program
 	.command('auto-run-status')
-	.description('Show whether an Auto Run is active and its document/task progress')
+	.description('Show Auto Run progress or recent history when idle')
 	.requiredOption('-a, --agent <id>', 'Target agent ID')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action((options) => autoRunStatus(options.agent, options));
@@ -1510,6 +1591,44 @@ cue
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(cueDisable);
 
+// Suspend / resume whole pipelines - the Pipeline List's Suspend and Resume
+// buttons. Writes the agents' cue.yaml directly, so it works with the app closed.
+cue
+	.command('pipelines')
+	.description('List Cue pipelines with their owning agent, group, and suspended state')
+	.option('-a, --agent <id-or-name>', 'Only pipelines this agent owns')
+	.option('-g, --group <id-or-name>', 'Only pipelines owned by an agent in this Left Bar group')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(cuePipelines);
+
+cue
+	.command('suspend [pipelines...]')
+	.description(
+		'Switch off every subscription of the named pipelines, or of every pipeline an agent or group owns'
+	)
+	.option('-a, --agent <id-or-name>', 'Suspend every pipeline this agent owns')
+	.option(
+		'-g, --group <id-or-name>',
+		'Suspend every pipeline owned by an agent in this Left Bar group'
+	)
+	.option('--dry-run', 'Show which pipelines would change without writing anything')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(cueSuspend);
+
+cue
+	.command('resume [pipelines...]')
+	.description(
+		'Switch every subscription of the named pipelines back on, or of every pipeline an agent or group owns'
+	)
+	.option('-a, --agent <id-or-name>', 'Resume every pipeline this agent owns')
+	.option(
+		'-g, --group <id-or-name>',
+		'Resume every pipeline owned by an agent in this Left Bar group'
+	)
+	.option('--dry-run', 'Show which pipelines would change without writing anything')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action(cueResume);
+
 cue
 	.command('activity')
 	.description('Show recent Cue runs, newest first')
@@ -1727,6 +1846,10 @@ program
 	)
 	.option('--model <model>', 'Model override (e.g., sonnet, opus)')
 	.option('--effort <level>', 'Effort/reasoning level override')
+	.option(
+		'--cyber-access-program <program>',
+		'Codex Cyber Access Program every turn requests: default (follow config.toml) | standard (Daybreak off) | daybreak_blue | daybreak_red (Codex agents only; Daybreak needs account enrollment)'
+	)
 	.option('--context-window <size>', 'Context window size in tokens')
 	.option('--provider-path <path>', 'Custom provider path')
 	.option('--ssh-remote <id>', 'SSH remote ID for remote execution')
@@ -1875,6 +1998,10 @@ program
 	.option('--clear-env', 'Clear all per-agent environment variables')
 	.option('--model <model>', 'Model override (e.g. sonnet, opus; empty string clears)')
 	.option('--effort <level>', 'Effort/reasoning level override (empty string clears)')
+	.option(
+		'--cyber-access-program <program>',
+		'Codex Cyber Access Program every turn requests: default (clears; follow config.toml) | standard (Daybreak off) | daybreak_blue | daybreak_red (Codex agents only; Daybreak needs account enrollment)'
+	)
 	.option('--context-window <size>', 'Context window size in tokens (0 or "none" clears)')
 	.option(
 		'--token-source <mode>',
@@ -2198,7 +2325,7 @@ display
 display
 	.command('preset [name]')
 	.description(
-		'Get the active typography preset, or reset every font and size to one (default | hacker)'
+		'Get the active typography preset, or reset every font and size to one (default | hacker | maesbro)'
 	)
 	.option('--json', 'Output as JSON (for scripting)')
 	.action(displayPreset);
@@ -2375,6 +2502,30 @@ live
 	.description('Start (on) or stop (off) the Cloudflare tunnel. "on" needs the web interface on.')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action((state, options) => liveTunnel(state, options));
+
+live
+	.command('tunnel-config')
+	.description(
+		'Show, set, or clear your own Cloudflare tunnel, so the remote URL stays the same across restarts. No options shows it.'
+	)
+	.option('--hostname <host>', 'Public hostname routed to the tunnel (e.g. maestro.example.com)')
+	.option(
+		'--token <token>',
+		'Tunnel token from the Cloudflare dashboard (visible in `ps`; prefer --token-file)'
+	)
+	.option('--token-file <path>', 'Read the tunnel token from a file')
+	.option('--name <tunnel>', 'Name or UUID of a tunnel made with `cloudflared tunnel create`')
+	.option('--clear', 'Forget the named tunnel and go back to quick tunnels')
+	.option('--json', 'Output as JSON (for scripting)')
+	.action((options) => liveTunnelConfig(options));
+
+live
+	.command('stable-link [action]')
+	.description(
+		'One fixed Remote Control address through runmaestro.ai, free and with no account: "on", "off" (runmaestro.ai forgets it), or "rotate" (new link, the old one stops working). No action shows it.'
+	)
+	.option('--json', 'Output as JSON (for scripting)')
+	.action((action, options) => liveStableLink(action, options));
 
 // Encore commands - list and toggle experimental Encore features (applies live)
 const encore = program

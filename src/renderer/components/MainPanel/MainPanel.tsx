@@ -39,7 +39,9 @@ import {
 	focusAiTabInSession,
 	groupFocusFields,
 } from '../../utils/tabHelpers';
+import { useStuckTabSignature } from '../../stores/retryStore';
 import { resolveSnoozeTarget } from '../../utils/snoozeHelpers';
+import { MAIN_PANEL_MIN_WIDTH } from '../../utils/sidePanelFit';
 import { useModalStore } from '../../stores/modalStore';
 import { useSshRemoteName } from '../../hooks/mainPanel/useSshRemoteName';
 import { useContextWindow } from '../../hooks/mainPanel/useContextWindow';
@@ -420,7 +422,7 @@ export const MainPanel = React.memo(
 			defaultEffort: agentDefaultEffort,
 			refreshModels: refreshPillModels,
 			refreshingModels: refreshingPillModels,
-		} = useAgentModelEffortOptions(activeSession?.toolType);
+		} = useAgentModelEffortOptions(activeSession?.toolType, activeSession);
 		const setSessions = useSessionStore((s) => s.setSessions);
 
 		// Navigate to agent/tab when clicking an agent pill in the log viewer
@@ -956,9 +958,12 @@ export const MainPanel = React.memo(
 		// Group ids that survive the unread filter (any collapsed member is unread), so
 		// the TabBar can gate group chips the same way it gates AI tabs. Only computed
 		// while the filter is active (undefined otherwise -> all groups shown).
+		const stuckTabSignature = useStuckTabSignature(activeSession?.id ?? '');
+		const showStarredInUnreadFilter = useSettingsStore((s) => s.showStarredInUnreadFilter);
 		const unreadGroupIds = useMemo(
 			() => (showUnreadOnly && activeSession ? computeUnreadGroupIds(activeSession) : undefined),
-			[showUnreadOnly, activeSession]
+			// computeUnreadGroupIds reads the last two from their stores.
+			[showUnreadOnly, activeSession, stuckTabSignature, showStarredInUnreadFilter]
 		);
 
 		// Ids of AI tabs with queued execution items, so the TabBar keeps them visible under
@@ -1137,7 +1142,7 @@ export const MainPanel = React.memo(
 					<div
 						className="flex-1 h-full min-h-0 max-h-full flex flex-col relative isolate overflow-hidden"
 						style={{
-							minWidth: phone ? undefined : '400px',
+							minWidth: phone ? undefined : `${MAIN_PANEL_MIN_WIDTH}px`,
 							backgroundColor: theme.colors.bgMain,
 						}}
 						onClick={() => useUIStore.getState().setActiveFocus('main')}

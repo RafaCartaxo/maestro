@@ -138,8 +138,8 @@ function getCodexSessionsDir(accountDir?: string): string {
 //
 // Bumped to 6: sessions carry per-call token speed buckets (`speed`), which
 // cached entries lack and the fingerprint cannot ask for.
-// v7 corrects reasoning totals and adds per-call cost and last-context metadata.
-const CODEX_SESSION_CACHE_VERSION = 7;
+// Version 8 also invalidates local v7 entries from the previous pricing table.
+export const CODEX_SESSION_CACHE_VERSION = 8;
 const CODEX_SESSION_CACHE_FILENAME = 'codex-sessions-cache.json';
 
 /**

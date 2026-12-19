@@ -447,6 +447,12 @@ Windows: %APPDATA%/Maestro/
 Linux:   $XDG_CONFIG_HOME/Maestro/ (or ~/.config/Maestro/)
 ```
 
+### Auto Run monitoring
+
+`auto-run-status -a <agent> --json` returns live progress and pause details. When idle, `recent` lists up to five local AUTO summaries for that agent, newest first. These can span multiple runs. Use `director-notes history --filter auto` for full entries. Desktop task reports distinguish requested settings from provider-confirmed usage.
+
+The default task and goal prompts keep changes local unless the run authorizes version control actions. Custom prompts and explicit worktree PR automation have separate settings.
+
 ### Store Files
 
 | File                         | Content                          |
@@ -456,7 +462,8 @@ Linux:   $XDG_CONFIG_HOME/Maestro/ (or ~/.config/Maestro/)
 | `maestro-settings.json`      | User settings                    |
 | `maestro-agent-configs.json` | Per-agent custom paths/args      |
 | `maestro-history.json`       | History entries (legacy format)  |
-| `history/*.json`             | Per-session history (new format) |
+| `history/*.json`             | Legacy per-session history       |
+| `history/*.jsonl`            | Current per-session history      |
 | `playbooks/*.json`           | Per-session playbook definitions |
 
 ### Key Functions

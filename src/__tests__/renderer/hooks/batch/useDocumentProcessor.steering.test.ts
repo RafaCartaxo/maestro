@@ -57,6 +57,23 @@ describe('useDocumentProcessor - steering notes', () => {
 		};
 	}
 
+	it('preserves requested settings and outstanding work when a task fails', async () => {
+		onSpawnAgent.mockResolvedValueOnce({ success: false, error: 'Quota exhausted' });
+		const { result } = renderHook(() => useDocumentProcessor());
+		const task = await result.current.processTask(
+			{ ...baseConfig(), runOverrides: { modelOverride: 'test-model', effortOverride: 'high' } },
+			'phase-1',
+			0,
+			1,
+			DOC_CONTENT,
+			{ onSpawnAgent }
+		);
+		expect(task.fullSynopsis).toContain('Quota exhausted');
+		expect(task.fullSynopsis).toContain('Requested model: test-model');
+		expect(task.fullSynopsis).toContain('Requested effort: high');
+		expect(task.fullSynopsis).toContain('Unchecked tasks in this document: 1');
+	});
+
 	it('sends the prompt unchanged when there are no notes', async () => {
 		const prompt = await runTask();
 		expect(prompt).toBe('Work the document.');

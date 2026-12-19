@@ -28,6 +28,7 @@ import {
 	codexOutputTokens,
 	type CodexTokenCountInfo,
 } from '../../shared/codexTokenUsage';
+import { describeCodexModelReroute } from '../../shared/codexCyberAccess';
 import type { ToolType, AgentError } from '../../shared/types';
 import type { AgentOutputParser, ParsedEvent } from './agent-output-parser';
 import { captureException } from '../utils/sentry';
@@ -581,8 +582,10 @@ export class CodexOutputParser implements AgentOutputParser {
 			const tokenUsage = payload.info.total_token_usage;
 			const inputTokens = tokenUsage.input_tokens || 0;
 			const cachedInputTokens = tokenUsage.cached_input_tokens || 0;
+			// A subset of `output_tokens` (Codex's `total_tokens` is input plus
+			// output), so it is reported on its own and never added to output.
 			const reasoningOutputTokens = tokenUsage.reasoning_output_tokens || 0;
-			const totalOutputTokens = codexOutputTokens(
+			const outputTokens = codexOutputTokens(
 				tokenUsage,
 				payload.info.last_usage_includes_reasoning
 			);
@@ -604,7 +607,7 @@ export class CodexOutputParser implements AgentOutputParser {
 				type: 'usage',
 				usage: {
 					inputTokens,
-					outputTokens: totalOutputTokens,
+					outputTokens,
 					cacheReadTokens: cachedInputTokens,
 					cacheCreationTokens: 0,
 					contextWindow: payload.info.model_context_window || this.contextWindow,
@@ -855,11 +858,13 @@ export class CodexOutputParser implements AgentOutputParser {
 				// ignored config keys and under-development features. Unlike a
 				// top-level error or turn.failed, these do not fail the turn.
 				// Keep them visible independently of Thinking and out of the answer.
+				// A server-side model reroute (e.g. for cyber reasons) arrives the same
+				// way; it gets plain wording so the user knows another model answered.
 				return {
 					type: 'warning',
 					text:
 						typeof item.message === 'string' && item.message.trim()
-							? `Codex warning: ${item.message}`
+							? (describeCodexModelReroute(item.message) ?? `Codex warning: ${item.message}`)
 							: 'Codex warning',
 					raw: msg,
 				};
@@ -1023,14 +1028,13 @@ export class CodexOutputParser implements AgentOutputParser {
 		const inputTokens = usage.input_tokens || 0;
 		const outputTokens = usage.output_tokens || 0;
 		const cachedInputTokens = usage.cached_input_tokens || 0;
+		// `reasoning_output_tokens` is a SUBSET of `output_tokens` (Codex's
+		// `total_tokens` is input plus output), so it is never added to output.
 		const reasoningOutputTokens = usage.reasoning_output_tokens || 0;
-
-		// Total output tokens = output_tokens + reasoning_output_tokens
-		const totalOutputTokens = outputTokens + reasoningOutputTokens;
 
 		return {
 			inputTokens,
-			outputTokens: totalOutputTokens,
+			outputTokens,
 			// Note: For OpenAI/Codex, cached_input_tokens is a SUBSET of input_tokens (already included)
 			// Unlike Claude where cache tokens are separate and need to be added to get total context.
 			// We still report cacheReadTokens for display purposes (shows cache efficiency).

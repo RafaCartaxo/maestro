@@ -798,6 +798,9 @@ function createWindow(options?: { sessionIds?: string[]; bounds?: Partial<Shared
 	// The plugin registry may have discovered static views before the renderer
 	// existed. Re-forward host-owned data after every renderer load/reload.
 	mainWindow.webContents.on('did-finish-load', () => pluginHostViews.replay());
+	// Closing the main window ends every running agent (macOS kills them in
+	// 'window-all-closed'; Windows and Linux quit), so it asks first, like a quit.
+	mainWindow.on('close', (event) => quitHandler?.handleMainWindowClose(event));
 	// Handle closed event to clear the reference
 	mainWindow.on('closed', () => {
 		mainWindow = null;
@@ -1160,6 +1163,9 @@ app
 			},
 			createWebServer,
 			settingsStore: store,
+			// userData, never the synced Storage Location: Remote Control's
+			// restart memory must stay on the machine that turned it on.
+			machineLocalStore: bootstrapStore,
 		};
 		// `maestro-cli live` reaches the server slot through the WS handlers,
 		// which run inside a WebServer and have no other route to it.
@@ -1598,6 +1604,7 @@ app
 					customEnvVars: storedSession.customEnvVars,
 					customModel: turn.model,
 					customEffort: turn.effort,
+					cyberAccessProgram: storedSession.cyberAccessProgram,
 					// Claude token-source selection (TUI / API / dynamic), read from
 					// the same persisted session record the model fallback above
 					// reads, so Cue runs honor the triggering agent's choice.

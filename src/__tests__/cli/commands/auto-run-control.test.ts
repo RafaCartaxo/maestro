@@ -8,6 +8,7 @@ import * as path from 'path';
 
 vi.mock('../../../cli/services/maestro-client', () => ({ withMaestroClient: vi.fn() }));
 vi.mock('../../../cli/services/storage', () => ({
+	readHistory: vi.fn(() => []),
 	resolveAgentId: vi.fn((id: string) => id),
 }));
 vi.mock('../../../cli/output/formatter', () => ({
@@ -25,7 +26,7 @@ import {
 	autoRunFolder,
 } from '../../../cli/commands/auto-run-control';
 import { withMaestroClient } from '../../../cli/services/maestro-client';
-import { resolveAgentId } from '../../../cli/services/storage';
+import { readHistory, resolveAgentId } from '../../../cli/services/storage';
 import { formatError } from '../../../cli/output/formatter';
 
 function mockSend(result: Record<string, unknown>) {
@@ -97,6 +98,41 @@ describe('auto-run control commands', () => {
 	});
 
 	describe('auto-run-status', () => {
+		it('shows recent Auto Run history while idle without leaking full responses', async () => {
+			mockSend({ state: null });
+			vi.mocked(readHistory).mockReturnValueOnce([
+				{ type: 'USER', timestamp: 3, summary: 'unrelated' },
+				{ type: 'AUTO', timestamp: 2, summary: 'Stopped', fullResponse: 'private' },
+				{ type: 'AUTO', timestamp: 1, summary: 'Quota limit' },
+			] as ReturnType<typeof readHistory>);
+			await autoRunStatus('agent-1', { json: true });
+			expect(readHistory).toHaveBeenCalledWith(undefined, 'agent-1');
+			const out = JSON.parse(vi.mocked(console.log).mock.calls[0][0] as string);
+			expect(out.recent).toEqual([
+				{ timestamp: 2, summary: 'Stopped' },
+				{ timestamp: 1, summary: 'Quota limit' },
+			]);
+		});
+
+		it('keeps a paused task visible even if the process is idle', async () => {
+			mockSend({
+				state: {
+					isRunning: false,
+					errorPaused: true,
+					totalTasks: 5,
+					completedTasks: 1,
+					errorTaskDescription: 'Inventory',
+					errorMessage: 'Quota limit',
+					documents: [{ filename: 'plan.md' }],
+				},
+			});
+			await autoRunStatus('agent-1', {});
+			expect(console.log).toHaveBeenCalledWith('  Document: plan.md');
+			expect(console.log).toHaveBeenCalledWith('  Task: Inventory');
+			expect(console.log).toHaveBeenCalledWith('  Error: Quota limit');
+			expect(readHistory).not.toHaveBeenCalled();
+		});
+
 		it('asks for the agent state and reports progress as JSON', async () => {
 			const captured = mockSend({
 				type: 'auto_run_state',

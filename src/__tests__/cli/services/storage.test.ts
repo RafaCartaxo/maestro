@@ -443,6 +443,34 @@ describe('storage service', () => {
 	});
 
 	describe('readHistory', () => {
+		it('reads and appends JSONL on fresh desktop profiles without a migration marker', () => {
+			const entry = mockHistoryEntry({ id: 'fresh', sessionId: 'session-123' });
+			vi.mocked(fs.existsSync).mockImplementation((file) =>
+				['history', 'session-123.jsonl'].includes(path.basename(String(file)))
+			);
+			vi.mocked(fs.readdirSync).mockReturnValue(['session-123.jsonl'] as unknown as fs.Dirent[]);
+			vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(entry) + '\n');
+
+			expect(readHistory()).toMatchObject([{ id: 'fresh' }]);
+			expect(readHistory(undefined, 'session-123')).toMatchObject([{ id: 'fresh' }]);
+			addHistoryEntry(entry);
+			expect(fs.appendFileSync).toHaveBeenCalledWith(
+				expect.stringContaining('session-123.jsonl'),
+				expect.stringContaining('fresh'),
+				'utf-8'
+			);
+		});
+
+		it('keeps legacy history visible while migration is pending', () => {
+			vi.mocked(fs.existsSync).mockImplementation((file) =>
+				['history', 'maestro-history.json'].includes(path.basename(String(file)))
+			);
+			vi.mocked(fs.readFileSync).mockReturnValue(
+				JSON.stringify({ entries: [mockHistoryEntry({ id: 'legacy' })] })
+			);
+			expect(readHistory()).toMatchObject([{ id: 'legacy' }]);
+		});
+
 		it('should return all entries when no filters provided', () => {
 			const entries = [
 				mockHistoryEntry({ id: 'e1', projectPath: '/proj1' }),
@@ -857,6 +885,30 @@ describe('storage service', () => {
 			vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ groups: [] }));
 
 			expect(() => resolveGroupId('nonexistent')).toThrow('Group not found: nonexistent');
+		});
+
+		it('falls back to the group name, case-insensitive and without its emoji', () => {
+			vi.mocked(fs.readFileSync).mockReturnValue(
+				JSON.stringify({
+					groups: [
+						mockGroup({ id: 'g-1', name: 'SANS SEC590' }),
+						mockGroup({ id: 'g-2', name: '🧠 Research' }),
+					],
+				})
+			);
+
+			expect(resolveGroupId('sans sec590')).toBe('g-1');
+			expect(resolveGroupId('research')).toBe('g-2');
+		});
+
+		it('refuses a name two groups share', () => {
+			vi.mocked(fs.readFileSync).mockReturnValue(
+				JSON.stringify({
+					groups: [mockGroup({ id: 'g-1', name: 'Ops' }), mockGroup({ id: 'g-2', name: 'ops' })],
+				})
+			);
+
+			expect(() => resolveGroupId('OPS')).toThrow(/Ambiguous group name 'OPS'/);
 		});
 
 		it('should throw with match list when ambiguous', () => {

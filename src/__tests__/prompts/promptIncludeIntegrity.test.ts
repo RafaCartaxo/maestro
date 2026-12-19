@@ -75,6 +75,11 @@ describe('stall avoidance', () => {
 		expect(read('maestro-system-prompt.md')).toMatch(/Finish first, ask last/);
 	});
 
+	test.each(['autorun-default.md', 'autorun-goal.md'])('%s keeps publication opt-in', (file) => {
+		expect(read(file)).toContain('Keep changes local by default.');
+		expect(read(file)).toContain('only with separate authorization');
+	});
+
 	test('the Auto Run executor self-heals and defers before it gates', () => {
 		const prompt = read('autorun-default.md');
 		const selfHeal = prompt.indexOf('**Self-heal');

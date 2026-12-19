@@ -21,6 +21,23 @@ describe('buildFinalSummary', () => {
 		totalCost: 0,
 	};
 
+	it('shows the latest checked task and error separately from the stop decision', () => {
+		const result = buildFinalSummary({
+			...baseParams,
+			wasStopped: true,
+			runHistory: [
+				{ type: 'AUTO', timestamp: 1, summary: 'First draft', completedTaskCount: 1 },
+				{ type: 'AUTO', timestamp: 2, summary: 'Navigation verified', completedTaskCount: 1 },
+				{ type: 'AUTO', timestamp: 3, summary: 'Auto Run error: Usage limit' },
+				{ type: 'AUTO', timestamp: 4, summary: 'Task failed', completedTaskCount: 0 },
+			],
+		});
+		expect(result.details).toContain('Navigation verified');
+		expect(result.details).toContain('Usage limit');
+		expect(result.details).not.toContain('First draft');
+		expect(result.isSuccess).toBe(false);
+	});
+
 	it('reports "stopped" status when wasStopped=true regardless of stalls', () => {
 		const result = buildFinalSummary({
 			...baseParams,

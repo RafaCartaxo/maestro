@@ -88,6 +88,7 @@ import {
 import { cueService } from '../../services/cue';
 import { captureException } from '../../utils/sentry';
 import { isWebDesktop } from '../../utils/runtimeContext';
+import { SIDE_PANEL_WIDTH_CSS_VAR } from '../../utils/sidePanelWidth';
 import { getBusyGroupChatIds } from '../../utils/groupChatStatus';
 import { useEventListener } from '../../hooks/utils/useEventListener';
 import type { StarredItem } from '../../hooks/session/useStarredItems';
@@ -112,6 +113,7 @@ import {
 	type SidebarRowVariant,
 	type SidebarSessionSection,
 } from '../../utils/sidebarRowOrder';
+import { starredSectionPassesUnreadFilter } from '../../utils/sidebarMembership';
 
 /**
  * Sidebar widths at which the header's two pills can afford their text labels.
@@ -306,6 +308,7 @@ function SessionListInner(props: SessionListProps) {
 	const ungroupedCollapsed = useSettingsStore((s) => s.ungroupedCollapsed);
 	const starredSectionCollapsed = useSettingsStore((s) => s.starredSessionsCollapsed);
 	const showStarredSessionsSection = useSettingsStore((s) => s.showStarredSessionsSection);
+	const showStarredInUnreadFilter = useSettingsStore((s) => s.showStarredInUnreadFilter);
 	const pianolaEnabled = useSettingsStore((s) => s.encoreFeatures?.pianola);
 	const groupsPlusEnabled = useSettingsStore(selectGroupsPlusEnabled);
 	const pianolaSession = useSessionStore((s) => s.sessions.find((x) => x.isPianola));
@@ -693,10 +696,10 @@ function SessionListInner(props: SessionListProps) {
 			width: leftSidebarWidthState,
 			minWidth: 280,
 			maxWidth: 600,
-			settingsKey: 'leftSidebarWidth',
 			setWidth: setLeftSidebarWidthState,
 			side: 'left',
 			externalRef: sidebarContainerRef,
+			widthCssVar: SIDE_PANEL_WIDTH_CSS_VAR,
 		});
 	const sessionFilterOpen = useUIStore((s) => s.sessionFilterOpen);
 	const setSessionFilterOpen = useUIStore((s) => s.setSessionFilterOpen);
@@ -737,6 +740,10 @@ function SessionListInner(props: SessionListProps) {
 		tunnelError,
 		activeUrlTab,
 		setActiveUrlTab,
+		namedTunnel,
+		saveNamedTunnel,
+		stableLink,
+		changeStableLink,
 		copyFlash,
 		setCopyFlash,
 		handleTunnelToggle,
@@ -1092,7 +1099,7 @@ function SessionListInner(props: SessionListProps) {
 	const pianolaRowDrawn = !!(pianolaEnabled && pianolaSession);
 	const starredSectionDrawn =
 		showStarredSessionsSection &&
-		!showUnreadAgentsOnly &&
+		starredSectionPassesUnreadFilter({ showUnreadAgentsOnly, showStarredInUnreadFilter }) &&
 		!isSecondaryWindow &&
 		starredItems.length > 0;
 	const bookmarksSectionDrawn =
@@ -1509,6 +1516,8 @@ function SessionListInner(props: SessionListProps) {
 			style={
 				{
 					width: leftSidebarOpen ? `${leftSidebarWidthState}px` : '64px',
+					// The drawer rule reads the open width from here (index.css).
+					[SIDE_PANEL_WIDTH_CSS_VAR]: `${leftSidebarWidthState}px`,
 					backgroundColor: theme.colors.bgSidebar,
 					borderColor: theme.colors.border,
 					boxShadow:
@@ -1691,6 +1700,10 @@ function SessionListInner(props: SessionListProps) {
 											setLiveOverlayOpen={setLiveOverlayOpen}
 											restartWebServer={restartWebServer}
 											restartTunnel={restartTunnel}
+											namedTunnel={namedTunnel}
+											saveNamedTunnel={saveNamedTunnel}
+											stableLink={stableLink}
+											changeStableLink={changeStableLink}
 										/>
 									)}
 								</div>
@@ -1844,7 +1857,8 @@ function SessionListInner(props: SessionListProps) {
 						</div>
 					)}
 
-					{/* STARRED SESSIONS SECTION - hidden when filtering by unread agents.
+					{/* STARRED SESSIONS SECTION - under the unread filter, drawn only when
+					    "Show starred tabs when filtering by unread" is on.
 					    Lists every starred AI tab (open) plus every starred closed session
 					    aggregated from agentSessions.getAllNamedSessions, across all agents.
 					    Click switches to the owning agent and either jumps to the open tab
@@ -2508,6 +2522,7 @@ function SessionListInner(props: SessionListProps) {
 					showUnreadAgentsOnly={showUnreadAgentsOnly}
 					stuckOutageSignature={stuckOutageSignature}
 					showInitials={showLeftPanelCollapsedInitials}
+					worktreeChildrenByParentId={sortedWorktreeChildrenByParentId}
 				/>
 			)}
 

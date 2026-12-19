@@ -3,6 +3,8 @@
 // mirror the desktop Auto Run toolbar and error-pause actions, each via its own
 // WS message. Pair with `auto-run` (which launches) for full lifecycle control.
 
+import { historySummaryLine } from '../../shared/history';
+import { readHistory } from '../services/storage';
 import * as path from 'path';
 import { withMaestroClient } from '../services/maestro-client';
 import {
@@ -82,6 +84,8 @@ export async function resetAutoRunTasks(
 }
 
 interface AutoRunStatusState {
+	documents?: { filename: string }[];
+	errorTaskDescription?: string;
 	isRunning: boolean;
 	isStopping?: boolean;
 	totalTasks: number;
@@ -116,12 +120,34 @@ export async function autoRunStatus(
 	if (frameError) failCommand(frameError, options.json);
 
 	const state = reply.state ?? null;
+	// Live polling should not repeatedly parse an agent's entire history.
+	const recent =
+		state?.isRunning || state?.errorPaused
+			? undefined
+			: readHistory(undefined, sessionId)
+					.filter((entry) => entry.type === 'AUTO')
+					.slice(0, 5)
+					.map(({ timestamp, summary, success, completedTaskCount, agentSessionId }) => ({
+						timestamp,
+						summary: historySummaryLine(summary),
+						success,
+						completedTaskCount,
+						agentSessionId,
+					}));
 	if (options.json) {
-		console.log(JSON.stringify({ success: true, sessionId, running: !!state?.isRunning, state }));
+		console.log(
+			JSON.stringify({ success: true, sessionId, running: !!state?.isRunning, state, recent })
+		);
 		return;
 	}
-	if (!state || !state.isRunning) {
+	if (!state?.isRunning && !state?.errorPaused) {
 		console.log(`No Auto Run is active on ${sessionId}.`);
+		if (recent?.length) {
+			console.log('Recent Auto Run history for this agent (newest first):');
+			for (const entry of recent) {
+				console.log(`  ${new Date(entry.timestamp).toLocaleString()}  ${entry.summary}`);
+			}
+		}
 		return;
 	}
 	const total = state.totalTasksAcrossAllDocs ?? state.totalTasks;
@@ -132,6 +158,10 @@ export async function autoRunStatus(
 			: '';
 	const phase = state.isStopping ? 'stopping' : state.errorPaused ? 'paused on error' : 'running';
 	console.log(`Auto Run ${phase} on ${sessionId}: ${doc}${done}/${total} tasks done`);
+	const filename = state.documents?.[state.currentDocumentIndex ?? 0]?.filename;
+	if (filename) console.log(`  Document: ${filename}`);
+	if (state.errorPaused && state.errorTaskDescription)
+		console.log(`  Task: ${state.errorTaskDescription}`);
 	if (state.errorPaused && state.errorMessage) console.log(`  Error: ${state.errorMessage}`);
 }
 

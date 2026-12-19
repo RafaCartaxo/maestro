@@ -538,7 +538,10 @@ export function useDocumentProcessor(): UseDocumentProcessorReturn {
 			// Generate synopsis for successful tasks
 			// The autorun prompt instructs the agent to start with a specific synopsis,
 			// so we extract it from the task response rather than making a separate call
-			let shortSummary = `[${filename}] Task completed`;
+			let shortSummary =
+				tasksCompletedThisRun > 0
+					? `[${filename}] Task completed`
+					: `[${filename}] No new tasks checked off`;
 			let fullSynopsis = shortSummary;
 
 			if (result.success && result.response) {
@@ -576,6 +579,18 @@ export function useDocumentProcessor(): UseDocumentProcessorReturn {
 				shortSummary = `[${filename}] Task failed`;
 				fullSynopsis = result.error || result.response || shortSummary;
 			}
+
+			// These are spawn settings. Providers can resolve a different model.
+			fullSynopsis += [
+				'',
+				'',
+				`- Document: ${filename}`,
+				`- Requested model: ${turnSettings.model || 'provider default'}`,
+				`- Requested effort: ${turnSettings.effort || 'provider default'}`,
+				contentAfterTask
+					? `- Unchecked tasks in this document: ${newRemainingTasks}`
+					: '- Task count unavailable',
+			].join('\n');
 
 			return {
 				success: result.success,

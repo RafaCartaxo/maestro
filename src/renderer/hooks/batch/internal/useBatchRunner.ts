@@ -1741,8 +1741,12 @@ export function useBatchRunner({
 				totalCost,
 			};
 
+			let runHistory: HistoryEntry[] | undefined;
 			try {
 				const historyEntries = await window.maestro.history.getAll(undefined, sessionId);
+				if (wasStopped) {
+					runHistory = historyEntries.filter((entry) => entry.timestamp >= runStartTime);
+				}
 				finalTotals = mergeFinalSummaryTotals(
 					finalTotals,
 					aggregateAutoRunHistoryTotals(historyEntries)
@@ -1760,6 +1764,7 @@ export function useBatchRunner({
 				isSuccess,
 			} = buildFinalSummary({
 				wasStopped,
+				runHistory,
 				totalCompletedTasks: finalTotals.totalCompletedTasks,
 				totalElapsedMs: finalTotals.totalElapsedMs,
 				stalledDocuments,

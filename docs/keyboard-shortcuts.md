@@ -59,6 +59,7 @@ Tips and gotchas:
 | System Process Monitor        | `Opt+Cmd+P`             | `Alt+Ctrl+P`              |
 | Usage Dashboard               | `Opt+Cmd+U`             | `Alt+Ctrl+U`              |
 | View Execution Queue          | `Cmd+Shift+X`           | `Ctrl+Shift+X`            |
+| Send All Draft Messages       | unassigned by default   | unassigned by default     |
 | Jump to Nearest Terminal      | `Opt+Cmd+J`             | `Alt+Ctrl+J`              |
 | Jump to Bottom                | `Cmd+Shift+J`           | `Ctrl+Shift+J`            |
 | Toggle Bookmark               | `Cmd+Shift+B`           | `Ctrl+Shift+B`            |
@@ -121,6 +122,29 @@ asking, and the on-disk-change banner is where that question belongs. Plain
 `Cmd+R` is reserved: Maestro blocks it so the window can never reload out from
 under a running agent.
 
+## Editing Several Matches at Once
+
+These work in every text box in Maestro: the message box, Group Chat, the
+Prompt Composer, Auto Run and Memory documents, the File Preview editor, and
+every field in Settings, Cue, and the wizards.
+
+| Action                               | macOS            | Windows/Linux    |
+| ------------------------------------ | ---------------- | ---------------- |
+| Select the word, then the next match | `Cmd+D`          | `Ctrl+D`         |
+| Select the previous match            | `Cmd+Shift+D`    | `Ctrl+Shift+D`   |
+| Move every cursor                    | `Left` / `Right` | `Left` / `Right` |
+| Back to one selection                | `Esc`            | `Esc`            |
+
+Double-click a word (or press `Cmd+D` with the caret in it), press `Cmd+D` for
+each next match you want, then type: every selected match changes at once, and
+one `Cmd+Z` undoes the whole edit. Backspace, Delete, paste, and cut act on
+every match too, and copying puts one match per line on the clipboard. A
+selection that is exactly one word matches whole words only.
+
+`Cmd+Shift+D` selects the previous match only while text is selected. With a
+bare caret it stays **Git: View Diff**. Clicking, `Up` / `Down`, or `Cmd+A`
+goes back to a single selection.
+
 ## File Editor
 
 These work while the File Preview editor (`Cmd+E` on a file) has focus. See
@@ -133,6 +157,7 @@ These work while the File Preview editor (`Cmd+E` on a file) has focus. See
 | Open completion list           | `Ctrl+Space`                     | `Ctrl+Space`                      |
 | Toggle comment                 | `Cmd+/`                          | `Ctrl+/`                          |
 | Add cursor at next occurrence  | `Cmd+D`                          | `Ctrl+D`                          |
+| Add cursor at previous match   | `Cmd+Shift+D` (text selected)    | `Ctrl+Shift+D` (text selected)    |
 | Add a cursor                   | `Opt+Click`                      | `Alt+Click`                       |
 | Column (rectangular) selection | `Shift+Opt+Drag`                 | `Shift+Alt+Drag`                  |
 | Back to one cursor             | `Esc`                            | `Esc`                             |
@@ -249,6 +274,14 @@ If you scroll the tab strip away while the tab header still holds focus, the nex
 In a group chat there are no AI tabs, so `Cmd+Shift+[` / `Cmd+Shift+]` walk the
 Right Bar instead, switching between the Participants and History panels. The Right
 Bar opens if it was closed.
+
+Any window with its own row of tabs takes `Cmd+Shift+[` / `Cmd+Shift+]` for those tabs
+while it is open: Settings, Maestro Cue, the Usage Dashboard, Director's Notes, Symphony,
+the Playbook Exchange, Auto Run (Spec or Goal), the Execution Queue and Draft Messages
+(Current Agent or All Agents), the Tab Switcher, Git Log (List or Graph), Git Diff (one
+file per tab), the Agent Run Dashboard, Pianola, Merge Session, File Search (its category
+pills), and the wizard's document review. When one of these opens on top of another,
+the one on top takes the keys.
 
 Inside the **Change Model and Effort** console, `Cmd+R` / `Ctrl+R` re-reads the model list, so a model you just installed shows up without leaving the console. See [Changing a Tab's Model and Effort](./general-usage#changing-a-tabs-model-and-effort).
 

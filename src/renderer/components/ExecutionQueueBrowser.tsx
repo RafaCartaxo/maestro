@@ -6,7 +6,6 @@ import {
 	Trash2,
 	Clock,
 	Folder,
-	FolderOpen,
 	Copy,
 	Check,
 	Pause,
@@ -16,7 +15,6 @@ import {
 } from 'lucide-react';
 import { useModalLayer } from '../hooks/ui/useModalLayer';
 import { useResizableModal } from '../hooks/ui/useResizableModal';
-import { useEventListener } from '../hooks/utils/useEventListener';
 import { useFocusOnClose } from '../hooks/utils/useFocusAfterRender';
 import { MODAL_PRIORITIES } from '../constants/modalPriorities';
 import type { Session, Theme, QueuedItem, QueuedItemEditPatch } from '../types';
@@ -35,6 +33,7 @@ import { Modal, ModalFooter } from './ui/Modal';
 import { QueuedItemEditModal } from './QueuedItemEditModal';
 import { ForcedParallelRequiredModal } from './ForcedParallelRequiredModal';
 import { TurnSettingPills } from './ui/TurnSettingPills';
+import { FITTING_PILL_GRID, FittingPillRow } from './ui/FittingPillRow';
 import { MiniBadge } from './ui/MiniBadge';
 import { HeldForRetryBadge } from './HeldForRetryBadge';
 import { useIsHeldRetryItem } from '../stores/retryStore';
@@ -47,6 +46,7 @@ import {
 	queueDragCardStyle,
 } from './queue/queueDrag';
 import { ResizeHandles } from './ui/ResizeHandles';
+import { AgentScopeToggle, type AgentScope } from './queue/AgentScopeToggle';
 
 interface ExecutionQueueBrowserProps {
 	isOpen: boolean;
@@ -80,7 +80,7 @@ export function ExecutionQueueBrowser({
 	onEditItem,
 	onForceSendItem,
 }: ExecutionQueueBrowserProps) {
-	const [viewMode, setViewMode] = useState<'current' | 'global'>('current');
+	const [viewMode, setViewMode] = useState<AgentScope>('current');
 	// Force Send awaiting confirmation. Only the parallel case confirms - sending
 	// alongside another tab's turn is what can put two agents on the same files.
 	const [forceSendConfirm, setForceSendConfirm] = useState<{
@@ -176,21 +176,6 @@ export function ExecutionQueueBrowser({
 		setSelectedIndex(0);
 		if (!isOpen) setActionMenuOpen(false);
 	}, [isOpen, viewMode]);
-
-	// Cmd/Ctrl+Shift+[ / ] cycles between the Current Agent / All Agents tabs
-	// (matches the app-wide prev/next-tab shortcut). Use e.code so it works
-	// regardless of the brace characters Shift produces on macOS.
-	useEventListener(
-		'keydown',
-		(e) => {
-			const ke = e as KeyboardEvent;
-			if (!(ke.metaKey || ke.ctrlKey) || !ke.shiftKey) return;
-			if (ke.code !== 'BracketLeft' && ke.code !== 'BracketRight') return;
-			ke.preventDefault();
-			setViewMode((prev) => (prev === 'current' ? 'global' : 'current'));
-		},
-		{ enabled: isOpen && !editing }
-	);
 
 	// Row navigation is handled on the card itself, not on `window`: whatever
 	// had focus when the browser opened (the composer textarea, a tab strip)
@@ -391,42 +376,17 @@ export function ExecutionQueueBrowser({
 					</button>
 				</div>
 
-				{/* View Toggle */}
-				<div
-					className="px-4 py-2 border-b flex items-center gap-2"
-					style={{ borderColor: theme.colors.border }}
-				>
-					<button
-						onClick={() => setViewMode('current')}
-						className={`px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-1.5 transition-colors ${
-							viewMode === 'current' ? '' : 'opacity-60 hover:opacity-80'
-						}`}
-						style={{
-							backgroundColor: viewMode === 'current' ? theme.colors.accent : 'transparent',
-							color: viewMode === 'current' ? theme.colors.bgMain : theme.colors.textMain,
-						}}
-					>
-						<Folder className="w-3.5 h-3.5" />
-						Current Agent
-						{currentSessionItems > 0 && (
-							<span className="ml-1 text-xs opacity-80">({currentSessionItems})</span>
-						)}
-					</button>
-					<button
-						onClick={() => setViewMode('global')}
-						className={`px-3 py-1.5 rounded-md text-sm font-medium flex items-center gap-1.5 transition-colors ${
-							viewMode === 'global' ? '' : 'opacity-60 hover:opacity-80'
-						}`}
-						style={{
-							backgroundColor: viewMode === 'global' ? theme.colors.accent : 'transparent',
-							color: viewMode === 'global' ? theme.colors.bgMain : theme.colors.textMain,
-						}}
-					>
-						<FolderOpen className="w-3.5 h-3.5" />
-						All Agents
-						<span className="ml-1 text-xs opacity-80">({totalQueuedItems})</span>
-					</button>
-				</div>
+				{/* View Toggle (Cmd/Ctrl+Shift+[ / ] flips it) */}
+				<AgentScopeToggle
+					theme={theme}
+					scope={viewMode}
+					onScopeChange={setViewMode}
+					currentCount={currentSessionItems}
+					globalCount={totalQueuedItems}
+					cycleShortcutEnabled={
+						!actionMenuOpen && !editing && !forceSendConfirm && !showForcedParallelRequired
+					}
+				/>
 
 				{/* Queue List */}
 				<div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -882,10 +842,10 @@ function QueueItemRow({
 					    chat: Send Now on the left, controls on the right. Stacking these
 					    vertically forced every card to reserve the height of the whole
 					    button column, which wasted space on the short messages that make
-					    up most of the queue. The three-column grid keeps the pills on
-					    the card's center line (equal 1fr outer tracks) exactly like the
-					    inline queue footer and the finished turn's pills. */}
-					<div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+					    up most of the queue. FITTING_PILL_GRID keeps the pills on the
+					    card's center line, like the inline queue footer and the finished
+					    turn's pills, and drops them when the card is too narrow. */}
+					<div className={`mt-1.5 gap-1 ${FITTING_PILL_GRID}`}>
 						<div className="flex items-center gap-1 min-w-0">
 							{showForceSend && (
 								<button
@@ -910,13 +870,13 @@ function QueueItemRow({
 						{/* The model/effort frozen when this item was queued - what it
 						    will spawn under, no matter what is selected by the time the
 						    queue reaches it. */}
-						<div className="flex items-center justify-center gap-1 min-w-0">
+						<FittingPillRow>
 							<TurnSettingPills
 								theme={theme}
 								model={item.turnSettings?.model}
 								effort={item.turnSettings?.effort}
 							/>
-						</div>
+						</FittingPillRow>
 						<div className="flex items-center justify-end gap-1">
 							{onEdit && (
 								<button

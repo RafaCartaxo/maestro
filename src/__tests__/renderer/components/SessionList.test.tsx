@@ -576,6 +576,7 @@ describe('SessionList', () => {
 			useSettingsStore.setState({
 				showStarredSessionsSection: true,
 				starredSessionsCollapsed: false,
+				showStarredInUnreadFilter: false,
 			});
 		});
 
@@ -616,6 +617,25 @@ describe('SessionList', () => {
 			expect(screen.getByText('Old chat')).toBeInTheDocument();
 			expect(screen.queryByTestId('starred-copy-link')).not.toBeInTheDocument();
 		});
+
+		it.each([
+			{ keepStarred: true, drawn: true },
+			{ keepStarred: false, drawn: false },
+		])(
+			'under the unread filter, follows showStarredInUnreadFilter=$keepStarred',
+			({ keepStarred, drawn }) => {
+				useUIStore.setState({ leftSidebarOpen: true, showUnreadAgentsOnly: true });
+				useSettingsStore.setState({ showStarredInUnreadFilter: keepStarred });
+
+				render(<SessionList {...createDefaultProps({ starredItems: [openItem()] })} />);
+
+				expect(screen.queryByText('Starred Sessions') !== null).toBe(drawn);
+				expect(screen.queryByText('Release notes') !== null).toBe(drawn);
+				// Cmd+[ / Cmd+] walks the published rows, so they must agree with the screen.
+				const rows = useSidebarNavStore.getState().visibleRows ?? [];
+				expect(rows.some((row) => row.type === 'starred')).toBe(drawn);
+			}
+		);
 	});
 
 	describe('LIVE Mode', () => {
@@ -3254,11 +3274,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -3294,11 +3317,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: mockStop,
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -3398,11 +3424,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -3432,11 +3461,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -3474,11 +3506,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -3513,11 +3548,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });
@@ -4054,7 +4092,11 @@ describe('SessionList', () => {
 			fireEvent.pointerMove(resizeHandle!, { clientX: 350 });
 			fireEvent.pointerUp(resizeHandle!);
 
-			expect(mockSettingsSet).toHaveBeenCalledWith('leftSidebarWidth', expect.any(Number));
+			// One write, by the store action. The resize hook used to write the
+			// same key a second time on its own.
+			expect(mockSettingsSet.mock.calls.filter(([key]) => key === 'leftSidebarWidth')).toEqual([
+				['leftSidebarWidth', expect.any(Number)],
+			]);
 		});
 
 		it('clamps sidebar width within bounds', () => {
@@ -4193,11 +4235,14 @@ describe('SessionList', () => {
 				isCloudflaredInstalled: vi.fn().mockResolvedValue(true),
 				start: mockStart,
 				stop: vi.fn(),
-				getStatus: vi.fn().mockResolvedValue({
-					isRunning: true,
-					url: 'https://tunnel.example.com',
-					error: null,
-				}),
+				getStatus: vi
+					.fn()
+					.mockResolvedValueOnce({ isRunning: false, url: null, error: null })
+					.mockResolvedValue({
+						isRunning: true,
+						url: 'https://tunnel.example.com',
+						error: null,
+					}),
 			};
 
 			useUIStore.setState({ leftSidebarOpen: true });

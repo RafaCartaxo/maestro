@@ -1,7 +1,13 @@
 import React, { useState, useRef, useCallback, useEffect, memo, useMemo } from 'react';
 import { Bell } from 'lucide-react';
 import type { AITab, UnifiedTabRef } from '../../types';
-import { hasDraft, hasUnreadVisibleTab, visibleAiTabs } from '../../utils/tabHelpers';
+import {
+	aiTabPassesUnreadFilter,
+	hasDraft,
+	hasUnreadVisibleTab,
+	nonAiTabPassesUnreadFilter,
+	visibleAiTabs,
+} from '../../utils/tabHelpers';
 import { updateSessionWith } from '../../stores/sessionStore';
 import { promotePaneToStandalone } from '../../utils/panelLayout';
 import {
@@ -28,6 +34,7 @@ import { useWindowOwnsSession } from '../../contexts/WindowContext';
 import { useDragAutoScroll } from '../../hooks/ui/useDragAutoScroll';
 import type { TabBarProps } from './types';
 import { PluginUiItemsSlot } from '../plugins/PluginUiItemsSlot';
+import { ScrollPositionRail } from '../ui/ScrollPositionRail';
 import { logger } from '../../utils/logger';
 
 /** Approximate width of the sticky right "+" button area (px) */
@@ -151,6 +158,7 @@ function TabBarInner({
 
 	const tabBarRef = useRef<HTMLDivElement>(null);
 	const stickyLeftRef = useRef<HTMLDivElement>(null);
+	const stickyRightRef = useRef<HTMLDivElement>(null);
 	const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 	const [isOverflowing, setIsOverflowing] = useState(false);
 
@@ -250,15 +258,15 @@ function TabBarInner({
 		// path drops them in buildUnifiedTabs; this legacy path has to drop them itself.
 		const visible = visibleAiTabs(tabs);
 		return showUnreadOnly
-			? visible.filter(
-					(t) =>
-						t.hasUnread ||
-						t.state === 'busy' ||
-						stuckTabIds.has(t.id) ||
-						(inputMode === 'ai' && t.id === activeTabId) ||
-						hasDraft(t) ||
-						(showStarredInUnreadFilter && t.starred) ||
-						(queuedTabIds?.has(t.id) ?? false)
+			? visible.filter((t) =>
+					aiTabPassesUnreadFilter(
+						t,
+						inputMode,
+						activeTabId,
+						showStarredInUnreadFilter,
+						queuedTabIds,
+						stuckTabIds
+					)
 				)
 			: visible;
 	}, [
@@ -277,27 +285,16 @@ function TabBarInner({
 		// Window doesn't own this agent: render an empty tab strip (scoped window).
 		if (!ownsActiveAgent) return [];
 		if (!showUnreadOnly) return unifiedTabs;
-		// In filter mode: AI tabs filtered by unread/busy/active/draft. File,
-		// terminal and browser tabs have no unread state, so each kind is hidden
-		// unless its opt-in setting is on - the currently active tab of that kind
-		// always stays visible so the user never loses sight of what's on screen.
 		return unifiedTabs.filter((ut) => {
 			if (ut.type === 'ai') {
-				return (
-					ut.data.hasUnread ||
-					ut.data.state === 'busy' ||
-					stuckTabIds.has(ut.id) ||
-					(inputMode === 'ai' && ut.id === activeTabId) ||
-					hasDraft(ut.data) ||
-					(showStarredInUnreadFilter && ut.data.starred) ||
-					(queuedTabIds?.has(ut.id) ?? false)
+				return aiTabPassesUnreadFilter(
+					ut.data,
+					inputMode,
+					activeTabId,
+					showStarredInUnreadFilter,
+					queuedTabIds,
+					stuckTabIds
 				);
-			}
-			// File preview tabs: hidden by default in unread filter, shown if setting
-			// enabled - but the currently active file tab is always visible so the user
-			// never loses sight of what they're looking at.
-			if (ut.type === 'file') {
-				return showFilePreviewsInUnreadFilter || ut.id === activeFileTabId;
 			}
 			// A tiled group is shown iff any of its collapsed members is unread. The set
 			// is precomputed from the full session (see computeUnreadGroupIds). When it's
@@ -305,11 +302,16 @@ function TabBarInner({
 			if (ut.type === 'group') {
 				return unreadGroupIds ? unreadGroupIds.has(ut.id) : true;
 			}
-			if (ut.type === 'browser') {
-				return showBrowserTabsInUnreadFilter || ut.id === activeBrowserTabId;
-			}
-			// Terminal tabs
-			return showTerminalTabsInUnreadFilter || ut.id === activeTerminalTabId;
+			return nonAiTabPassesUnreadFilter(
+				ut.type,
+				ut.id,
+				{ activeFileTabId, activeBrowserTabId, activeTerminalTabId },
+				{
+					showFilePreviewsInUnreadFilter,
+					showBrowserTabsInUnreadFilter,
+					showTerminalTabsInUnreadFilter,
+				}
+			);
 		});
 	}, [
 		unifiedTabs,
@@ -1022,6 +1024,18 @@ function TabBarInner({
 				browserTabKeys={tabShortcuts.newBrowserTab?.keys ?? ['Meta', 'b']}
 				terminalKeys={shortcuts.toggleMode?.keys ?? ['Meta', 'j']}
 				isOverflowing={isOverflowing}
+				stickyRef={stickyRightRef}
+			/>
+
+			{/* Shows where the view sits in an overflowing strip, so tabs hidden past
+			    either edge are not a secret. -ml-0.5 cancels the bar's gap-0.5, which
+			    would otherwise hand the rail's zero-width anchor a gap of its own. */}
+			<ScrollPositionRail
+				scrollRef={tabBarRef}
+				insetStartRef={stickyLeftRef}
+				insetEndRef={stickyRightRef}
+				color={theme.colors.accent}
+				className="-ml-0.5"
 			/>
 		</div>
 	);
