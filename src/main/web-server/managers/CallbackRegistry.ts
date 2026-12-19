@@ -27,7 +27,9 @@ import type {
 	StarTabCallback,
 	ReopenClosedTabCallback,
 	SnoozeCommandCallback,
+	DraftCommandCallback,
 	AccountCommandCallback,
+	ChatShellCommandCallback,
 	AutoRunSteeringCommandCallback,
 	DiffReviewCommandCallback,
 	WindowCommandCallback,
@@ -172,10 +174,15 @@ import type {
 	SessionHistoryResult,
 } from '../types';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../../../shared/snoozeCommands';
+import type { DraftCommandRequest, DraftCommandResult } from '../../../shared/draftCommands';
 import type {
 	AccountCommandRequest,
 	AccountCommandResult,
 } from '../../../shared/agentAccountCommands';
+import type {
+	ChatShellCommandRequest,
+	ChatShellCommandResult,
+} from '../../../shared/chatShellCommands';
 import type { ReopenClosedTabResult } from '../../../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -217,7 +224,9 @@ export interface WebServerCallbacks {
 	starTab: StarTabCallback | null;
 	reopenClosedTab: ReopenClosedTabCallback | null;
 	snoozeCommand: SnoozeCommandCallback | null;
+	draftCommand: DraftCommandCallback | null;
 	accountCommand: AccountCommandCallback | null;
+	chatShellCommand: ChatShellCommandCallback | null;
 	autoRunSteeringCommand: AutoRunSteeringCommandCallback | null;
 	diffReviewCommand: DiffReviewCommandCallback | null;
 	windowCommand: WindowCommandCallback | null;
@@ -335,7 +344,9 @@ export class CallbackRegistry {
 		starTab: null,
 		reopenClosedTab: null,
 		snoozeCommand: null,
+		draftCommand: null,
 		accountCommand: null,
+		chatShellCommand: null,
 		autoRunSteeringCommand: null,
 		diffReviewCommand: null,
 		windowCommand: null,
@@ -540,11 +551,25 @@ export class CallbackRegistry {
 		return this.callbacks.accountCommand(request);
 	}
 
+	async chatShellCommand(request: ChatShellCommandRequest): Promise<ChatShellCommandResult> {
+		if (!this.callbacks.chatShellCommand) {
+			return { success: false, error: 'Chat shell commands are not configured' };
+		}
+		return this.callbacks.chatShellCommand(request);
+	}
+
 	async snoozeCommand(request: SnoozeCommandRequest): Promise<SnoozeCommandResult> {
 		if (!this.callbacks.snoozeCommand) {
 			return { success: false, error: 'Snooze is not configured' };
 		}
 		return this.callbacks.snoozeCommand(request);
+	}
+
+	async draftCommand(request: DraftCommandRequest): Promise<DraftCommandResult> {
+		if (!this.callbacks.draftCommand) {
+			return { success: false, error: 'Drafts are not configured' };
+		}
+		return this.callbacks.draftCommand(request);
 	}
 
 	async autoRunSteeringCommand(request: SteeringCommandRequest): Promise<SteeringCommandResult> {
@@ -1295,8 +1320,16 @@ export class CallbackRegistry {
 		this.callbacks.accountCommand = callback;
 	}
 
+	setChatShellCommandCallback(callback: ChatShellCommandCallback): void {
+		this.callbacks.chatShellCommand = callback;
+	}
+
 	setSnoozeCommandCallback(callback: SnoozeCommandCallback): void {
 		this.callbacks.snoozeCommand = callback;
+	}
+
+	setDraftCommandCallback(callback: DraftCommandCallback): void {
+		this.callbacks.draftCommand = callback;
 	}
 
 	setAutoRunSteeringCommandCallback(callback: AutoRunSteeringCommandCallback): void {

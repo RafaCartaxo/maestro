@@ -51,6 +51,7 @@ const LOG_CONTEXT = '[SessionInfoCache]';
  * v3: Claude subagent transcripts priced into their parent session.
  * v4: Claude messages counted as prompts and responses, not transcript lines.
  * v5: Claude sessions carry per-call token speed buckets (`speed`).
+ * v6: Claude 1-hour cache writes (`ephemeral_1h_input_tokens`) billed at 2x input and model pricing updated.
  */
 export const SESSION_INFO_CACHE_VERSION = 6;
 

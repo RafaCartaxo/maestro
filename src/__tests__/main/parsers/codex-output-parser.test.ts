@@ -79,6 +79,25 @@ describe('CodexOutputParser', () => {
 				}
 			);
 
+			it.each([
+				[
+					'model rerouted: gpt-6-sol -> gpt-6-luna (HighRiskCyberActivity)',
+					'Codex switched this turn from gpt-6-sol to gpt-6-luna because the request was flagged as high-risk cyber activity.',
+				],
+				[
+					'model rerouted: gpt-6-sol -> gpt-reserve (TrustedAccessForCyber)',
+					'Codex switched this turn from gpt-6-sol to gpt-reserve because Trusted Access for Cyber (Daybreak) applies to this request.',
+				],
+				[
+					'model rerouted: a -> b (SomethingNew)',
+					'Codex switched this turn from a to b (reason: SomethingNew).',
+				],
+			])('words a model reroute plainly: %s', (message, text) => {
+				const raw = { type: 'item.completed', item: { id: 'r1', type: 'error', message } };
+				expect(parser.parseJsonObject(raw)).toEqual({ type: 'warning', text, raw });
+				expect(parser.detectErrorFromParsed(raw)).toBeNull();
+			});
+
 			it('waits for completion rather than showing the same notice twice', () => {
 				const item = { id: 'notice_1', type: 'error', message: 'Configuration notice' };
 				expect(parser.parseJsonObject({ type: 'item.started', item })?.type).toBe('system');
@@ -254,7 +273,7 @@ describe('CodexOutputParser', () => {
 				expect(event?.usage?.cacheReadTokens).toBe(3072);
 			});
 
-			it('should include reasoning_output_tokens in output total', () => {
+			it('should not add reasoning_output_tokens to output (it is a subset)', () => {
 				const line = JSON.stringify({
 					type: 'turn.completed',
 					usage: {
@@ -265,7 +284,8 @@ describe('CodexOutputParser', () => {
 				});
 
 				const event = parser.parseJsonLine(line);
-				expect(event?.usage?.outputTokens).toBe(150); // 100 + 50
+				expect(event?.usage?.outputTokens).toBe(100); // reasoning is inside the 100
+				expect(event?.usage?.reasoningTokens).toBe(50);
 			});
 
 			it('should handle turn.completed without usage stats', () => {
@@ -1131,7 +1151,7 @@ describe('CodexOutputParser', () => {
 								output_tokens: 1000,
 								cached_input_tokens: 3000,
 								reasoning_output_tokens: 200,
-								total_tokens: 6200,
+								total_tokens: 6000,
 							},
 							model_context_window: 400000,
 						},
@@ -1142,7 +1162,7 @@ describe('CodexOutputParser', () => {
 				expect(event).not.toBeNull();
 				expect(event?.type).toBe('usage');
 				expect(event?.usage?.inputTokens).toBe(5000);
-				expect(event?.usage?.outputTokens).toBe(1200); // 1000 + 200 reasoning
+				expect(event?.usage?.outputTokens).toBe(1000); // 200 reasoning is inside the 1000
 				expect(event?.usage?.cacheReadTokens).toBe(3000);
 				expect(event?.usage?.cacheCreationTokens).toBe(0);
 				expect(event?.usage?.contextWindow).toBe(400000);

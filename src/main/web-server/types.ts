@@ -6,10 +6,15 @@
 import type { AutoRunBroadcastState } from '../../shared/autoRunBroadcast';
 import type { DesktopTabEntry } from '../../shared/desktopTabs';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../../shared/snoozeCommands';
+import type { DraftCommandRequest, DraftCommandResult } from '../../shared/draftCommands';
 import type {
 	AccountCommandRequest,
 	AccountCommandResult,
 } from '../../shared/agentAccountCommands';
+import type {
+	ChatShellCommandRequest,
+	ChatShellCommandResult,
+} from '../../shared/chatShellCommands';
 import type { ReopenClosedTabResult } from '../../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -415,10 +420,20 @@ export type StarTabCallback = (
  * thrown error there reads as a broken command instead of "no such snooze".
  */
 export type SnoozeCommandCallback = (request: SnoozeCommandRequest) => Promise<SnoozeCommandResult>;
+/**
+ * One draft verb (`maestro-cli drafts`), forwarded to the renderer that owns
+ * the drafts. Resolves rather than rejects on a miss, for the same reason
+ * `SnoozeCommandCallback` does.
+ */
+export type DraftCommandCallback = (request: DraftCommandRequest) => Promise<DraftCommandResult>;
 /** `maestro-cli account` - list an agent's provider accounts, or switch it to one. Resolves on a miss. */
 export type AccountCommandCallback = (
 	request: AccountCommandRequest
 ) => Promise<AccountCommandResult>;
+/** `maestro-cli dispatch --shell` / `shell` - command mode in an AI chat. Resolves on a miss. */
+export type ChatShellCommandCallback = (
+	request: ChatShellCommandRequest
+) => Promise<ChatShellCommandResult>;
 /**
  * Reopen an agent's most recently closed tab (`maestro-cli tab reopen`). The
  * closed-tab history lives only in the renderer, so it answers. Resolves rather
@@ -1303,6 +1318,8 @@ export interface CreateSessionConfig {
 	customEnvVars?: Record<string, string>;
 	customModel?: string;
 	customEffort?: string;
+	/** Codex Cyber access program (Daybreak). Validated by the renderer. */
+	cyberAccessProgram?: string;
 	customContextWindow?: number;
 	/**
 	 * Provenance of {@link customContextWindow} (finding AD1). `'user-edited'`

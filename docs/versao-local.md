@@ -10,7 +10,7 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 
 ## Base integrada
 
-- Versão oficial [v1.0.5](https://github.com/RunMaestro/Maestro/releases/tag/v1.0.5), commit `151e3c58`.
+- Versão oficial [v1.0.6](https://github.com/RunMaestro/Maestro/releases/tag/v1.0.6), commit `c321fd66`.
 - O parser de sessões Codex processa os arquivos locais em segundo plano e conserva as métricas de contexto, custo estimado e chamadas de ferramentas da distribuição.
 - A consulta OAuth oficial do Claude fornece a leitura de cotas e inventário de resets. A consulta automática do perfil Linux padrão continua restrita à leitura direta.
 - A contagem de uso do Claude incorpora o preço de cache de uma hora e mantém a atualização progressiva de respostas repetidas no histórico.

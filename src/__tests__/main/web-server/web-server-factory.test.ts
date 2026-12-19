@@ -50,7 +50,9 @@ vi.mock('../../../main/web-server/WebServer', () => {
 			setRenameTabCallback = vi.fn();
 			setStarTabCallback = vi.fn();
 			setSnoozeCommandCallback = vi.fn();
+			setDraftCommandCallback = vi.fn();
 			setAccountCommandCallback = vi.fn();
+			setChatShellCommandCallback = vi.fn();
 			setAutoRunSteeringCommandCallback = vi.fn();
 			setDiffReviewCommandCallback = vi.fn();
 			setWindowCommandCallback = vi.fn();
@@ -174,6 +176,7 @@ vi.mock('../../../main/web-server/WebServer', () => {
 vi.mock('../../../main/tunnel-manager', () => ({
 	tunnelManager: {
 		getStatus: vi.fn().mockReturnValue({ isRunning: false, url: null, error: null }),
+		onEstablished: vi.fn(() => () => {}),
 	},
 }));
 

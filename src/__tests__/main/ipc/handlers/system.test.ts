@@ -130,6 +130,7 @@ vi.mock('../../../../main/tunnel-manager', () => ({
 		start: vi.fn(),
 		stop: vi.fn(),
 		getStatus: vi.fn(),
+		onEstablished: vi.fn(() => () => {}),
 	},
 }));
 
@@ -276,6 +277,10 @@ describe('system IPC handlers', () => {
 				'tunnel:start',
 				'tunnel:stop',
 				'tunnel:getStatus',
+				'tunnel:getNamedTunnel',
+				'tunnel:setNamedTunnel',
+				'tunnel:getStableLink',
+				'tunnel:setStableLink',
 				// DevTools handlers
 				'devtools:open',
 				'devtools:close',
@@ -1061,6 +1066,35 @@ describe('system IPC handlers', () => {
 		});
 	});
 
+	describe('tunnel:getNamedTunnel / tunnel:setNamedTunnel', () => {
+		it('reports no named tunnel before one is saved', async () => {
+			const handler = handlers.get('tunnel:getNamedTunnel');
+			expect(await handler!({} as any)).toBeNull();
+		});
+
+		it('refuses to save before Live Mode is wired with its machine-local store', async () => {
+			const handler = handlers.get('tunnel:setNamedTunnel');
+			const result = await handler!({} as any, {
+				hostname: 'maestro.example.com',
+				tunnel: 'maestro',
+			});
+			expect(result).toMatchObject({ success: false, namedTunnel: null });
+		});
+	});
+
+	describe('tunnel:getStableLink / tunnel:setStableLink', () => {
+		it('reports no stable link before one is turned on', async () => {
+			const handler = handlers.get('tunnel:getStableLink');
+			expect(await handler!({} as any)).toBeNull();
+		});
+
+		it('refuses to change it before Live Mode is wired with its machine-local store', async () => {
+			const handler = handlers.get('tunnel:setStableLink');
+			const result = await handler!({} as any, 'on');
+			expect(result).toMatchObject({ success: false, stableLink: null });
+		});
+	});
+
 	describe('tunnel:start', () => {
 		it('should start tunnel and return full URL with token', async () => {
 			mockWebServer.getSecureUrl.mockReturnValue('http://localhost:3000/secret-token');
@@ -1072,7 +1106,7 @@ describe('system IPC handlers', () => {
 			const handler = handlers.get('tunnel:start');
 			const result = await handler!({} as any);
 
-			expect(mockTunnelManager.start).toHaveBeenCalledWith(3000);
+			expect(mockTunnelManager.start).toHaveBeenCalledWith(3000, null);
 			expect(result).toEqual({
 				success: true,
 				url: 'https://abc.trycloudflare.com/secret-token',
@@ -1135,6 +1169,8 @@ describe('system IPC handlers', () => {
 					url: 'https://abc.trycloudflare.com/token-path',
 					error: null,
 				},
+				namedTunnel: null,
+				stableLink: null,
 			});
 		});
 

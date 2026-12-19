@@ -71,6 +71,8 @@ interface ProcessConfig {
 	sessionCustomEnvVars?: Record<string, string>;
 	sessionCustomModel?: string;
 	sessionCustomEffort?: string;
+	/** Codex Cyber access program (Daybreak); unset is Off. */
+	sessionCyberAccessProgram?: import('../shared/codexCyberAccess').CodexCyberAccessProgram;
 	sessionCustomContextWindow?: number;
 	// Session's Additional Directories. Providers that support it get native grant
 	// flags (--add-dir); all agents get the {{ADDITIONAL_DIRECTORIES}} prompt block.
@@ -235,7 +237,9 @@ import type {
 	ProviderAccountIdentity,
 } from '../shared/providerAccountSwitch';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../shared/snoozeCommands';
+import type { DraftCommandRequest, DraftCommandResult } from '../shared/draftCommands';
 import type { AccountCommandRequest, AccountCommandResult } from '../shared/agentAccountCommands';
+import type { ChatShellCommandRequest, ChatShellCommandResult } from '../shared/chatShellCommands';
 import type { ReopenClosedTabResult } from '../shared/reopenClosedTab';
 import type {
 	SteeringCommandRequest,
@@ -539,10 +543,21 @@ interface MaestroAPI {
 			responseChannel: string,
 			result: AccountCommandResult
 		) => void;
+		onRemoteChatShellCommand: (
+			callback: (request: ChatShellCommandRequest, responseChannel: string) => void
+		) => () => void;
+		sendRemoteChatShellCommandResponse: (
+			responseChannel: string,
+			result: ChatShellCommandResult
+		) => void;
 		onRemoteSnoozeCommand: (
 			callback: (request: SnoozeCommandRequest, responseChannel: string) => void
 		) => () => void;
 		sendRemoteSnoozeCommandResponse: (responseChannel: string, result: SnoozeCommandResult) => void;
+		onRemoteDraftCommand: (
+			callback: (request: DraftCommandRequest, responseChannel: string) => void
+		) => () => void;
+		sendRemoteDraftCommandResponse: (responseChannel: string, result: DraftCommandResult) => void;
 		onRemoteReorderTab: (
 			callback: (sessionId: string, fromIndex: number, toIndex: number) => void
 		) => () => void;
@@ -1837,7 +1852,10 @@ interface MaestroAPI {
 		>;
 		broadcastActiveSession: (sessionId: string) => Promise<void>;
 		disableAll: () => Promise<{ success: boolean; count: number }>;
-		startServer: () => Promise<{ success: boolean; url?: string; error?: string }>;
+		startServer: (options?: {
+			/** Launch auto-start only: bring Remote Control back if it was on last run. */
+			restoreRemoteControl?: boolean;
+		}) => Promise<{ success: boolean; url?: string; error?: string }>;
 		stopServer: () => Promise<{ success: boolean; error?: string }>;
 		persistCurrentToken: () => Promise<{ success: boolean; message?: string }>;
 		clearPersistentToken: () => Promise<{ success: boolean; message?: string }>;
@@ -1920,6 +1938,18 @@ interface MaestroAPI {
 			global: string[];
 		}>;
 		getModels: (agentId: string, forceRefresh?: boolean, sshRemoteId?: string) => Promise<string[]>;
+		getCodexModelAccess: (options?: {
+			customEnvVars?: Record<string, string>;
+			sshRemote?: boolean;
+		}) => Promise<import('../shared/codexCyberAccess').CodexAccountAccess | null>;
+		checkCodexSignIn: (options?: {
+			customEnvVars?: Record<string, string>;
+			sshRemote?: boolean;
+		}) => Promise<{
+			authState: import('./stores/codexUsageStore').CodexUsageAuthState;
+			email?: string;
+			codexHomeKey: string;
+		} | null>;
 		onModelsRefreshed: (
 			callback: (payload: import('../shared/agentModelsRefresh').ModelsRefreshedPayload) => void
 		) => () => void;
@@ -2275,6 +2305,19 @@ interface MaestroAPI {
 		start: () => Promise<{ success: boolean; url?: string; error?: string }>;
 		stop: () => Promise<{ success: boolean }>;
 		getStatus: () => Promise<{ isRunning: boolean; url: string | null; error: string | null }>;
+		getNamedTunnel: () => Promise<import('../shared/liveMode').NamedTunnelSummary | null>;
+		setNamedTunnel: (input: { hostname: string; tunnel: string } | null) => Promise<{
+			success: boolean;
+			error?: string;
+			namedTunnel: import('../shared/liveMode').NamedTunnelSummary | null;
+			tunnel?: { success: boolean; url?: string; error?: string };
+		}>;
+		getStableLink: () => Promise<import('../shared/stableLink').StableLinkSummary | null>;
+		setStableLink: (action: import('../shared/stableLink').StableLinkAction) => Promise<{
+			success: boolean;
+			error?: string;
+			stableLink: import('../shared/stableLink').StableLinkSummary | null;
+		}>;
 	};
 	sshRemote: {
 		saveConfig: (config: {
@@ -2421,6 +2464,7 @@ interface MaestroAPI {
 		setMenuShortcutKeys: (keys: Record<string, string[]>) => void;
 		/** Native application menu click, carrying the clicked item's shortcut id. */
 		onMenuCommand: (callback: (shortcutId: string) => void) => () => void;
+		onMenuOpenSurface: (callback: (surfaceId: string) => void) => () => void;
 	};
 	platform: string;
 	/** Resolved on-disk maestro-cli.js path (dev vs packaged), or null. */
@@ -2838,6 +2882,27 @@ interface MaestroAPI {
 			success: boolean;
 			files: string[];
 			tree?: AutoRunTreeNode[];
+			/** True when the folder holds more than `MAX_AUTO_RUN_DOCUMENTS` documents and only the first ones are listed. */
+			truncated?: boolean;
+			/** How many documents the folder holds, listed or not. */
+			totalFound?: number;
+			error?: string;
+		}>;
+		/**
+		 * Count the markdown tasks of many documents in one call. Only counts
+		 * come back, plus the content of `captureContentFor` when it is one of
+		 * `documents`. `unreadable` lists documents that could not be read.
+		 */
+		countTasks: (
+			folderPath: string,
+			documents: string[],
+			sshRemoteId?: string,
+			captureContentFor?: string
+		) => Promise<{
+			success: boolean;
+			counts?: Record<string, { completed: number; total: number }>;
+			unreadable?: string[];
+			capturedContent?: string;
 			error?: string;
 		}>;
 		readDoc: (
@@ -4512,6 +4577,7 @@ interface MaestroAPI {
 			customEnvVars?: Record<string, string>;
 			customModel?: string;
 			customEffort?: string;
+			cyberAccessProgram?: string;
 			claudeTokenSource?: import('../shared/claudeTokenMode').ClaudeTokenSourceFields;
 			recentCommands?: {
 				command: string;
@@ -4538,6 +4604,7 @@ interface MaestroAPI {
 			customEnvVars?: Record<string, string>;
 			customModel?: string;
 			customEffort?: string;
+			cyberAccessProgram?: string;
 		}) => Promise<{ success: boolean; answer?: string; error?: string }>;
 	};
 
@@ -4754,6 +4821,10 @@ interface MaestroAPI {
 			reason?: string;
 			warnings: string[];
 		}>;
+		setPipelinesEnabled: (
+			pipelineNames: string[],
+			enabled: boolean
+		) => Promise<{ subscriptionsUpdated: number; rootsWritten: string[]; warnings: string[] }>;
 		validateYaml: (content: string) => Promise<{ valid: boolean; errors: string[] }>;
 		savePipelineLayout: (layout: Record<string, unknown>) => Promise<void>;
 		loadPipelineLayout: () => Promise<Record<string, unknown> | null>;

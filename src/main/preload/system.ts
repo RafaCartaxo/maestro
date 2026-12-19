@@ -77,6 +77,16 @@ export function createTunnelApi() {
 		start: () => ipcRenderer.invoke('tunnel:start'),
 		stop: () => ipcRenderer.invoke('tunnel:stop'),
 		getStatus: () => ipcRenderer.invoke('tunnel:getStatus'),
+		/** The saved named tunnel (no token), or null for a quick tunnel. */
+		getNamedTunnel: () => ipcRenderer.invoke('tunnel:getNamedTunnel'),
+		/** Save the user's own tunnel, or clear it with null. Restarts a running tunnel. */
+		setNamedTunnel: (input: { hostname: string; tunnel: string } | null) =>
+			ipcRenderer.invoke('tunnel:setNamedTunnel', input),
+		/** The stable link through runmaestro.ai (no write key), or null while it is off. */
+		getStableLink: () => ipcRenderer.invoke('tunnel:getStableLink'),
+		/** Turn the stable link on, off, or replace it with a new one. */
+		setStableLink: (action: 'on' | 'off' | 'rotate') =>
+			ipcRenderer.invoke('tunnel:setStableLink', action),
 	};
 }
 
@@ -274,6 +284,15 @@ export function createAppApi() {
 			const handler = (_: unknown, shortcutId: string) => callback(shortcutId);
 			ipcRenderer.on('menu:command', handler);
 			return () => ipcRenderer.removeListener('menu:command', handler);
+		},
+		/**
+		 * Listen for native application menu items that open a UI surface by id
+		 * (see shared/uiSurfaces.ts), such as Maestro > About Maestro.
+		 */
+		onMenuOpenSurface: (callback: (surfaceId: string) => void): (() => void) => {
+			const handler = (_: unknown, surfaceId: string) => callback(surfaceId);
+			ipcRenderer.on('menu:openSurface', handler);
+			return () => ipcRenderer.removeListener('menu:openSurface', handler);
 		},
 	};
 }

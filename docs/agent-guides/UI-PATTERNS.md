@@ -262,15 +262,26 @@ sixty.
 
 Who persists the width depends on where the pane lives:
 
-- **A top-level chrome pane** (Left Bar, Right Bar) is a real setting. Pass
-  `settingsKey` and back it with a `settingsStore` field, so it round-trips
-  through settings like any other preference.
+The hook never writes a setting itself. The `setWidth` it is handed commits the
+width AND owns persistence:
+
+- **A top-level chrome pane** (Left Bar, Right Bar) is backed by a
+  `settingsStore` action (`setLeftSidebarWidth`, `setRightPanelWidth`), which
+  persists through `persistSidePanelWidth()` in
+  `src/renderer/utils/sidePanelWidth.ts`. That is per client: the desktop keeps
+  the width in the shared settings, a web-desktop browser keeps its own in
+  `localStorage`, and neither moves the other's panels.
 - **A pane inside another surface** (a preview inside a modal, a split inside a
   panel) is a view preference, not a setting. Pair the hook with
   `usePersistedPanelWidth(storageKey, { defaultWidth, minWidth, maxWidth })`
   from `src/renderer/hooks/ui/usePersistedPanelWidth.ts` - the numeric
-  counterpart to `usePersistedToggle` - and **omit `settingsKey`**, or the hook
-  writes the same number a second time under a key nothing reads back.
+  counterpart to `usePersistedToggle`.
+
+A drag starts from the width the pane HAS and commits the width it ended at on
+screen, not the number the pointer asked for. A pane the layout is squeezing
+(two wide panels on a small screen) otherwise has a dead grip: the stored width
+is larger than the rendered one, so nothing moves until the pointer has crossed
+the whole difference.
 
 Stored bounds and the live clamp are two different questions, and conflating
 them is what lets a pane swallow its own container. The stored bounds decide
@@ -680,6 +691,39 @@ useEffect(() => {
 
 It no-ops without `ResizeObserver`, so jsdom component tests render without a polyfill (and both flags read `false`, since jsdom reports zero for every measurement).
 
+### Position Rail on a Scrolling Strip (`ScrollPositionRail`)
+
+`<ScrollPositionRail>` (`components/ui/ScrollPositionRail.tsx`) is the quiet affordance for a strip that overflows: a 2px line on the strip's bottom edge that spans the visible share of the strip and sits where the view sits. A gap at either end of the line means items are hidden on that side. The tab bar is the first rider. Reach for it when arrow buttons and fades would cost more room or attention than the strip can spare; reach for `useHorizontalScroll`'s flags when the user needs something to click.
+
+```tsx
+<div ref={stripRef} className="flex gap-0.5 overflow-x-auto">
+	<div ref={pinnedStartRef} className="sticky left-0">
+		...
+	</div>
+	{items}
+	<div ref={pinnedEndRef} className="sticky right-0">
+		...
+	</div>
+	<ScrollPositionRail
+		scrollRef={stripRef}
+		insetStartRef={pinnedStartRef}
+		insetEndRef={pinnedEndRef}
+		color={theme.colors.accent}
+		className="-ml-0.5"
+	/>
+</div>
+```
+
+Rules it encodes:
+
+- **It goes INSIDE the scroller, as the last child.** It anchors itself with a zero-width `sticky right-0` box instead of asking for a positioned wrapper. That keeps the strip's root element (tests, tour selectors and `closest()` lookups key on it) and puts the rail in the strip's own paint order: above resting items, below anything the strip raises with a `z-index`, so it passes BEHIND the active tab and the pinned controls instead of drawing a line across them.
+- **Cancel the strip's `gap` on the anchor.** A zero-width flex child still earns a gap. Pass the matching negative margin through `className` (`-ml-0.5` for `gap-0.5`), or the row grows by one gap.
+- **The track is the part of the viewport no pinned control covers.** Pass the sticky controls as `insetStartRef` / `insetEndRef`. Measured against the whole viewport, the rail's ends park underneath those controls, and the first hidden item at either end moves the rail without anything on screen changing. The pure `computeScrollRail()` beside the component holds this math.
+- **The ends taper.** A hard-ended accent line one item wide is exactly how a selected tab is underlined, and the rail shrinks to about that width once a strip holds many items. Do not square the ends off.
+- **It is decoration for a scroll position, not a control.** `pointer-events-none` and `aria-hidden`: it takes no click, so it needs no CLI verb, and it must never sit in the way of a drag onto the strip.
+
+Its measurements come from `useScrollMeasure(ref, measure, resetKey?)` (`hooks/ui/useScrollMeasure.ts`), which `useHorizontalScroll` also runs on. It calls `measure(element)` when the strip scrolls (coalesced to one per frame), when its box is resized, and when its content changes size: it observes the strip's direct children and re-subscribes as children come and go, because a tab that opens, closes or is renamed moves `scrollWidth` without any event of the strip's own. Do NOT pair a scroll listener with a `window` resize listener by hand; that combination misses the content case.
+
 ### Two Shapes for One Tile Set (`agentGridLayout`)
 
 The New Agent Wizard draws the same provider tiles two ways, and which one it
@@ -730,7 +774,9 @@ The values come from `LogEntry.turnModel` / `turnEffort`, copied in `useBatchedS
 
 **A queued message freezes its settings when it is QUEUED, not when it dispatches.** Queuing is the send from the user's point of view - they picked a model, typed, hit Enter - but the turn may not spawn until several model changes later. So every path that builds a `QueuedItem` spreads `captureQueuedTurnSettings(tab, session)` into `item.turnSettings`, and both consumers read it back through `codifyQueuedTurnSettings(item, tab, session)`: `markTabRunningQueuedItem()` for the pills, and `agentStore.processQueuedItem()` for the actual `sessionCustomModel` / `sessionCustomEffort` it spawns with. The queued-item rows in the inline list and the Execution Queue browser render the same `<TurnSettingPills>`, so the user can see which pending message is on the big model before it runs.
 
-**Both pills leave every card on a phone.** They carry `data-turn-setting-pill`, and one rule in the "Phone layout" block of `src/renderer/index.css` hides everything with that attribute at `xs`. The queued card's footer is a three-column grid whose outer tracks hold a `whitespace-nowrap` Force Send button and a cluster of four icon buttons, so at 390px the tracks overflow into the centered pills and the three groups paint on top of each other. The pill is the thing to drop, for the same reason the header's cost, context and LOCAL badges are: it is a readout with a `title` tooltip no touch screen can open, while every control in the row does something. Mark a new pill in this family with the attribute rather than gating it on `usePhoneLayout()` in JSX - the attribute is what keeps the rule exhaustive.
+**The pills give way when a queued card is narrow.** Both queue surfaces put them in `<FittingPillRow>` inside a `FITTING_PILL_GRID` footer (`src/renderer/components/ui/FittingPillRow.tsx`): the controls keep their width, the pills slide off center, then drop whole, last child first. It is CSS only (a one-line wrapping row with its overflow hidden), so it takes any number of pills. Use it for any readout between two groups of controls; a `minmax(0,1fr)` outer track lets `whitespace-nowrap` controls paint over the middle.
+
+**Both pills leave every card on a phone.** They carry `data-turn-setting-pill`, and one rule in the "Phone layout" block of `src/renderer/index.css` hides everything with that attribute at `xs`. A 390px card has little room beside the Force Send button and the icon cluster, and the pill is the thing to drop, for the same reason the header's cost, context and LOCAL badges are: it is a readout with a `title` tooltip no touch screen can open, while every control in the row does something. Mark a new pill in this family with the attribute rather than gating it on `usePhoneLayout()` in JSX - the attribute is what keeps the rule exhaustive.
 
 The presence of the `turnSettings` OBJECT is the capture flag, not the presence of its fields. `undefined` model/effort inside a present object means "the agent's default was in force when I queued", which is a real choice - never write `item.turnSettings?.model ?? liveModel`, or an item queued on the default silently inherits whatever the user selected afterwards. The object is absent only on items restored from a build that predates the capture, which is the one case that falls back to live values.
 

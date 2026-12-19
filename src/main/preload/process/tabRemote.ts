@@ -2,10 +2,15 @@ import { ipcRenderer } from 'electron';
 import type { AITabData } from '../../web-server/types';
 import type { MediaOpenMode } from '../../../shared/mediaTypes';
 import type { SnoozeCommandRequest, SnoozeCommandResult } from '../../../shared/snoozeCommands';
+import type { DraftCommandRequest, DraftCommandResult } from '../../../shared/draftCommands';
 import type {
 	AccountCommandRequest,
 	AccountCommandResult,
 } from '../../../shared/agentAccountCommands';
+import type {
+	ChatShellCommandRequest,
+	ChatShellCommandResult,
+} from '../../../shared/chatShellCommands';
 import type { ReopenClosedTabResult } from '../../../shared/reopenClosedTab';
 
 export function createTabRemoteApi() {
@@ -116,6 +121,24 @@ export function createTabRemoteApi() {
 		},
 
 		/**
+		 * Subscribe to a remote draft verb (`maestro-cli drafts`). A round trip,
+		 * like the snooze verbs: the caller is told what was listed, edited,
+		 * sent or deleted.
+		 */
+		onRemoteDraftCommand: (
+			callback: (request: DraftCommandRequest, responseChannel: string) => void
+		): (() => void) => {
+			const handler = (_: unknown, request: DraftCommandRequest, responseChannel: string) =>
+				callback(request, responseChannel);
+			ipcRenderer.on('remote:draftCommand', handler);
+			return () => ipcRenderer.removeListener('remote:draftCommand', handler);
+		},
+
+		sendRemoteDraftCommandResponse: (responseChannel: string, result: DraftCommandResult): void => {
+			ipcRenderer.send(responseChannel, result);
+		},
+
+		/**
 		 * Subscribe to a remote snooze verb (`maestro-cli snooze`).
 		 *
 		 * A round trip rather than a fire-and-forget send: every verb answers the
@@ -147,6 +170,26 @@ export function createTabRemoteApi() {
 		sendRemoteAccountCommandResponse: (
 			responseChannel: string,
 			result: AccountCommandResult
+		): void => {
+			ipcRenderer.send(responseChannel, result);
+		},
+
+		/**
+		 * Subscribe to a remote chat shell command (`maestro-cli dispatch --shell`,
+		 * `maestro-cli shell`). Same contract as `onRemoteSnoozeCommand`.
+		 */
+		onRemoteChatShellCommand: (
+			callback: (request: ChatShellCommandRequest, responseChannel: string) => void
+		): (() => void) => {
+			const handler = (_: unknown, request: ChatShellCommandRequest, responseChannel: string) =>
+				callback(request, responseChannel);
+			ipcRenderer.on('remote:chatShellCommand', handler);
+			return () => ipcRenderer.removeListener('remote:chatShellCommand', handler);
+		},
+
+		sendRemoteChatShellCommandResponse: (
+			responseChannel: string,
+			result: ChatShellCommandResult
 		): void => {
 			ipcRenderer.send(responseChannel, result);
 		},

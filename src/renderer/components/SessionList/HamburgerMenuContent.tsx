@@ -16,10 +16,10 @@ import {
 	Music,
 	Command,
 	Zap,
-	UserRoundCog,
 	Music2,
 	LogOut,
 	Link2,
+	PencilLine,
 } from 'lucide-react';
 import type { Theme } from '../../types';
 import { formatShortcutKeys } from '../../utils/shortcutFormatter';
@@ -28,7 +28,6 @@ import { getModalActions } from '../../stores/modalStore';
 import { buildMaestroUrl } from '../../utils/buildMaestroUrl';
 import { openUiSurface } from '../../utils/openUiSurface';
 import { openUrl } from '../../utils/openUrl';
-import { useModalStore } from '../../stores/modalStore';
 import { isWebDesktop } from '../../utils/runtimeContext';
 import { currentWebLoginUser, signOutWebLogin } from '../../services/webLoginSession';
 import { openPromptLinks, promptLinksAvailable } from '../../services/promptLinks';
@@ -173,6 +172,24 @@ export function HamburgerMenuContent({
 				</div>
 				<ShortcutHint keys={shortcuts.openNotificationCenter?.keys ?? []} theme={theme} />
 			</button>
+			<button
+				onClick={() => {
+					openUiSurface('draft-messages');
+					setMenuOpen(false);
+				}}
+				className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md hover:bg-white/10 transition-colors text-left"
+			>
+				<PencilLine className="w-5 h-5" style={{ color: theme.colors.accent }} />
+				<div className="flex-1">
+					<div className="text-sm font-medium" style={{ color: theme.colors.textMain }}>
+						Draft Messages
+					</div>
+					<div className="text-xs" style={{ color: theme.colors.textDim }}>
+						Review and send unsent drafts
+					</div>
+				</div>
+				<ShortcutHint keys={shortcuts.sendAllDrafts?.keys ?? []} theme={theme} />
+			</button>
 			{startTour && !phone && (
 				<button
 					onClick={() => {
@@ -289,32 +306,6 @@ export function HamburgerMenuContent({
 				>
 					{formatShortcutKeys(shortcuts.processMonitor.keys)}
 				</span>
-			</button>
-			<button
-				onClick={() => {
-					useModalStore.getState().openModal('accountSwitcher');
-					setMenuOpen(false);
-				}}
-				className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md hover:bg-white/10 transition-colors text-left"
-			>
-				<UserRoundCog className="w-5 h-5" style={{ color: theme.colors.accent }} />
-				<div className="flex-1">
-					<div className="text-sm font-medium" style={{ color: theme.colors.textMain }}>
-						Switch Account
-					</div>
-					<div className="text-xs" style={{ color: theme.colors.textDim }}>
-						Run this agent on another provider login
-					</div>
-				</div>
-				{shortcuts.switchAccount?.keys.length ? (
-					<span
-						data-shortcut-hint=""
-						className="text-xs font-mono px-1.5 py-0.5 rounded"
-						style={{ backgroundColor: theme.colors.bgActivity, color: theme.colors.textDim }}
-					>
-						{formatShortcutKeys(shortcuts.switchAccount.keys)}
-					</span>
-				) : null}
 			</button>
 			<div className="my-1 border-t" style={{ borderColor: theme.colors.border }} />
 			{/* Features, in alphabetical order. Keep new entries sorted by label. */}

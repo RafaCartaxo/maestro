@@ -205,6 +205,16 @@ export const UI_SURFACES: UiSurface[] = [
 		commandPalette: 'Execution Queue',
 	},
 	{
+		id: 'draft-messages',
+		label: 'Draft Messages',
+		aliases: ['drafts', 'send-all-drafts'],
+		modal: 'draftMessages',
+		description: 'Review, edit, send or delete the unsent drafts across every agent.',
+		shortcutId: 'sendAllDrafts',
+		commandPalette: 'Send All Draft Messages',
+		click: 'Main menu > Draft Messages',
+	},
+	{
 		id: 'prompt-composer',
 		label: 'Prompt Composer',
 		aliases: ['composer'],
@@ -250,7 +260,9 @@ export const UI_SURFACES: UiSurface[] = [
 			'Move the active agent onto another signed-in provider account, with live quota per account.',
 		shortcutId: 'switchAccount',
 		commandPalette: 'Switch Provider Account',
-		click: 'the hamburger menu -> Switch Account, or "Switch account" on a quota outage card',
+		// No hamburger menu entry on purpose: a per-agent convenience lives on
+		// Command K and the outage card, not in the menu of places to go.
+		click: '"Switch account" on a quota outage card',
 	},
 	{
 		id: 'logs',

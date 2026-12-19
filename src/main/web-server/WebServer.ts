@@ -99,7 +99,9 @@ import type {
 	StarTabCallback,
 	ReopenClosedTabCallback,
 	SnoozeCommandCallback,
+	DraftCommandCallback,
 	AccountCommandCallback,
+	ChatShellCommandCallback,
 	AutoRunSteeringCommandCallback,
 	DiffReviewCommandCallback,
 	WindowCommandCallback,
@@ -210,7 +212,9 @@ import type {
 	GetSessionHistoryCallback,
 } from './types';
 import type { SnoozeCommandRequest } from '../../shared/snoozeCommands';
+import type { DraftCommandRequest } from '../../shared/draftCommands';
 import type { AccountCommandRequest } from '../../shared/agentAccountCommands';
+import type { ChatShellCommandRequest } from '../../shared/chatShellCommands';
 import type { SteeringCommandRequest } from '../../shared/autoRunSteeringCommands';
 import type { DiffReviewCommandRequest } from '../../shared/diffReviewCommands';
 import type { WindowCommandRequest } from '../../shared/windowCommands';
@@ -580,8 +584,16 @@ export class WebServer {
 		this.callbackRegistry.setAccountCommandCallback(callback);
 	}
 
+	setChatShellCommandCallback(callback: ChatShellCommandCallback): void {
+		this.callbackRegistry.setChatShellCommandCallback(callback);
+	}
+
 	setSnoozeCommandCallback(callback: SnoozeCommandCallback): void {
 		this.callbackRegistry.setSnoozeCommandCallback(callback);
+	}
+
+	setDraftCommandCallback(callback: DraftCommandCallback): void {
+		this.callbackRegistry.setDraftCommandCallback(callback);
 	}
 
 	setAutoRunSteeringCommandCallback(callback: AutoRunSteeringCommandCallback): void {
@@ -1270,8 +1282,12 @@ export class WebServer {
 				this.callbackRegistry.reopenClosedTab(sessionId, background),
 			snoozeCommand: async (request: SnoozeCommandRequest) =>
 				this.callbackRegistry.snoozeCommand(request),
+			draftCommand: async (request: DraftCommandRequest) =>
+				this.callbackRegistry.draftCommand(request),
 			accountCommand: async (request: AccountCommandRequest) =>
 				this.callbackRegistry.accountCommand(request),
+			chatShellCommand: async (request: ChatShellCommandRequest) =>
+				this.callbackRegistry.chatShellCommand(request),
 			autoRunSteeringCommand: async (request: SteeringCommandRequest) =>
 				this.callbackRegistry.autoRunSteeringCommand(request),
 			diffReviewCommand: async (request: DiffReviewCommandRequest) =>

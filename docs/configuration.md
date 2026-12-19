@@ -388,6 +388,13 @@ The same applies when you quit Maestro with an Auto Run going. Confirm the quit,
 
 The quit dialog has a **Resume Auto Runs on next launch** checkbox, on by default. Clear it to use the quit as an emergency stop: every Auto Run stops and none of them comes back. This is the fastest way to stop a batch of runs you started by mistake. Press `Cmd+Q` / `Ctrl+Q`, clear the box, and choose **Quit Anyway**.
 
+The same checkbox works with **Quit when idle**:
+
+| Quit when idle | Resume Auto Runs | What happens                                                                                                                                               |
+| -------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| On             | On               | Maestro waits for the other work (agent replies, terminal tasks, Cue runs, group chats), saves the Auto Runs, and quits. They continue on the next launch. |
+| On             | Off              | Maestro waits for every Auto Run to finish too, then quits.                                                                                                |
+
 ### Installing Updates Automatically
 
 Turn on Settings → General → **Install updates automatically** (shown while update checks are on) and Maestro downloads a new version and restarts into it on its own, at a moment when no work is lost. It is off by default.
@@ -399,6 +406,12 @@ Turn on Settings → General → **Install updates automatically** (shown while 
 - An Auto Run this window cannot save (one started from another Maestro window or a browser) holds the update until it finishes.
 
 Set the wait to `0` to never wait for an Auto Run that can resume. Automatic updates never install a rollback you downloaded, but they do bring you forward again from an earlier release, so turn them off to stay on one. From the CLI: `maestro-cli settings set autoInstallUpdates true` and `maestro-cli settings set autoInstallUpdatesMaxWaitHours 6`.
+
+### Quit Confirmation
+
+Maestro asks before it quits, or before you close its main window, while work is running: an agent that is thinking, an Auto Run, a terminal task, a Cue run, or a group chat. The dialog lists the busy agents. Choose **Cancel** to keep everything running. Closing the main window asks too, because it stops every running agent (on macOS the app stays in the dock, but its agents stop). If a secondary window is open, closing the main window quits the app instead.
+
+To turn the dialog off, clear **Settings > General > Quit Confirmation > Confirm before quitting while agents are working**. It is on by default. With it off, Maestro quits and the window closes at once.
 
 ### Rolling Back to an Earlier Version
 

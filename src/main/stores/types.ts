@@ -8,6 +8,7 @@
 import type { SshRemoteConfig, Group } from '../../shared/types';
 import type { AgentCapabilitiesSnapshotMap } from '../../shared/agentCapabilities';
 import type { MultiWindowState } from '../../shared/window-types';
+import type { NamedTunnelConfig } from '../../shared/liveMode';
 
 // ============================================================================
 // Stored Session Type (minimal interface for main process storage)
@@ -39,6 +40,14 @@ export interface StoredSession {
 export interface BootstrapSettings {
 	customSyncPath?: string;
 	iCloudSyncEnabled?: boolean; // Legacy - kept for backwards compatibility during migration
+	// Remote Control (the Cloudflare tunnel) was on when Maestro last ran on THIS
+	// machine. Kept here, never in the synced settings: a shared Storage Location
+	// must not open a public tunnel on a machine where no one turned it on.
+	remoteControlWasOn?: boolean;
+	// The user's own Cloudflare tunnel for Remote Control (fixed hostname). Kept
+	// here for the same reason, and because the token is a secret and one tunnel
+	// run from two machines would split its traffic between them.
+	remoteControlNamedTunnel?: NamedTunnelConfig | null;
 }
 
 // ============================================================================
@@ -124,6 +133,8 @@ export interface MaestroSettings {
 	lastSelectedPromptId: string | null;
 	// Spell check in input areas
 	spellCheck: boolean;
+	// Ask before quitting or closing the main window while agents are working
+	confirmQuitWhileBusy: boolean;
 	// Usage Dashboard provider quota auto-refresh cadence, keyed by provider id
 	// ('claude-code' | 'codex'); value is the interval in ms (0 = off). Read by
 	// the main-process background scheduler (usage-refresh-scheduler.ts).
