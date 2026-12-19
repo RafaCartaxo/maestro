@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getAgentBucket } from '../../../../../renderer/components/QuickActionsModal/types';
 import { createMockSession } from '../../../../helpers/mockSession';
 import { buildAgentPanelCommands } from '../../../../../renderer/components/QuickActionsModal/commands/agentPanelCommands';
 import { buildAgentSwitcherCommands } from '../../../../../renderer/components/QuickActionsModal/commands/agentSwitcherCommands';
@@ -132,7 +133,29 @@ describe('QuickActions command builders', () => {
 			})[0].autoRunProgress
 		).toEqual({ percent: 33, goalMode: false });
 
-		// A paused run is not in the active list, so it gets no progress either.
+		const paused = buildAgentSwitcherCommands({
+			sessions: [session],
+			activeBatchSessionIds: [],
+			batchRunStates: {
+				s1: {
+					totalTasksAcrossAllDocs: 3,
+					completedTasksAcrossAllDocs: 1,
+					totalTasks: 0,
+					completedTasks: 0,
+					errorPaused: true,
+					errorTaskDescription: 'Check inventory',
+				},
+			},
+			setActiveSessionId: vi.fn(),
+			revealJumpTarget: vi.fn(),
+		})[0];
+		expect(paused).toMatchObject({
+			isInBatch: false,
+			subtext: 'Check inventory',
+			autoRunProgress: { paused: true, percent: 33 },
+		});
+		expect(getAgentBucket(paused)).toBe('attention');
+		// Stale counters alone do not indicate a paused run.
 		expect(
 			buildAgentSwitcherCommands({
 				sessions: [session],

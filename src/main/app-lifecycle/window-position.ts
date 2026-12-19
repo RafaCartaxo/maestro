@@ -8,21 +8,17 @@ type DisplayWorkArea = { x: number; y: number; width: number; height: number };
  * uses on any display large enough to hold it. See `resolveWindowSizeConstraints`
  * for how it is relaxed on smaller displays.
  */
-export const DESIGN_MIN_WINDOW_WIDTH = 1000;
-export const DESIGN_MIN_WINDOW_HEIGHT = 600;
+export const DESIGN_MIN_WINDOW_WIDTH = 520;
+export const DESIGN_MIN_WINDOW_HEIGHT = 420;
 
 /**
  * Resolves the size and minimum-size constraints for a window, clamped to the
  * work area of the display it will occupy.
  *
  * A fixed `minWidth`/`minHeight` (the previous behavior) can exceed a real
- * display's work area on small or heavily-scaled screens. `workArea` is reported
- * in DIPs with the panel/dock already subtracted, so on a 1366x768 screen at
- * 125% scale it is only ~1093x593 DIPs - smaller than the 1000x600 design
- * minimum in height. When the enforced minimum is taller than the work area the
- * window can never shrink to fit, so the native "maximize" (which targets the
- * work area) silently no-ops. Relaxing the minimum to the work area lets the
- * window fit and be maximized on such displays, while leaving the design minimum
+ * display's work area on small or heavily-scaled screens. The design minimum
+ * leaves room for tiling the window beside other apps. Clamp it further when
+ * the display itself is smaller so maximizing still works, keeping the floor
  * intact on every display large enough to hold it.
  *
  * The returned `width`/`height` are likewise clamped down to the work area so a

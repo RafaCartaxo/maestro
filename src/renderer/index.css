@@ -1192,6 +1192,29 @@ svg.wand-profiling-active {
 }
 
 /* Reduced motion preference - accessibility best practice */
+/* Reserve a timestamp column only when the conversation itself has room. */
+.transcript-pane {
+	container: transcript / inline-size;
+}
+
+@container transcript (min-width: 36rem) {
+	.transcript-row {
+		flex-direction: row;
+		gap: 1rem;
+		padding-inline: 1.5rem;
+	}
+
+	.transcript-row.transcript-reversed {
+		flex-direction: row-reverse;
+	}
+
+	.transcript-time {
+		display: block;
+		width: 5rem;
+		padding-top: 0.5rem;
+	}
+}
+
 /* ==========================================
    Header Bar Container Queries
    ==========================================
@@ -1239,6 +1262,26 @@ svg.wand-profiling-active {
 	}
 	.header-context-gauge {
 		width: 4rem; /* w-16 */
+	}
+}
+
+/* The header bounds the usage popover. Quotas remain in its details. */
+@container header (max-width: 54rem) {
+	.header-usage .usage-label {
+		display: none;
+	}
+	.header-actions {
+		gap: 0.25rem;
+	}
+}
+
+@container header (max-width: 38rem) {
+	.header-usage .usage-quota,
+	.header-auto-run > span {
+		display: none;
+	}
+	.header-auto-run {
+		padding-inline: 0.5rem;
 	}
 }
 
@@ -1764,6 +1807,12 @@ svg.wand-profiling-active {
 	display: none !important;
 }
 
+/* A wide saved sidebar must still leave room for the conversation when tiled. */
+:root:is([data-bp='md'], [data-bp='lg'], [data-bp='xl'])
+	[data-panel='left'][data-collapsed='false'] {
+	max-width: calc(100vw - var(--maestro-main-min-width));
+}
+
 /*
  * Left sidebar on narrow viewports: only the OPEN state floats as a drawer.
  * Closed state stays inline at its natural 64px width so the collapsed-mode
@@ -2206,22 +2255,8 @@ html[data-runtime='web-desktop'][data-bp='xs'] [data-shortcut-hint] {
 	display: none !important;
 }
 
-/*
- * Readouts leave the main panel header on a phone: the session cost pill, the
- * context-remaining percentage, and the inert LOCAL badge. The container-query
- * rungs above drop these too, but only below 350px / 400px, and a phone header
- * is the full ~390px viewport - so every rung stayed unfired while the row was
- * already crowded enough to clip the agent name and overlap the badges.
- *
- * All three are readouts, not controls, which is what makes them the ones to
- * drop: cost and context are still on the Usage Dashboard and the context
- * timeline panel, and the LOCAL badge has no behavior at all (see the pill's
- * hover handlers in MainPanelHeader). What stays is everything that DOES
- * something - the sidebar toggle, the git pill's icon and its menu, the tab
- * strip, and the panel buttons.
- */
+/* The context ring opens the timeline, so keep it reachable on phones. */
 html[data-runtime='web-desktop'][data-bp='xs'] .header-cost-widget,
-html[data-runtime='web-desktop'][data-bp='xs'] .header-context-widget,
 html[data-runtime='web-desktop'][data-bp='xs'] .header-local-badge {
 	display: none;
 }
@@ -2262,7 +2297,8 @@ html[data-runtime='web-desktop'][data-bp='xs'] [data-turn-setting-pill] {
  * rename) pass no resize key and keep their natural size.
  */
 html[data-runtime='web-desktop'][data-bp='xs'] .modal-overlay,
-html[data-runtime='web-desktop'][data-bp='xs'] :has(> [data-modal-resize-key]) {
+/* The anchored timeline positions itself and needs room for an outside tap. */
+html[data-runtime='web-desktop'][data-bp='xs'] :has(> [data-modal-resize-key]:not([data-modal-resize-key='context-timeline'])) {
 	/*
 	 * The status bar band and the home indicator stay outside the modal.
 	 *
@@ -2277,7 +2313,8 @@ html[data-runtime='web-desktop'][data-bp='xs'] :has(> [data-modal-resize-key]) {
 	 */
 	padding: var(--maestro-top-inset, 0px) 0 env(safe-area-inset-bottom, 0px) 0 !important;
 }
-html[data-runtime='web-desktop'][data-bp='xs'] [data-modal-resize-key] {
+html[data-runtime='web-desktop'][data-bp='xs']
+	[data-modal-resize-key]:not([data-modal-resize-key='context-timeline']) {
 	width: 100vw !important;
 	width: 100dvw !important;
 	/*

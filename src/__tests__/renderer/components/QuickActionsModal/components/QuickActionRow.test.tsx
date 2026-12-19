@@ -113,6 +113,30 @@ describe('QuickActionRow', () => {
 		expect(screen.getByTitle('Auto Run active: 42% complete')).toBeInTheDocument();
 	});
 
+	it('shows a blocked Auto Run even when the agent is idle', () => {
+		render(
+			<QuickActionRow
+				action={{
+					id: 'agent',
+					label: 'Atlas',
+					action: vi.fn(),
+					isInBatch: false,
+					subtext: 'Check inventory',
+					autoRunProgress: { percent: 33, goalMode: false, paused: true },
+				}}
+				isSelected={false}
+				showNumber={false}
+				now={1000}
+				theme={mockTheme}
+				selectedItemRef={{ current: null }}
+				onClick={vi.fn()}
+			/>
+		);
+		expect(screen.getByText('AUTO PAUSED')).toBeInTheDocument();
+		expect(screen.getByTitle('Auto Run paused on error: 33% complete')).toBeInTheDocument();
+		expect(screen.getByText('Check inventory')).toBeInTheDocument();
+	});
+
 	it('marks a goal-mode percent as an estimate', () => {
 		render(
 			<QuickActionRow

@@ -181,7 +181,7 @@ export function ProcessMonitor(props: ProcessMonitorProps) {
 					<>
 						{/* Header */}
 						<div
-							className="px-6 py-4 border-b flex items-center justify-between"
+							className="px-3 sm:px-6 py-3 border-b flex flex-wrap items-center justify-between gap-2"
 							style={{ borderColor: theme.colors.border }}
 						>
 							<div className="flex items-center gap-3">
@@ -279,7 +279,7 @@ export function ProcessMonitor(props: ProcessMonitorProps) {
 
 						{/* Footer */}
 						<div
-							className="px-6 py-3 border-t flex items-center gap-4 text-xs"
+							className="px-3 sm:px-6 py-3 border-t flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
 							style={{
 								borderColor: theme.colors.border,
 								color: theme.colors.textDim,
@@ -289,7 +289,7 @@ export function ProcessMonitor(props: ProcessMonitorProps) {
 								{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'} • {groups.length}{' '}
 								{groups.length === 1 ? 'group' : 'groups'}
 							</span>
-							<span className="whitespace-nowrap" style={{ opacity: 0.7 }} data-shortcut-hint="">
+							<span className="whitespace-normal" style={{ opacity: 0.7 }} data-shortcut-hint="">
 								↑↓ navigate • Enter view details • R refresh
 							</span>
 						</div>

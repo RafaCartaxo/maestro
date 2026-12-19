@@ -1,5 +1,5 @@
 /**
- * Tests for useSidePanelFit: on a web-desktop screen too small for both side
+ * Tests for useSidePanelFit: on a screen too small for both side
  * panels beside the main panel, only one stays open.
  */
 
@@ -29,7 +29,12 @@ describe('useSidePanelFit', () => {
 	beforeEach(() => {
 		vi.mocked(isWebDesktop).mockReturnValue(true);
 		useSettingsStore.setState({ leftSidebarWidth: 256 });
-		useUIStore.setState({ leftSidebarOpen: true, leftSidebarHidden: false, rightPanelOpen: false });
+		useUIStore.setState({
+			activeFocus: 'main',
+			leftSidebarOpen: true,
+			leftSidebarHidden: false,
+			rightPanelOpen: false,
+		});
 	});
 
 	afterEach(() => setViewport(originalInnerWidth));
@@ -88,15 +93,28 @@ describe('useSidePanelFit', () => {
 		});
 	});
 
-	describe('where the rule does not apply', () => {
+	describe('desktop columns and narrow drawers', () => {
 		beforeEach(() => {
 			setViewport(820);
 			useUIStore.setState({ rightPanelOpen: true });
 		});
 
-		it('does nothing in the desktop app', () => {
+		it('keeps the focused history panel visible in a tiled desktop window', () => {
 			vi.mocked(isWebDesktop).mockReturnValue(false);
+			setViewport(1300);
+			useUIStore.setState({ activeFocus: 'right' });
 			renderHook(() => useSidePanelFit(false));
+			setViewport(820, true);
+			expect(panels()).toEqual({ left: false, right: true });
+			act(() => useUIStore.getState().setLeftSidebarOpen(true));
+			expect(panels()).toEqual({ left: true, right: false });
+		});
+
+		it('uses the new column width when leaving drawer mode', () => {
+			setViewport(560);
+			const { rerender } = renderHook((narrow) => useSidePanelFit(narrow), { initialProps: true });
+			setViewport(1400, true);
+			rerender(false);
 			expect(panels()).toEqual({ left: true, right: true });
 		});
 

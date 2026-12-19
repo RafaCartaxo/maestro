@@ -166,7 +166,7 @@ export function createWindowManager(deps: WindowManagerDependencies): WindowMana
 		const rawHeight = bounds?.height ?? WINDOW_STATE_DEFAULTS.height;
 		// Clamp the size and the minimum size to the target display's work area so
 		// the window fits (and can be maximized) on small or heavily-scaled
-		// screens, where a fixed 1000x600 minimum can exceed the work area and make
+		// screens, where a fixed minimum can exceed the work area and make
 		// native maximize silently no-op. See resolveWindowSizeConstraints.
 		const { width, height, minWidth, minHeight } = resolveWindowSizeConstraints({
 			x: bounds?.x,

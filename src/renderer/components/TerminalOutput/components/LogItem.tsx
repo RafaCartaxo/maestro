@@ -487,11 +487,8 @@ export const LogItem = memo(
 			<div
 				ref={logItemRef}
 				onMouseEnter={handleRowMouseEnter}
-				// Narrow screens (phones / web-desktop mobile): the fixed side gutter
-				// for the timestamp costs ~96px of bubble width, so the row stacks -
-				// timestamp above, bubble full-width. From `sm` up it's the classic
-				// side-by-side layout with the w-20 timestamp column.
-				className={`flex flex-col gap-1 sm:gap-4 group ${isReversed ? 'sm:flex-row-reverse' : 'sm:flex-row'} px-3 sm:px-6 py-2`}
+				// Sidebars can leave a narrow transcript even on a wide desktop.
+				className={`transcript-row flex flex-col gap-1 group ${isReversed ? 'transcript-reversed' : ''} px-3 py-2`}
 				data-log-index={index}
 				// Jump anchor for cross-tab message search. For a collapsed response
 				// group this is the FIRST entry's id (see buildRenderedIdMap).
@@ -506,7 +503,7 @@ export const LogItem = memo(
 				style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 120px' }}
 			>
 				<div
-					className={`shrink-0 text-2xs sm:w-20 sm:pt-2 flex gap-1 sm:block ${isReversed ? 'text-right justify-end' : 'text-left'}`}
+					className={`transcript-time shrink-0 text-2xs flex gap-1 ${isReversed ? 'text-right justify-end' : 'text-left'}`}
 					style={{ fontFamily, color: theme.colors.textDim, opacity: 0.6 }}
 				>
 					<LogTimestamp timestamp={log.timestamp} />

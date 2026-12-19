@@ -100,8 +100,8 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 			}}
 		>
 			{/* Header Row - agent name, session pill, type pill left-justified; timestamp right-justified */}
-			<div className="flex items-center justify-between mb-2 gap-2">
-				<div className="flex items-center gap-2 min-w-0 flex-1">
+			<div className="flex flex-wrap items-center justify-between mb-2 gap-x-2 gap-y-1">
+				<div className="flex flex-wrap items-center gap-2 min-w-0 flex-[1_1_12rem]">
 					{/* Expander for a collapsed group. Sized to the success dot it
 					    replaces so a grouped row is the same height as any other. */}
 					{expandable && (
@@ -142,7 +142,7 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 								// and nothing downstream can recover it once the tab is closed.
 								onOpenSessionAsTab?.(entry.agentSessionId!, entry.projectPath, entry.sessionName);
 							}}
-							className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold transition-colors hover:opacity-80 min-w-0 flex-shrink ${entry.sessionName ? '' : 'font-mono uppercase'}`}
+							className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-bold transition-colors hover:opacity-80 min-w-0 max-w-full flex-shrink ${entry.sessionName ? '' : 'font-mono uppercase'}`}
 							style={{
 								backgroundColor: theme.colors.accent + '20',
 								color: theme.colors.accent,
@@ -252,7 +252,7 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 			    runs BEFORE stripMarkdown: a multi-megabyte summary must never reach
 			    the regexes or the layout engine. */}
 			<p
-				className="text-xs leading-relaxed overflow-hidden"
+				className="text-xs leading-relaxed overflow-hidden [overflow-wrap:anywhere]"
 				style={{
 					color: theme.colors.textMain,
 					display: '-webkit-box',
@@ -316,7 +316,7 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 				entry.userName ||
 				entry.hostname) && (
 				<div
-					className="flex items-center gap-3 mt-2 pt-2 border-t"
+					className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 pt-2 border-t [overflow-wrap:anywhere]"
 					style={{ borderColor: theme.colors.border }}
 				>
 					{/* Elapsed Time */}
@@ -377,7 +377,7 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 					{/* Sender pill - shown for turns a logged-in browser sent */}
 					{entry.userName && (
 						<span
-							className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-mono font-bold ${entry.achievementAction ? '' : 'ml-auto'}`}
+							className={`flex min-w-0 max-w-full items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-mono font-bold ${entry.achievementAction ? '' : 'ml-auto'}`}
 							style={{
 								backgroundColor: theme.colors.bgActivity,
 								color: theme.colors.textDim,
@@ -392,7 +392,7 @@ export const HistoryEntryItem = memo(function HistoryEntryItem({
 					{/* Remote hostname pill - shown for entries from other hosts */}
 					{entry.hostname && (
 						<span
-							className={`flex items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-mono font-bold ${entry.achievementAction || entry.userName ? '' : 'ml-auto'}`}
+							className={`flex min-w-0 max-w-full items-center gap-1 px-1.5 py-0.5 rounded-full text-2xs font-mono font-bold ${entry.achievementAction || entry.userName ? '' : 'ml-auto'}`}
 							style={{
 								backgroundColor: theme.colors.bgActivity,
 								color: theme.colors.textDim,

@@ -281,237 +281,248 @@ function NotificationCenterPopover({ theme, anchorRef, onClose }: NotificationCe
 			aria-label="Notifications"
 			data-testid="notification-center"
 		>
-			<div
-				className="flex items-center justify-between gap-2 px-3 py-2 border-b shrink-0"
-				style={{ borderColor: theme.colors.border }}
-			>
-				<span className="text-sm font-bold" style={{ color: theme.colors.textMain }}>
-					Notifications
-				</span>
-				<button
-					type="button"
-					onClick={onClose}
-					aria-label="Close notifications"
-					className="p-1 rounded hover:bg-white/5"
-					style={{ color: theme.colors.textDim }}
-				>
-					<X className="w-4 h-4" />
-				</button>
-				<SegmentedControl
-					value={filter}
-					onChange={setFilter}
-					options={FILTER_OPTIONS}
-					theme={theme}
-					ariaLabel="Filter notifications"
-					testId="notification-center-filter"
-				/>
-				<select
-					aria-label="Notification origin"
-					value={origin ?? ''}
-					onChange={(event) => {
-						const value = event.currentTarget.value;
-						setOrigin(value === 'unclassified' || isHistoryEntryType(value) ? value : undefined);
-					}}
-					className="rounded border px-2 py-1 text-xs"
-					style={{
-						backgroundColor: theme.colors.bgSidebar,
-						color: theme.colors.textMain,
-						borderColor: theme.colors.border,
-					}}
-				>
-					<option value="">All origins</option>
-					{ALL_HISTORY_ENTRY_TYPES.map((type) => (
-						<option key={type} value={type}>
-							{type}
-						</option>
-					))}
-					<option value="unclassified">Unclassified</option>
-				</select>
-			</div>
-
-			{historyPersistenceFailed && (
-				<p
-					role="alert"
-					className="px-3 py-2 text-xs border-b"
-					style={{ color: theme.colors.warning, borderColor: theme.colors.border }}
-				>
-					{NOTIFICATION_HISTORY_PERSISTENCE_ERROR}
-				</p>
-			)}
-			{visible.length === 0 ? (
+			<div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-thin">
 				<div
-					className="flex-1 min-h-0 overflow-y-auto px-3 py-8 text-center text-xs"
-					style={{ color: theme.colors.textDim }}
-					data-testid="notification-center-empty"
+					className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b shrink-0"
+					style={{ borderColor: theme.colors.border }}
 				>
-					{filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+					<span className="text-sm font-bold" style={{ color: theme.colors.textMain }}>
+						Notifications
+					</span>
+					<button
+						type="button"
+						onClick={onClose}
+						aria-label="Close notifications"
+						className="p-1 rounded hover:bg-white/5"
+						style={{ color: theme.colors.textDim }}
+					>
+						<X className="w-4 h-4" />
+					</button>
+					<div className="flex max-w-full flex-wrap items-center gap-2">
+						<SegmentedControl
+							value={filter}
+							onChange={setFilter}
+							options={FILTER_OPTIONS}
+							theme={theme}
+							ariaLabel="Filter notifications"
+							testId="notification-center-filter"
+						/>
+						<select
+							aria-label="Notification origin"
+							value={origin ?? ''}
+							onChange={(event) => {
+								const value = event.currentTarget.value;
+								setOrigin(
+									value === 'unclassified' || isHistoryEntryType(value) ? value : undefined
+								);
+							}}
+							className="max-w-full rounded border px-2 py-1 text-xs"
+							style={{
+								backgroundColor: theme.colors.bgSidebar,
+								color: theme.colors.textMain,
+								borderColor: theme.colors.border,
+							}}
+						>
+							<option value="">All origins</option>
+							{ALL_HISTORY_ENTRY_TYPES.map((type) => (
+								<option key={type} value={type}>
+									{type}
+								</option>
+							))}
+							<option value="unclassified">Unclassified</option>
+						</select>
+					</div>
 				</div>
-			) : (
-				<ul className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
-					{visible.map((record, index) => {
-						const expanded = details && expandedId === record.id;
-						const accent = toastAccentColor(record.color, theme);
-						const source = [record.origin, record.group, record.project, record.tabName]
-							.filter(Boolean)
-							.join(' · ');
-						return (
-							<li key={record.id} className="border-b" style={{ borderColor: theme.colors.border }}>
-								<button
-									type="button"
-									onClick={() => {
-										if (!expanded || !window.getSelection()?.toString())
-											activateNotification(record);
-									}}
-									onFocus={() => {
-										if (keyboardNavigation) setSelectedIndex(index);
-									}}
-									tabIndex={keyboardNavigation ? (index === selectedIndex ? 0 : -1) : undefined}
-									className={`w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-white/5 ${keyboardNavigation ? 'focus-ring-inset' : ''}`}
+
+				{historyPersistenceFailed && (
+					<p
+						role="alert"
+						className="px-3 py-2 text-xs border-b"
+						style={{ color: theme.colors.warning, borderColor: theme.colors.border }}
+					>
+						{NOTIFICATION_HISTORY_PERSISTENCE_ERROR}
+					</p>
+				)}
+				{visible.length === 0 ? (
+					<div
+						className="flex-1 min-h-24 overflow-y-auto px-3 py-8 text-center text-xs"
+						style={{ color: theme.colors.textDim }}
+						data-testid="notification-center-empty"
+					>
+						{filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+					</div>
+				) : (
+					<ul className="flex-1 min-h-24 overflow-y-auto scrollbar-thin">
+						{visible.map((record, index) => {
+							const expanded = details && expandedId === record.id;
+							const accent = toastAccentColor(record.color, theme);
+							const source = [record.origin, record.group, record.project, record.tabName]
+								.filter(Boolean)
+								.join(' · ');
+							return (
+								<li
+									key={record.id}
+									className="border-b"
 									style={{ borderColor: theme.colors.border }}
-									data-testid="notification-center-item"
-									data-read={record.read}
 								>
-									<span
-										className="shrink-0 p-1 rounded mt-0.5"
-										style={{ color: accent, backgroundColor: `${accent}20` }}
+									<button
+										type="button"
+										onClick={() => {
+											if (!expanded || !window.getSelection()?.toString())
+												activateNotification(record);
+										}}
+										onFocus={() => {
+											if (keyboardNavigation) setSelectedIndex(index);
+										}}
+										tabIndex={keyboardNavigation ? (index === selectedIndex ? 0 : -1) : undefined}
+										className={`w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-white/5 ${keyboardNavigation ? 'focus-ring-inset' : ''}`}
+										style={{ borderColor: theme.colors.border }}
+										data-testid="notification-center-item"
+										data-read={record.read}
 									>
-										<ToastIcon color={record.color} className="w-3.5 h-3.5" />
-									</span>
-									<span className="flex-1 min-w-0">
 										<span
-											className="flex items-baseline justify-between gap-2 text-2xs"
-											style={{ color: theme.colors.textDim }}
+											className="shrink-0 p-1 rounded mt-0.5"
+											style={{ color: accent, backgroundColor: `${accent}20` }}
 										>
-											<span className={expanded ? 'min-w-0 break-words select-text' : 'truncate'}>
-												{source}
-											</span>
-											<span
-												className="shrink-0"
-												title={new Date(record.timestamp).toLocaleString()}
-											>
-												{formatRelativeTime(record.timestamp)}
-											</span>
+											<ToastIcon color={record.color} className="w-3.5 h-3.5" />
 										</span>
-										<span
-											className={`block text-xs break-words ${record.read ? 'font-medium' : 'font-bold'}`}
-											style={{ color: theme.colors.textMain }}
-										>
-											{record.title}
-										</span>
-										{record.message && (
+										<span className="flex-1 min-w-0">
 											<span
-												className={`text-xs mt-0.5 break-words ${expanded ? 'block whitespace-pre-wrap select-text' : 'line-clamp-3'}`}
+												className="flex items-baseline justify-between gap-2 text-2xs"
 												style={{ color: theme.colors.textDim }}
 											>
-												{record.message}
-											</span>
-										)}
-									</span>
-									{!record.read && (
-										<span
-											className="shrink-0 w-2 h-2 rounded-full mt-1.5"
-											style={{ backgroundColor: theme.colors.accent }}
-											aria-label="Unread"
-										/>
-									)}
-								</button>
-								{(details || keyboardNavigation) && (
-									<div
-										className="flex gap-3 px-3 pb-2 text-xs"
-										style={{ color: theme.colors.accent }}
-									>
-										{details && (
-											<button
-												type="button"
-												className="hover:underline"
-												aria-expanded={expanded}
-												onClick={() =>
-													performNotificationInboxAction({
-														action: expanded ? 'collapse' : 'detail',
-														id: record.id,
-													})
-												}
-											>
-												{expanded ? 'Hide details' : 'Show details'}
-											</button>
-										)}
-										{keyboardNavigation && (
-											<>
-												<button
-													type="button"
-													className="hover:underline disabled:opacity-50"
-													disabled={record.read}
-													title="Mark as read (R)"
-													onClick={() =>
-														performNotificationInboxAction({ action: 'read', id: record.id })
-													}
+												<span className={expanded ? 'min-w-0 break-words select-text' : 'truncate'}>
+													{source}
+												</span>
+												<span
+													className="shrink-0"
+													title={new Date(record.timestamp).toLocaleString()}
 												>
-													Mark as read
-												</button>
+													{formatRelativeTime(record.timestamp)}
+												</span>
+											</span>
+											<span
+												className={`block text-xs break-words ${record.read ? 'font-medium' : 'font-bold'}`}
+												style={{ color: theme.colors.textMain }}
+											>
+												{record.title}
+											</span>
+											{record.message && (
+												<span
+													className={`text-xs mt-0.5 break-words ${expanded ? 'block whitespace-pre-wrap select-text' : 'line-clamp-3'}`}
+													style={{ color: theme.colors.textDim }}
+												>
+													{record.message}
+												</span>
+											)}
+										</span>
+										{!record.read && (
+											<span
+												className="shrink-0 w-2 h-2 rounded-full mt-1.5"
+												style={{ backgroundColor: theme.colors.accent }}
+												aria-label="Unread"
+											/>
+										)}
+									</button>
+									{(details || keyboardNavigation) && (
+										<div
+											className="flex flex-wrap gap-x-3 gap-y-1 px-3 pb-2 text-xs"
+											style={{ color: theme.colors.accent }}
+										>
+											{details && (
 												<button
 													type="button"
 													className="hover:underline"
-													title="Dismiss (Delete)"
+													aria-expanded={expanded}
 													onClick={() =>
-														performNotificationInboxAction({ action: 'dismiss', id: record.id })
+														performNotificationInboxAction({
+															action: expanded ? 'collapse' : 'detail',
+															id: record.id,
+														})
 													}
 												>
-													Dismiss
+													{expanded ? 'Hide details' : 'Show details'}
 												</button>
-											</>
-										)}
-									</div>
-								)}
-								{record.actionUrl && (
-									<button
-										type="button"
-										className="mx-3 mb-2 text-xs hover:underline break-all text-left"
-										style={{ color: accent }}
-										onClick={() => openNotificationLink(record)}
-									>
-										{record.actionLabel || record.actionUrl}
-									</button>
-								)}
-							</li>
-						);
-					})}
-				</ul>
-			)}
+											)}
+											{keyboardNavigation && (
+												<>
+													<button
+														type="button"
+														className="hover:underline disabled:opacity-50"
+														disabled={record.read}
+														title="Mark as read (R)"
+														onClick={() =>
+															performNotificationInboxAction({ action: 'read', id: record.id })
+														}
+													>
+														Mark as read
+													</button>
+													<button
+														type="button"
+														className="hover:underline"
+														title="Dismiss (Delete)"
+														onClick={() =>
+															performNotificationInboxAction({ action: 'dismiss', id: record.id })
+														}
+													>
+														Dismiss
+													</button>
+												</>
+											)}
+										</div>
+									)}
+									{record.actionUrl && (
+										<button
+											type="button"
+											className="mx-3 mb-2 text-xs hover:underline break-all text-left"
+											style={{ color: accent }}
+											onClick={() => openNotificationLink(record)}
+										>
+											{record.actionLabel || record.actionUrl}
+										</button>
+									)}
+								</li>
+							);
+						})}
+					</ul>
+				)}
 
-			{keyboardNavigation && (
-				<p
-					data-shortcut-hint
-					className="px-3 py-2 text-xs shrink-0"
-					style={{ color: theme.colors.textDim }}
-				>
-					Arrows: navigate · Enter: open · R: read · Delete: dismiss{details ? ' · D: details' : ''}
-				</p>
-			)}
+				{keyboardNavigation && (
+					<p
+						data-shortcut-hint
+						className="px-3 py-2 text-xs shrink-0"
+						style={{ color: theme.colors.textDim }}
+					>
+						Arrows: navigate · Enter: open · R: read · Delete: dismiss
+						{details ? ' · D: details' : ''}
+					</p>
+				)}
 
-			<div
-				className="flex items-center justify-between gap-2 px-3 py-2 text-xs shrink-0"
-				style={{ borderTop: `1px solid ${theme.colors.border}` }}
-			>
-				<button
-					type="button"
-					onClick={markAllNotificationsRead}
-					disabled={unreadCount === 0}
-					className="hover:underline disabled:no-underline disabled:cursor-default"
-					style={actionStyle(unreadCount > 0)}
-					data-testid="notification-center-mark-all-read"
+				<div
+					className="flex items-center justify-between gap-2 px-3 py-2 text-xs shrink-0"
+					style={{ borderTop: `1px solid ${theme.colors.border}` }}
 				>
-					Mark all as read
-				</button>
-				<button
-					type="button"
-					onClick={clearNotificationHistory}
-					disabled={!canClearHistory}
-					className="hover:underline disabled:no-underline disabled:cursor-default"
-					style={actionStyle(canClearHistory)}
-					data-testid="notification-center-clear-all"
-				>
-					Clear all
-				</button>
+					<button
+						type="button"
+						onClick={markAllNotificationsRead}
+						disabled={unreadCount === 0}
+						className="hover:underline disabled:no-underline disabled:cursor-default"
+						style={actionStyle(unreadCount > 0)}
+						data-testid="notification-center-mark-all-read"
+					>
+						Mark all as read
+					</button>
+					<button
+						type="button"
+						onClick={clearNotificationHistory}
+						disabled={!canClearHistory}
+						className="hover:underline disabled:no-underline disabled:cursor-default"
+						style={actionStyle(canClearHistory)}
+						data-testid="notification-center-clear-all"
+					>
+						Clear all
+					</button>
+				</div>
 			</div>
 			<ResizeHandles
 				directions={['s', 'e', 'se']}

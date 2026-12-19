@@ -145,7 +145,12 @@ export async function autoRunStatus(
 		if (recent?.length) {
 			console.log('Recent Auto Run history for this agent (newest first):');
 			for (const entry of recent) {
-				console.log(`  ${new Date(entry.timestamp).toLocaleString()}  ${entry.summary}`);
+				const result = entry.success == null ? '' : entry.success ? '[OK] ' : '[Failed] ';
+				const count = entry.completedTaskCount;
+				const progress = count == null ? '' : ` (${count} task${count === 1 ? '' : 's'} done)`;
+				console.log(
+					`  ${new Date(entry.timestamp).toLocaleString()}  ${result}${entry.summary}${progress}`
+				);
 			}
 		}
 		return;

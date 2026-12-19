@@ -288,6 +288,18 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 
 	useEffect(() => cancelHoverDismiss, [cancelHoverDismiss]);
 
+	// Touchscreens have no hover exit. Keep taps on the gauge for its own toggle.
+	useEventListener(
+		'touchstart',
+		(event: Event) => {
+			const target = event.target;
+			if (!(target instanceof Node) || hasOpenModal() || resizable.isResizing) return;
+			if (resizable.modalRef.current?.contains(target)) return;
+			if (!document.querySelector(HEADER_CONTEXT_WIDGET_SELECTOR)?.contains(target)) closePanel();
+		},
+		{ enabled: !!panelSessionId }
+	);
+
 	useEventListener(
 		'mouseover',
 		(event: Event) => {
@@ -357,11 +369,11 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 
 			{/* Header */}
 			<div
-				className="flex items-center gap-2 px-3 py-2.5 border-b shrink-0"
+				className="flex flex-wrap items-center gap-2 px-3 py-2 border-b shrink-0"
 				style={{ borderColor: theme.colors.border }}
 			>
 				<Gauge className="w-4 h-4 shrink-0" style={{ color: theme.colors.accent }} />
-				<div className="flex flex-col min-w-0 flex-1">
+				<div className="flex flex-col min-w-0 flex-[1_1_7rem]">
 					<span
 						className="text-xs font-semibold leading-tight"
 						style={{ color: theme.colors.textMain }}
@@ -400,7 +412,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 						title="Bar view"
 						aria-pressed={view === 'bar'}
 						data-testid="timeline-view-bar"
-						className="p-1 transition-colors"
+						className="p-1 transition-colors [@media(pointer:coarse)]:p-2"
 						style={{
 							backgroundColor: view === 'bar' ? theme.colors.bgActivity : 'transparent',
 							color: view === 'bar' ? theme.colors.accent : theme.colors.textDim,
@@ -413,7 +425,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 						title="Graph view"
 						aria-pressed={view === 'graph'}
 						data-testid="timeline-view-graph"
-						className="p-1 transition-colors"
+						className="p-1 transition-colors [@media(pointer:coarse)]:p-2"
 						style={{
 							backgroundColor: view === 'graph' ? theme.colors.bgActivity : 'transparent',
 							color: view === 'graph' ? theme.colors.accent : theme.colors.textDim,
@@ -430,7 +442,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 						forgetContextTimelineCaptures(panelSessionId);
 					}}
 					title="Clear recorded history for all tabs of this agent"
-					className="p-1 rounded hover:bg-white/10 transition-colors shrink-0"
+					className="ml-auto p-1 rounded hover:bg-white/10 transition-colors shrink-0 [@media(pointer:coarse)]:p-2"
 				>
 					<Trash2 className="w-4 h-4" style={{ color: theme.colors.textDim }} />
 				</button>
@@ -453,7 +465,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 				onScroll={(e) => {
 					stickToTopRef.current = e.currentTarget.scrollTop < 24;
 				}}
-				className="flex-1 overflow-y-auto px-3 py-2 scrollbar-thin select-text"
+				className="flex-1 min-h-0 overflow-y-auto px-3 py-2 scrollbar-thin select-text"
 			>
 				{ordered.length === 0 ? (
 					<p className="text-xs italic mt-2" style={{ color: theme.colors.textDim }}>
@@ -491,7 +503,7 @@ export function ContextTimelinePanel({ theme }: ContextTimelinePanelProps) {
 									: null;
 							return (
 								<div key={p.id} className="flex flex-col gap-1">
-									<div className="flex items-center justify-between gap-2">
+									<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
 										<span
 											className="text-2xs font-mono select-none"
 											style={{ color: theme.colors.textDim }}
