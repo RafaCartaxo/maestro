@@ -88,6 +88,7 @@ import {
 import { cueService } from '../../services/cue';
 import { captureException } from '../../utils/sentry';
 import { isWebDesktop } from '../../utils/runtimeContext';
+import { MAIN_PANEL_MIN_WIDTH } from '../../utils/sidePanelFit';
 import { SIDE_PANEL_WIDTH_CSS_VAR } from '../../utils/sidePanelWidth';
 import { getBusyGroupChatIds } from '../../utils/groupChatStatus';
 import { useEventListener } from '../../hooks/utils/useEventListener';
@@ -1516,6 +1517,7 @@ function SessionListInner(props: SessionListProps) {
 			style={
 				{
 					width: leftSidebarOpen ? `${leftSidebarWidthState}px` : '64px',
+					'--maestro-main-min-width': `${MAIN_PANEL_MIN_WIDTH}px`,
 					// The drawer rule reads the open width from here (index.css).
 					[SIDE_PANEL_WIDTH_CSS_VAR]: `${leftSidebarWidthState}px`,
 					backgroundColor: theme.colors.bgSidebar,

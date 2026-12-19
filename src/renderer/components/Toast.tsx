@@ -211,7 +211,6 @@ const ToastItem = memo(function ToastItem({
 					border: `1px solid ${theme.colors.border}`,
 					...(widthDimensions
 						? {
-								minWidth: `${widthDimensions.minWidth}px`,
 								maxWidth: `${widthDimensions.maxWidth}px`,
 							}
 						: { width: '100%' }),
@@ -230,7 +229,7 @@ const ToastItem = memo(function ToastItem({
 				</div>
 
 				{/* Content */}
-				<div className="flex-1 min-w-0">
+				<div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
 					{/* Line 1: Group + Agent/Project name + Tab name (wraps to line 2 if
 					    needed). The arrival time rides the title row below instead, so a
 					    toast with no agent context does not spend a line on a lone clock. */}
@@ -273,11 +272,10 @@ const ToastItem = memo(function ToastItem({
 						</div>
 					)}
 
-					{/* Title, with the arrival time pinned right on the same line. Every
-					    toast is stamped, not just the ones that carry agent context. */}
-					<div className="flex items-baseline gap-2">
+					{/* Keep the arrival time beside the title when it fits, or below it on narrow cards. */}
+					<div className="flex flex-wrap items-baseline gap-2">
 						<div
-							className="font-medium text-sm min-w-0 flex-1"
+							className="font-medium text-sm min-w-0 flex-[1_1_7rem]"
 							style={{ color: theme.colors.textMain }}
 						>
 							{toast.title}
@@ -303,7 +301,7 @@ const ToastItem = memo(function ToastItem({
 					{toast.actionUrl && (
 						<button
 							type="button"
-							className="flex items-center gap-1 text-xs mt-2 hover:underline"
+							className="flex max-w-full items-center gap-1 text-xs mt-2 hover:underline"
 							style={{ color: theme.colors.accent }}
 							onClick={(e) => {
 								e.stopPropagation();
@@ -525,7 +523,7 @@ export const ToastContainer = memo(function ToastContainer({
 	return createPortal(
 		<div
 			ref={scrollRef}
-			className="fixed scrollbar-thin"
+			className="fixed max-w-[100vw] scrollbar-thin"
 			style={{
 				...(stackAtTop
 					? { top: topOffset }
@@ -536,6 +534,10 @@ export const ToastContainer = memo(function ToastContainer({
 							transition: 'bottom 200ms ease-out',
 						}),
 				maxHeight,
+				// Reserve the preset width on the stack so a scrollbar can narrow the cards.
+				minWidth: widthDimensions
+					? `min(${widthDimensions.minWidth + 2 * stackGutter}px, 100vw)`
+					: undefined,
 				overflowX: 'hidden',
 				overflowY: 'auto',
 				paddingTop: TOAST_STACK_GAP,

@@ -4,19 +4,9 @@
  * A message row is a timestamp gutter beside a bubble. The gutter is a fixed
  * `w-20` (80px, ~96px with the gap), which is fine beside a mouse and ruinous on
  * a phone: at 390px it eats roughly a quarter of the width and the bubble text
- * wraps every three or four words. The AI Terminal solved this by stacking the
- * row below `sm` - timestamp above, bubble full width - and the group chat had
- * drifted from it, which is the bug reported on 2026-09-14.
- *
- * jsdom cannot catch this. It has no layout engine and never resolves a Tailwind
- * `sm:` prefix, so a render test passes identically whether the gutter is there
- * or not. These assertions are that missing link, and they deliberately check
- * the PAIRING of the two files rather than pixel values, so retuning the
- * breakpoint stays a one-line change that does not touch tests.
- *
- * The cross-file assertion is the one that matters most: the AI Terminal is the
- * reference layout, and the failure being guarded is the group chat silently
- * diverging from it again.
+ * wraps every three or four words. Group chat stacks below sm. The AI Terminal
+ * uses its own panel width because the sidebars can consume most of the window.
+ * jsdom does not resolve either layout rule, so check the markup and CSS together.
  */
 
 import { readFileSync } from 'node:fs';
@@ -55,15 +45,19 @@ describe('group chat message rows stack below sm', () => {
 		expect(read(GROUP_CHAT)).toContain('hidden sm:block w-20 shrink-0');
 	});
 
-	it('uses the same breakpoint and gutter width as the AI Terminal', () => {
-		// The AI Terminal is the reference layout. Two surfaces disagreeing about
-		// where the gutter appears is exactly the drift this file guards.
-		const groupChat = read(GROUP_CHAT);
+	it('keeps the same wide gutter and padding when the terminal pane has room', () => {
 		const aiTerminal = read(AI_TERMINAL);
-
-		for (const shared of ['sm:w-20', 'sm:px-6', 'flex gap-1 sm:block']) {
-			expect(aiTerminal).toContain(shared);
-			expect(groupChat).toContain(shared);
-		}
+		const css = read('src/renderer/index.css');
+		expect(read(GROUP_CHAT)).toContain('sm:px-6');
+		expect(read(GROUP_CHAT)).toContain('sm:w-20');
+		expect(aiTerminal).toContain('transcript-row flex flex-col gap-1');
+		expect(aiTerminal).toContain('transcript-time shrink-0 text-2xs flex gap-1');
+		expect(read('src/renderer/components/TerminalOutput/TerminalOutput.tsx')).toContain(
+			'transcript-pane'
+		);
+		expect(css).toMatch(/\.transcript-pane\s*\{\s*container: transcript \/ inline-size;/);
+		const wide = css.match(/@container transcript \(min-width: 36rem\) \{([\s\S]*?)\n\}/)?.[1];
+		expect(wide).toMatch(/\.transcript-row\s*\{[^}]*padding-inline: 1\.5rem;/);
+		expect(wide).toMatch(/\.transcript-time\s*\{\s*display: block;\s*width: 5rem;/);
 	});
 });

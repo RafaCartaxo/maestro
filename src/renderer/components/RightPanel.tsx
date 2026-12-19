@@ -522,7 +522,7 @@ export const RightPanel = memo(
 				tabIndex={0}
 				data-panel="right"
 				data-open={rightPanelOpen ? 'true' : 'false'}
-				className={`chrome-sheen border-l flex flex-col ${rightPanelTransitionClass} outline-none relative ${rightPanelOpen ? '' : 'w-0 overflow-hidden opacity-0'} maestro-side-panel maestro-side-panel--right`}
+				className={`chrome-sheen min-w-0 border-l flex flex-col ${rightPanelTransitionClass} outline-none relative ${rightPanelOpen ? '' : 'w-0 overflow-hidden opacity-0'} maestro-side-panel maestro-side-panel--right`}
 				style={
 					{
 						width: rightPanelOpen ? `${rightPanelWidth}px` : '0',
@@ -568,7 +568,10 @@ export const RightPanel = memo(
 				)}
 
 				{/* Tab Header */}
-				<div className="flex border-b h-16" style={{ borderColor: theme.colors.border }}>
+				<div
+					className="flex shrink-0 border-b h-14 sm:h-16 overflow-x-auto scrollbar-thin"
+					style={{ borderColor: theme.colors.border }}
+				>
 					{(['files', 'history', ...(autoRunDisabled ? [] : ['autorun'])] as const).map((tab) => {
 						const label =
 							tab === 'autorun' ? 'Auto Run' : tab.charAt(0).toUpperCase() + tab.slice(1);
@@ -623,7 +626,7 @@ export const RightPanel = memo(
 				{/* Tab Content */}
 				<div
 					ref={fileTreeContainerRef}
-					className="flex-1 px-4 pb-4 overflow-y-auto overflow-x-hidden outline-none scrollbar-thin"
+					className="flex-1 px-2 sm:px-4 pb-4 overflow-y-auto overflow-x-hidden outline-none scrollbar-thin"
 					tabIndex={-1}
 					onClick={(e) => {
 						setActiveFocus('right');

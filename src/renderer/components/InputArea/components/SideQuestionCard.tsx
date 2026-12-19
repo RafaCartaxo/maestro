@@ -86,13 +86,15 @@ export const SideQuestionCard = memo(function SideQuestionCard({
 					data-testid="side-question-error"
 				>
 					<AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-					<span className="select-text">{error}</span>
+					<span className="min-w-0 max-h-[25vh] overflow-y-auto [overflow-wrap:anywhere] select-text">
+						{error}
+					</span>
 				</div>
 			)}
 
 			{status === 'answered' && answer && (
 				<div
-					className="max-h-64 overflow-y-auto text-sm select-text"
+					className="max-h-[min(16rem,35vh)] overflow-y-auto [overflow-wrap:anywhere] text-sm select-text"
 					style={{ color: theme.colors.textMain }}
 					data-testid="side-question-answer"
 				>

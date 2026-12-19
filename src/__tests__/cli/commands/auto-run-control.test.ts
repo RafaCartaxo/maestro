@@ -114,6 +114,21 @@ describe('auto-run control commands', () => {
 			]);
 		});
 
+		it('shows recorded outcomes and task counts without guessing missing values', async () => {
+			mockSend({ state: null });
+			vi.mocked(readHistory).mockReturnValueOnce([
+				{ type: 'AUTO', timestamp: 3, summary: 'Quota', success: false, completedTaskCount: 0 },
+				{ type: 'AUTO', timestamp: 2, summary: 'Plan', success: true, completedTaskCount: 1 },
+				{ type: 'AUTO', timestamp: 1, summary: 'Legacy' },
+			] as ReturnType<typeof readHistory>);
+			await autoRunStatus('agent-1', {});
+			expect(console.log).toHaveBeenCalledWith(
+				expect.stringContaining('[Failed] Quota (0 tasks done)')
+			);
+			expect(console.log).toHaveBeenCalledWith(expect.stringContaining('[OK] Plan (1 task done)'));
+			expect(console.log).toHaveBeenCalledWith(`  ${new Date(1).toLocaleString()}  Legacy`);
+		});
+
 		it('keeps a paused task visible even if the process is idle', async () => {
 			mockSend({
 				state: {

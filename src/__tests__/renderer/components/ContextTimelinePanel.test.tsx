@@ -393,6 +393,7 @@ describe('ContextTimelinePanel view toggle and empty state', () => {
 		// Two one-point runs either side of the gap, never a single line through it.
 		const segments = screen.getAllByTestId('timeline-graph-segment');
 		expect(segments).toHaveLength(2);
+		expect(screen.getAllByTestId('timeline-graph-point')).toHaveLength(2);
 		expect(segments[0].getAttribute('points')?.split(' ')).toHaveLength(1);
 		expect(segments[1].getAttribute('points')?.split(' ')).toHaveLength(1);
 	});
@@ -424,6 +425,18 @@ describe('ContextTimelinePanel view toggle and empty state', () => {
 		// A flat line would name exactly one y value.
 		const ys = new Set((d.match(/-?\d+(\.\d+)?/g) ?? []).filter((_, i) => i % 2 === 1));
 		expect(ys.size).toBeGreaterThan(1);
+	});
+
+	it('selects a turn on pointer contact and splits edge hit areas evenly', () => {
+		seed([pt(), pt({ contextTokens: 150_000, percentage: 75 })]);
+		renderPanel();
+		fireEvent.click(screen.getByTestId('timeline-view-graph'));
+		const [first, last] = screen.getAllByTestId('timeline-graph-hit');
+		expect(first).toHaveAttribute('width', '50');
+		expect(last).toHaveAttribute('x', '50');
+		expect(last).toHaveAttribute('width', '50');
+		fireEvent.pointerDown(first, { pointerType: 'touch' });
+		expect(screen.getByTestId('timeline-graph-readout')).toHaveTextContent('50% · 100.0K / 200.0K');
 	});
 
 	it('shows a hovered turn figures instead of the latest', () => {
@@ -482,6 +495,15 @@ describe('ContextTimelinePanel size and hover-dismiss', () => {
 		renderPanel();
 		expect(panelElement().style.width).toBe('700px');
 		expect(panelElement().style.height).toBe('400px');
+	});
+
+	it('dismisses on an outside touch without requiring hover', () => {
+		useContextTimelineStore.getState().openPanel(SID);
+		renderPanel();
+		fireEvent.touchStart(panelElement());
+		expect(panelSessionId()).toBe(SID);
+		fireEvent.touchStart(document.body);
+		expect(panelSessionId()).toBeNull();
 	});
 
 	it('closes once the pointer leaves it, after the grace period', () => {

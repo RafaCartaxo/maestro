@@ -172,7 +172,7 @@ export function UsageBar({
 	return (
 		<div
 			ref={root}
-			className="relative shrink-0 text-xs leading-4"
+			className="header-usage shrink-0 text-xs leading-4"
 			onKeyDown={(event) => {
 				if (event.key === 'Escape' && expanded) {
 					event.stopPropagation();
@@ -200,10 +200,10 @@ export function UsageBar({
 							color={contextColor}
 							approximate={provider === 'codex'}
 						/>
-						<span>Context</span>
+						<span className="usage-label">Context</span>
 					</span>
 					{headlineWindows.map(({ label, reading }) => (
-						<span key={label} className="inline-flex items-center gap-1">
+						<span key={label} className="usage-quota inline-flex items-center gap-1">
 							<ContextUsageRing
 								theme={theme}
 								usage={
@@ -217,7 +217,7 @@ export function UsageBar({
 									reading ? getContextColor(reading.percent, theme, 75, 90) : theme.colors.textDim
 								}
 							/>
-							<span>{label}</span>
+							<span className="usage-label">{label}</span>
 						</span>
 					))}
 					<ChevronDown size={13} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />
@@ -247,7 +247,7 @@ export function UsageBar({
 			<div
 				id={id}
 				hidden={!expanded}
-				className="absolute right-0 top-full z-50 mt-1 w-[min(30rem,calc(100vw-7rem))] rounded-md border shadow-lg"
+				className="absolute right-2 top-full z-50 mt-1 w-[min(30rem,calc(100%-1rem))] max-h-[65dvh] overflow-y-auto scrollbar-thin [overflow-wrap:anywhere] rounded-md border shadow-lg"
 				style={elevatedSurfaceStyle(theme)}
 			>
 				<div

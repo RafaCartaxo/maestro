@@ -62,10 +62,10 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 		>
 			{/* Detail Header */}
 			<div
-				className="px-6 py-4 border-b flex items-center justify-between"
+				className="px-3 sm:px-6 py-3 border-b flex items-center justify-between"
 				style={{ borderColor: theme.colors.border }}
 			>
-				<div className="flex items-center gap-3">
+				<div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
 					<button
 						onClick={onBack}
 						className="p-1.5 rounded row-hover flex items-center gap-1"
@@ -96,7 +96,7 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 				</div>
 				<button
 					onClick={onClose}
-					className="p-1.5 rounded row-hover"
+					className="shrink-0 p-1.5 rounded row-hover"
 					style={{ color: theme.colors.textDim }}
 					onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = `${theme.colors.accent}20`)}
 					onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -107,15 +107,18 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 			</div>
 
 			{/* Detail Content */}
-			<div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-6 md:px-12 py-6 space-y-6">
+			<div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin [overflow-wrap:anywhere] px-3 sm:px-6 md:px-12 py-6 space-y-6">
 				{/* Process Name & Status */}
 				<div className="flex items-center gap-3">
-					<div className="w-3 h-3 rounded-full" style={{ backgroundColor: theme.colors.success }} />
-					<span className="text-xl font-semibold" style={{ color: theme.colors.textMain }}>
+					<div
+						className="w-3 h-3 shrink-0 rounded-full"
+						style={{ backgroundColor: theme.colors.success }}
+					/>
+					<span className="min-w-0 text-xl font-semibold" style={{ color: theme.colors.textMain }}>
 						{detail.sessionName || 'Process'}
 					</span>
 					<span
-						className="text-xs px-2 py-1 rounded"
+						className="shrink-0 text-xs px-2 py-1 rounded"
 						style={{
 							backgroundColor: `${theme.colors.success}20`,
 							color: theme.colors.success,
@@ -445,7 +448,7 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 							className="col-span-2 lg:col-span-4 p-4 rounded-lg"
 							style={{ backgroundColor: theme.colors.bgMain }}
 						>
-							<div className="flex items-center justify-between mb-2">
+							<div className="flex flex-wrap items-center justify-between gap-2 mb-2">
 								<div className="flex items-center gap-2">
 									<Variable className="w-4 h-4" style={{ color: theme.colors.accent }} />
 									<span
@@ -461,7 +464,7 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 								{envOverflow > 0 && (
 									<button
 										onClick={() => setEnvExpanded((v) => !v)}
-										className="flex items-center gap-1 text-xs px-2 py-1 rounded row-hover"
+										className="flex items-center gap-1 shrink-0 text-xs px-2 py-1 rounded row-hover"
 										style={{ color: theme.colors.accent }}
 										onMouseEnter={(e) =>
 											(e.currentTarget.style.backgroundColor = `${theme.colors.accent}20`)
@@ -492,7 +495,7 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 										style={{ userSelect: 'text', cursor: 'text' }}
 									>
 										<code
-											className="shrink-0 font-semibold break-all"
+											className="max-w-[45%] shrink-0 font-semibold break-all"
 											style={{ color: theme.colors.textMain }}
 										>
 											{key}
@@ -524,8 +527,10 @@ export function ProcessDetailView({ theme, detail, onBack, onClose }: ProcessDet
 							</div>
 							<div className="flex flex-col gap-1">
 								{detail.childProcesses.map((child) => (
-									<div key={child.pid} className="flex items-center gap-3 text-sm font-mono">
-										<span style={{ color: theme.colors.textDim }}>PID {child.pid}</span>
+									<div key={child.pid} className="flex items-start gap-3 text-sm font-mono">
+										<span className="shrink-0" style={{ color: theme.colors.textDim }}>
+											PID {child.pid}
+										</span>
 										<span style={{ color: theme.colors.textMain }}>{child.command}</span>
 									</div>
 								))}

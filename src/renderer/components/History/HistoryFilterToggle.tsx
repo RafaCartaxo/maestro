@@ -122,12 +122,8 @@ export const HistoryFilterToggle = memo(function HistoryFilterToggle({
 						// pills and the controls flanking them into one centred group
 						// instead of spreading them to the panel's two edges.
 						//
-						// `min-w-0` plus the default flex-shrink is the guarantee behind
-						// that: a squeeze the ladder has not caught up with shrinks THIS
-						// row and clips a pill, rather than pushing the search and help
-						// buttons out past the panel. Losing the edge of a pill is
-						// survivable; losing a control is not.
-						'relative flex gap-2 min-w-0 justify-center overflow-hidden'
+						// Wrap at the smallest density so all filters remain reachable.
+						'relative flex flex-wrap gap-x-2 gap-y-1 min-w-0 justify-center overflow-hidden'
 					: 'relative flex gap-2 flex-shrink-0'
 			}
 		>

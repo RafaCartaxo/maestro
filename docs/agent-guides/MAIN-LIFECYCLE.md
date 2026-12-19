@@ -279,7 +279,7 @@ The `createWindowManager()` factory returns a `WindowManager` with a `createWind
 
 1. Restores saved window state (position, size, maximized/fullscreen) from the window state store
 2. Creates a `BrowserWindow` with:
-   - Minimum size: 1000x600
+   - Minimum size: 520x420, clamped to the display work area
    - Background color: `#0b0b0d`
    - Title bar: hidden inset (macOS) or custom (unless native title bar enabled)
    - Auto-hide menu bar (if configured)

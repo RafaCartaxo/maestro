@@ -1,8 +1,10 @@
-import { useRef, memo } from 'react';
+import { useRef, useState, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, Volume2, Coffee, MessageSquare, type LucideIcon } from 'lucide-react';
 import type { Theme } from '../types';
 import { ToggleSwitch } from './ui/ToggleSwitch';
+import { useAnchoredMenuPosition } from '../hooks/ui/useAnchoredMenuPosition';
+import { getViewportSize } from '../utils/modalSizing';
 import { useClickOutside } from '../hooks/ui/useClickOutside';
 import { useEventListener } from '../hooks/utils/useEventListener';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -53,15 +55,22 @@ export const NotificationPopover = memo(function NotificationPopover({
 		{ target: document }
 	);
 
-	// Position relative to anchor
-	const anchorRect = anchorRef.current?.getBoundingClientRect();
-	if (!anchorRect) return null;
+	const [viewport, setViewport] = useState(getViewportSize);
+	useEventListener('resize', () => setViewport(getViewportSize()));
+	const { left, top, maxHeight, ready } = useAnchoredMenuPosition(popoverRef, anchorRef, {
+		placement: 'left',
+		align: 'end',
+		gap: 8,
+		flip: true,
+		contentKey: `${viewport.width}:${viewport.height}`,
+	});
 
 	const style: React.CSSProperties = {
 		position: 'fixed',
-		// Appear to the left of the button, vertically centered
-		top: anchorRect.top - 4,
-		right: window.innerWidth - anchorRect.left + 8,
+		left,
+		top,
+		maxHeight,
+		visibility: ready ? 'visible' : 'hidden',
 		zIndex: 9999,
 		backgroundColor: theme.colors.bgMain,
 		borderColor: theme.colors.border,
@@ -103,23 +112,19 @@ export const NotificationPopover = memo(function NotificationPopover({
 	return createPortal(
 		<div
 			ref={popoverRef}
-			className="rounded-lg border shadow-lg py-2 px-3"
+			className="w-max max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border shadow-lg py-2 px-3"
 			style={style}
 			tabIndex={-1}
 		>
 			{items.map((item) => {
 				const Icon = item.icon;
 				return (
-					<div
-						key={item.label}
-						className="flex items-center justify-between gap-4 py-1.5"
-						style={{ minWidth: 200 }}
-					>
+					<div key={item.label} className="flex items-center justify-between gap-4 py-1.5">
 						<span
-							className="flex items-center gap-2 text-xs whitespace-nowrap"
+							className="flex items-center gap-2 text-xs [overflow-wrap:anywhere]"
 							style={{ color: theme.colors.textDim }}
 						>
-							<Icon className="w-3.5 h-3.5" />
+							<Icon className="w-3.5 h-3.5 shrink-0" />
 							{item.label}
 						</span>
 						<ToggleSwitch

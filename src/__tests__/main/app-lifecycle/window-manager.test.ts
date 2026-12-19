@@ -509,43 +509,41 @@ describe('app-lifecycle/window-manager', () => {
 
 		describe('window size constraints', () => {
 			it('keeps the design minimum on a display large enough to hold it', async () => {
-				// Default display is 1920x1080; the 1000x600 design minimum fits.
+				// Default display is 1920x1080; the 520x420 design minimum fits.
 				const windowManager = await makeManager();
 				windowManager.createWindow();
 
-				expect(lastBrowserWindowOptions?.minWidth).toBe(1000);
-				expect(lastBrowserWindowOptions?.minHeight).toBe(600);
+				expect(lastBrowserWindowOptions?.minWidth).toBe(520);
+				expect(lastBrowserWindowOptions?.minHeight).toBe(420);
 				// Saved 1400x900 fits, so it is used unchanged.
 				expect(lastBrowserWindowOptions?.width).toBe(1400);
 				expect(lastBrowserWindowOptions?.height).toBe(900);
 			});
 
 			it('relaxes the minimum height to the work area on a small scaled display', async () => {
-				// A 1366x768 screen at 125% scale reports a ~1093x593 DIP work area
-				// (panel subtracted). The 600 design-min height exceeds 593, which is
-				// what makes native maximize no-op. It must be clamped to 593.
-				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 1093, height: 593 } }];
+				// A short work area must still support native maximize.
+				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 1093, height: 390 } }];
 
 				const windowManager = await makeManager();
 				windowManager.createWindow();
 
-				expect(lastBrowserWindowOptions?.minHeight).toBe(593);
-				// Width design-min (1000) still fits inside 1093, so it is unchanged.
-				expect(lastBrowserWindowOptions?.minWidth).toBe(1000);
+				expect(lastBrowserWindowOptions?.minHeight).toBe(390);
+				// Width design-min (520) still fits inside 1093, so it is unchanged.
+				expect(lastBrowserWindowOptions?.minWidth).toBe(520);
 				// The saved 1400x900 size is clamped to the work area so the window
 				// does not spawn larger than the screen.
 				expect(lastBrowserWindowOptions?.width).toBe(1093);
-				expect(lastBrowserWindowOptions?.height).toBe(593);
+				expect(lastBrowserWindowOptions?.height).toBe(390);
 			});
 
 			it('relaxes both minimums on a display smaller than the design minimum', async () => {
-				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 900, height: 500 } }];
+				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 480, height: 390 } }];
 
 				const windowManager = await makeManager();
 				windowManager.createWindow();
 
-				expect(lastBrowserWindowOptions?.minWidth).toBe(900);
-				expect(lastBrowserWindowOptions?.minHeight).toBe(500);
+				expect(lastBrowserWindowOptions?.minWidth).toBe(480);
+				expect(lastBrowserWindowOptions?.minHeight).toBe(390);
 			});
 
 			it('re-clamps the minimum size when the display metrics change', async () => {
@@ -555,12 +553,12 @@ describe('app-lifecycle/window-manager', () => {
 
 				// Simulate the user rescaling their display so the work area shrinks
 				// below the design minimum while the app is running.
-				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 1093, height: 593 } }];
+				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 1093, height: 390 } }];
 				// getBounds reports the window on that display.
-				mockWindowInstance.getBounds.mockReturnValue({ x: 0, y: 0, width: 1093, height: 593 });
+				mockWindowInstance.getBounds.mockReturnValue({ x: 0, y: 0, width: 1093, height: 390 });
 				mockScreen.emitDisplayMetricsChanged();
 
-				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(1000, 593);
+				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(520, 390);
 			});
 
 			it('re-clamps the minimum size when the window moves onto a smaller display', async () => {
@@ -575,18 +573,18 @@ describe('app-lifecycle/window-manager', () => {
 				// A second, smaller display exists; the window drags onto it.
 				mockScreen.state.displays = [
 					{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } },
-					{ workArea: { x: 1920, y: 0, width: 1093, height: 593 } },
+					{ workArea: { x: 1920, y: 0, width: 1093, height: 390 } },
 				];
 				mockWindowInstance.getBounds.mockReturnValue({
 					x: 1920,
 					y: 0,
 					width: 1093,
-					height: 593,
+					height: 390,
 				});
 
 				windowMoveHandler!();
 
-				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(1000, 593);
+				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(520, 390);
 			});
 
 			it('re-asserts the minimum only once while the same-bounds move repeats', async () => {
@@ -600,20 +598,20 @@ describe('app-lifecycle/window-manager', () => {
 
 				mockScreen.state.displays = [
 					{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } },
-					{ workArea: { x: 1920, y: 0, width: 1093, height: 593 } },
+					{ workArea: { x: 1920, y: 0, width: 1093, height: 390 } },
 				];
 				mockWindowInstance.getBounds.mockReturnValue({
 					x: 1920,
 					y: 0,
 					width: 1093,
-					height: 593,
+					height: 390,
 				});
 
 				windowMoveHandler!();
 				windowMoveHandler!();
 
 				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledTimes(1);
-				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(1000, 593);
+				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(520, 390);
 			});
 
 			it('re-clamps the minimum size once immediately after window creation', async () => {
@@ -626,7 +624,7 @@ describe('app-lifecycle/window-manager', () => {
 				// Default getBounds (1200x800 on the 1920x1080 display) yields the
 				// design minimum, applied once as the window comes up.
 				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledTimes(1);
-				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(1000, 600);
+				expect(mockWindowInstance.setMinimumSize).toHaveBeenCalledWith(520, 420);
 			});
 
 			it('stops re-clamping after the window is closed', async () => {
@@ -638,7 +636,7 @@ describe('app-lifecycle/window-manager', () => {
 				// not fire against a destroyed window.
 				for (const handler of windowClosedHandlers) handler();
 				mockWindowInstance.setMinimumSize.mockClear();
-				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 800, height: 500 } }];
+				mockScreen.state.displays = [{ workArea: { x: 0, y: 0, width: 480, height: 390 } }];
 				mockScreen.emitDisplayMetricsChanged();
 
 				expect(mockWindowInstance.setMinimumSize).not.toHaveBeenCalled();

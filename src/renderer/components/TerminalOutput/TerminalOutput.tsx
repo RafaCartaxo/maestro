@@ -624,7 +624,7 @@ export const TerminalOutput = memo(
 				    browser from automatically keeping viewport pinned to bottom on new content */}
 				<div
 					ref={scrollContainerRef}
-					className="flex-1 overflow-y-auto scrollbar-thin"
+					className="transcript-pane flex-1 overflow-y-auto scrollbar-thin"
 					style={{
 						overflowAnchor: session.inputMode === 'ai' && autoScrollPaused ? 'none' : undefined,
 						// The AI Chat surface's own size. Set here and inherited by every

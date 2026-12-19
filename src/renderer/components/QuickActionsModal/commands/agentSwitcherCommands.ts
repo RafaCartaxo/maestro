@@ -2,7 +2,7 @@ import {
 	autoRunProgressPercent,
 	type AutoRunProgressInput,
 } from '../../../../shared/autorunProgress';
-import type { Session } from '../../../types';
+import type { BatchRunState, Session } from '../../../types';
 import { sessionJumpShortcut } from '../../../utils/sessionJumpSlots';
 import { getRunningJumpTab, getTabDisplayName } from '../../../utils/tabHelpers';
 import type { QuickAction } from '../types';
@@ -13,7 +13,10 @@ interface BuildAgentSwitcherCommandsArgs {
 	sessions: Session[];
 	activeBatchSessionIds: string[];
 	/** Live Auto Run state per agent, for the percent drawn inside the AUTO pill. */
-	batchRunStates?: Record<string, AutoRunProgressInput | undefined>;
+	batchRunStates?: Record<
+		string,
+		(AutoRunProgressInput & Pick<BatchRunState, 'errorPaused' | 'errorTaskDescription'>) | undefined
+	>;
 	setActiveSessionId: (id: string) => void;
 	revealJumpTarget: (session: Session) => void;
 	/** Multi-window: resolves an agent's owning window so cross-window picks focus
@@ -52,15 +55,17 @@ export function buildAgentSwitcherCommands({
 					queueCount: session.executionQueue?.length ?? 0,
 				}
 			: undefined;
-		const batchState = isInBatch ? batchRunStates?.[session.id] : undefined;
+		const batchState = batchRunStates?.[session.id];
 		// Rounded the same way as the Auto Run card's Progress column, so the two
 		// surfaces never show different numbers for one run.
-		const autoRunProgress = batchState
-			? {
-					percent: Math.round(autoRunProgressPercent(batchState)),
-					goalMode: !!batchState.goalMode,
-				}
-			: undefined;
+		const autoRunProgress =
+			batchState && (isInBatch || batchState.errorPaused)
+				? {
+						percent: Math.round(autoRunProgressPercent(batchState)),
+						goalMode: !!batchState.goalMode,
+						paused: batchState.errorPaused || undefined,
+					}
+				: undefined;
 		const jumpDigit = jumpSlots?.get(session.id);
 
 		return {
@@ -74,7 +79,7 @@ export function buildAgentSwitcherCommands({
 				getSessionWindow,
 				tabId: runningTab?.id,
 			}),
-			subtext: undefined,
+			subtext: batchState?.errorPaused ? batchState.errorTaskDescription : undefined,
 			isRunningAgent,
 			isInBatch,
 			autoRunProgress,

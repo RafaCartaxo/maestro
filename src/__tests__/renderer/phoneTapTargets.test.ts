@@ -17,10 +17,16 @@ const css = readFileSync(resolve(process.cwd(), 'src/renderer/index.css'), 'utf8
 const PHONE = String.raw`html\[data-runtime='web-desktop'\]\[data-bp='xs'\]`;
 
 describe('phone tap-target rules', () => {
-	it('pads the overlay of every resizable modal, not only <Modal>', () => {
+	it('pads resizable modal overlays and preserves the anchored timeline', () => {
 		// Nine modals draw their own `fixed inset-0` overlay without the
 		// `.modal-overlay` class; keying on the modal's parent covers them all.
-		expect(css).toMatch(new RegExp(`${PHONE} :has\\(> \\[data-modal-resize-key\\]\\)`));
+		const modal = "[data-modal-resize-key]:not([data-modal-resize-key='context-timeline'])";
+		expect(css.replace(/\s+/g, ' ')).toContain(
+			`html[data-runtime='web-desktop'][data-bp='xs'] :has(> ${modal})`
+		);
+		expect(css.replace(/\s+/g, ' ')).toContain(
+			`html[data-runtime='web-desktop'][data-bp='xs'] ${modal} {`
+		);
 	});
 
 	it('caps a tab chip and lets only its label shrink', () => {

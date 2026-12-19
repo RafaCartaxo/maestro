@@ -81,7 +81,9 @@ export const AiCommandProposal = memo(function AiCommandProposal({
 					data-testid="ai-command-error"
 				>
 					<AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-					<span className="select-text">{error}</span>
+					<span className="min-w-0 max-h-[25vh] overflow-y-auto [overflow-wrap:anywhere] select-text">
+						{error}
+					</span>
 				</div>
 			)}
 
@@ -101,7 +103,7 @@ export const AiCommandProposal = memo(function AiCommandProposal({
 							$
 						</span>
 						<code
-							className="flex-1 text-sm whitespace-pre-wrap break-all select-text"
+							className="flex-1 min-w-0 max-h-[30vh] overflow-y-auto text-sm whitespace-pre-wrap break-all select-text"
 							style={{ color: theme.colors.textMain, fontFamily: shellFontFamily }}
 							data-testid="ai-command-proposed"
 						>
@@ -115,7 +117,7 @@ export const AiCommandProposal = memo(function AiCommandProposal({
 						/>
 					</div>
 
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<ChoiceButton
 							theme={theme}
 							active={choice === 'run'}

@@ -517,7 +517,7 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 						onStopBatchRun?.(activeSession.id);
 					}}
 					disabled={isCurrentSessionStopping}
-					className={`flex items-center rounded-lg font-bold text-xs transition-all shrink-0 ${isPhone ? 'justify-center px-2 py-1.5' : 'gap-1.5 px-3.5 py-1.5'} ${isCurrentSessionStopping ? 'cursor-not-allowed' : 'hover:opacity-90 cursor-pointer'}`}
+					className={`header-auto-run flex items-center rounded-lg font-bold text-xs transition-all shrink-0 ${isPhone ? 'justify-center px-2 py-1.5' : 'gap-1.5 px-3.5 py-1.5'} ${isCurrentSessionStopping ? 'cursor-not-allowed' : 'hover:opacity-90 cursor-pointer'}`}
 					style={{
 						backgroundColor: isCurrentSessionStopping ? theme.colors.warning : theme.colors.error,
 						color: isCurrentSessionStopping ? theme.colors.bgMain : 'white',
@@ -551,7 +551,7 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 				</button>
 			)}
 
-			<div className="flex items-center gap-3 justify-end shrink-0">
+			<div className="header-actions flex items-center gap-3 justify-end shrink-0">
 				{/* Session UUID Pill - click to copy full UUID, hidden at narrow widths via CSS container query */}
 				{/* Hide when file preview tab is focused - session stats are only relevant for AI tabs */}
 				{showSessionIdPill &&

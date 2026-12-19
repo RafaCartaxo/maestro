@@ -148,7 +148,11 @@ export const ContextTimelineGraph = memo(function ContextTimelineGraph({
 				viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
 				preserveAspectRatio="none"
 				className="w-full"
-				style={{ height: 140, backgroundColor: theme.colors.bgActivity, borderRadius: 6 }}
+				style={{
+					height: 'clamp(76px, 28dvh, 140px)',
+					backgroundColor: theme.colors.bgActivity,
+					borderRadius: 6,
+				}}
 				role="img"
 				aria-label="Context usage per turn, oldest on the left"
 				onMouseLeave={() => setActiveIndex(null)}
@@ -178,7 +182,23 @@ export const ContextTimelineGraph = memo(function ContextTimelineGraph({
 						vectorEffect="non-scaling-stroke"
 					/>
 				))}
-				{/* A single plottable turn has no line to draw, so mark it. */}
+				{/* A one-point polyline has no visible length. Keep the marker round as the panel resizes. */}
+				{segments
+					.filter((segment) => segment.length === 1)
+					.map(([p]) => (
+						<line
+							key={`point-${p.index}`}
+							data-testid="timeline-graph-point"
+							x1={p.x}
+							x2={p.x}
+							y1={p.y}
+							y2={p.y}
+							stroke={p.color}
+							strokeWidth={6}
+							strokeLinecap="round"
+							vectorEffect="non-scaling-stroke"
+						/>
+					))}
 				{plot
 					.filter((p) => p.plottable && p.index === activeIndex)
 					.map((p) => (
@@ -200,11 +220,16 @@ export const ContextTimelineGraph = memo(function ContextTimelineGraph({
 						data-testid="timeline-graph-hit"
 						x={Math.max(0, p.x - columnWidth / 2)}
 						y={0}
-						width={columnWidth}
+						width={
+							plot.length > 1 && (p.index === 0 || p.index === plot.length - 1)
+								? columnWidth / 2
+								: columnWidth
+						}
 						height={VIEW_H}
 						fill="transparent"
 						tabIndex={0}
 						aria-label={p.label}
+						onPointerDown={() => setActiveIndex(p.index)}
 						onMouseEnter={() => setActiveIndex(p.index)}
 						onFocus={() => setActiveIndex(p.index)}
 						onBlur={() => setActiveIndex(null)}
@@ -213,7 +238,7 @@ export const ContextTimelineGraph = memo(function ContextTimelineGraph({
 					</rect>
 				))}
 			</svg>
-			<div className="flex items-center justify-between gap-2 text-2xs">
+			<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-2xs">
 				<span style={{ color: theme.colors.textDim }}>
 					turn {(readout?.index ?? 0) + 1} of {plot.length}
 					{active ? '' : ' (latest)'}

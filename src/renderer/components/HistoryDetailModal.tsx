@@ -252,13 +252,14 @@ export function HistoryDetailModal({
 
 				{/* Header */}
 				<div
-					className="relative px-6 py-4 border-b shrink-0"
+					className="relative max-h-[35%] overflow-y-auto scrollbar-thin px-3 py-2 sm:px-6 sm:py-4 border-b shrink-0 [overflow-wrap:anywhere]"
 					style={{ borderColor: theme.colors.border }}
 				>
 					{/* Close button - absolute top right */}
 					<button
 						onClick={onClose}
-						className="absolute top-4 right-4 p-1 rounded hover:bg-white/10 transition-colors"
+						aria-label="Close history details"
+						className="absolute top-2 right-2 sm:top-4 sm:right-4 p-1 rounded hover:bg-white/10 transition-colors"
 					>
 						<X className="w-5 h-5" style={{ color: theme.colors.textDim }} />
 					</button>
@@ -387,7 +388,7 @@ export function HistoryDetailModal({
 
 							{/* Session ID Octet - copyable */}
 							{entry.agentSessionId && (
-								<div className="flex items-center gap-2">
+								<div className="flex flex-wrap items-center gap-2">
 									{/* Copy button */}
 									<button
 										onClick={async () => {
@@ -509,16 +510,16 @@ export function HistoryDetailModal({
 				{/* Stats Panel - shown when we have usage stats */}
 				{(entry.usageStats || entry.elapsedTimeMs) && (
 					<div
-						className="px-6 py-4 border-b shrink-0"
+						className="max-h-[25%] overflow-y-auto scrollbar-thin px-3 py-2 sm:px-6 sm:py-4 border-b shrink-0"
 						style={{
 							borderColor: theme.colors.border,
 							backgroundColor: theme.colors.bgMain + '40',
 						}}
 					>
-						<div className="flex items-center gap-6 flex-wrap">
+						<div className="flex items-center gap-x-4 gap-y-2 flex-wrap">
 							{/* Context Window Widget - calculated from usageStats */}
 							{entry.usageStats && entry.usageStats.contextWindow > 0 && (
-								<div className="flex items-center gap-3">
+								<div className="flex flex-wrap items-center gap-2">
 									<div className="flex items-center gap-1.5">
 										<Cpu className="w-4 h-4" style={{ color: theme.colors.textDim }} />
 										<span
@@ -628,7 +629,7 @@ export function HistoryDetailModal({
 
 				{/* Content - with prose styles for consistent markdown rendering */}
 				<div
-					className="history-detail-content flex-1 overflow-y-auto px-6 py-5 scrollbar-thin"
+					className="history-detail-content flex-1 min-h-0 overflow-y-auto px-3 py-3 sm:px-6 sm:py-5 scrollbar-thin"
 					style={{ color: theme.colors.textMain }}
 				>
 					<style>{proseStyles}</style>
@@ -655,7 +656,7 @@ export function HistoryDetailModal({
 				{/* Footer. `hdm-footer` tightens padding at the xs breakpoint and the
 				    `hdm-btn-label` words collapse to icons so all controls stay on-screen. */}
 				<div
-					className="hdm-footer flex items-center justify-between gap-2 px-6 py-4 border-t shrink-0"
+					className="hdm-footer flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-t shrink-0"
 					style={{ borderColor: theme.colors.border }}
 				>
 					{/* Delete button - only shown when onDelete handler is provided */}

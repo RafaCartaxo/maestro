@@ -911,7 +911,8 @@ describe('Toast on a phone', () => {
 		expect(stack.style.right).toBe('16px');
 		expect(stack.style.left).toBe('');
 		const card = screen.getByText('Test Toast').closest('.rounded-lg') as HTMLElement;
-		expect(card.style.minWidth).toBe('320px');
+		expect(stack.style.minWidth).toBe('min(352px, 100vw)');
+		expect(card.style.minWidth).toBe('');
 		expect(card.style.maxWidth).toBe('400px');
 	});
 

@@ -43,7 +43,7 @@ describe('NotificationPopover', () => {
 
 	beforeEach(() => {
 		onClose = vi.fn();
-		// Provide a non-zero rect so the popover renders (it bails out if rect is null).
+		// Provide a non-zero rect for both the anchor and the measured menu.
 		// Save the original so we can restore it in afterEach - vi.clearAllMocks()
 		// does NOT undo prototype-method assignments, and leaving the mock in place
 		// pollutes other tests in the same vitest worker.
@@ -64,6 +64,20 @@ describe('NotificationPopover', () => {
 	afterEach(() => {
 		HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
 		vi.clearAllMocks();
+	});
+
+	it('flips right near the left edge and refits the menu after a resize', () => {
+		render(<Harness onClose={onClose} />);
+		const menu = screen.getByText('Idle Notifications').closest('[tabindex="-1"]');
+		expect(menu).toHaveStyle({ left: '208px', top: '100px', visibility: 'visible' });
+		vi.stubGlobal('innerWidth', 180);
+		vi.stubGlobal('innerHeight', 100);
+		try {
+			fireEvent.resize(window);
+			expect(menu).toHaveStyle({ left: '8px', top: '42px', maxHeight: '50px' });
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 
 	it('calls onClose on Escape key', () => {
@@ -102,9 +116,6 @@ describe('NotificationPopover', () => {
 	});
 
 	describe('In-App Toasts toggle', () => {
-		// The shared Harness attaches its anchor ref during the same render, so the
-		// popover sees a null ref and renders nothing. In the app the bell button
-		// is mounted before the popover opens, so mount against a live anchor.
 		let anchor: HTMLButtonElement;
 		const renderOpen = () =>
 			render(

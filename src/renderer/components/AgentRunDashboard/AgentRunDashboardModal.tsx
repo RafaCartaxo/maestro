@@ -159,9 +159,9 @@ function AgentRunDashboardBody({
 	);
 
 	return createPortal(
-		<div className="fixed inset-0 z-[542] flex items-center justify-center bg-black/60 p-4">
+		<div className="fixed inset-0 z-[542] flex items-center justify-center bg-black/60 p-2 sm:p-4">
 			<div
-				className="flex h-[86vh] w-[min(1500px,96vw)] flex-col overflow-hidden rounded-2xl border shadow-2xl"
+				className="flex h-full min-w-0 w-full max-w-[1500px] flex-col overflow-y-auto [overflow-wrap:anywhere] sm:h-[86vh] sm:w-[96vw] rounded-2xl border shadow-2xl"
 				style={{
 					backgroundColor: theme.colors.bgMain,
 					borderColor: theme.colors.border,
@@ -169,15 +169,15 @@ function AgentRunDashboardBody({
 				}}
 			>
 				<header
-					className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4"
+					className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-5 sm:py-4"
 					style={{ borderColor: theme.colors.border }}
 				>
-					<div>
+					<div className="min-w-0 flex-auto sm:flex-1">
 						<div className="flex items-center gap-2">
 							<ListChecks className="h-5 w-5" style={{ color: theme.colors.accent }} />
-							<h2 className="text-lg font-semibold">AgentRun Dashboard</h2>
+							<h2 className="text-base font-semibold sm:text-lg">AgentRun Dashboard</h2>
 						</div>
-						<p className="mt-1 text-sm" style={{ color: theme.colors.textDim }}>
+						<p className="mt-1 hidden text-sm md:block" style={{ color: theme.colors.textDim }}>
 							Neutral ledger for agent work, campaigns, reviews, files, and Pianola-linked tasks.
 						</p>
 					</div>
@@ -202,7 +202,10 @@ function AgentRunDashboardBody({
 					</div>
 				</header>
 
-				<div className="border-b px-5 py-3" style={{ borderColor: theme.colors.border }}>
+				<div
+					className="shrink-0 border-b px-3 py-2 sm:px-5 sm:py-3"
+					style={{ borderColor: theme.colors.border }}
+				>
 					<div className="flex flex-wrap items-center gap-2">
 						<ToolbarButton
 							theme={theme}
@@ -219,7 +222,7 @@ function AgentRunDashboardBody({
 							Campaigns ({filteredCampaigns.length})
 						</ToolbarButton>
 						<div
-							className="ml-auto flex min-w-[260px] items-center gap-2 rounded-md border px-2 py-1"
+							className="ml-auto flex w-full min-w-0 sm:w-[260px] items-center gap-2 rounded-md border px-2 py-1"
 							style={{ borderColor: theme.colors.border }}
 						>
 							<Search className="h-4 w-4" style={{ color: theme.colors.textDim }} />
@@ -228,7 +231,7 @@ function AgentRunDashboardBody({
 								value={search}
 								onChange={(event) => setSearch(event.target.value)}
 								placeholder="Search prompt, agent, repo, branch"
-								className="w-full bg-transparent text-sm outline-none"
+								className="w-full min-w-0 bg-transparent text-sm outline-none"
 								style={{ color: theme.colors.textMain }}
 							/>
 						</div>
@@ -238,7 +241,7 @@ function AgentRunDashboardBody({
 							aria-label="Run status filter"
 							value={statusFilter}
 							onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-							className="rounded-md border bg-transparent px-2 py-1"
+							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
 							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
 						>
 							<option value="all">all statuses</option>
@@ -252,7 +255,7 @@ function AgentRunDashboardBody({
 							aria-label="Provider filter"
 							value={providerFilter}
 							onChange={(event) => setProviderFilter(event.target.value)}
-							className="rounded-md border bg-transparent px-2 py-1"
+							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
 							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
 						>
 							{providerOptions.map((provider) => (
@@ -265,7 +268,7 @@ function AgentRunDashboardBody({
 							aria-label="Campaign filter"
 							value={campaignFilter}
 							onChange={(event) => setCampaignFilter(event.target.value)}
-							className="rounded-md border bg-transparent px-2 py-1"
+							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
 							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
 						>
 							<option value="all">all campaigns</option>
@@ -290,9 +293,9 @@ function AgentRunDashboardBody({
 					</div>
 				</div>
 
-				<main className="grid min-h-0 flex-1 grid-cols-[minmax(300px,390px)_1fr] gap-0 overflow-hidden">
+				<main className="grid min-h-48 shrink-0 grid-cols-1 md:flex-1 md:grid-cols-[minmax(240px,32%)_minmax(0,1fr)]">
 					<aside
-						className="min-h-0 overflow-y-auto border-r"
+						className="min-h-0 min-w-0 max-h-[28vh] overflow-y-auto border-b md:max-h-none md:border-b-0 md:border-r"
 						style={{ borderColor: theme.colors.border }}
 					>
 						<RunList theme={theme} runs={filteredRuns} onSelectRun={(id) => void selectRun(id)} />
@@ -303,7 +306,7 @@ function AgentRunDashboardBody({
 						/>
 					</aside>
 
-					<section className="min-h-0 overflow-y-auto p-5">
+					<section className="min-h-0 min-w-0 p-3 md:overflow-y-auto md:p-5">
 						{viewMode === 'runs' ? (
 							<RunDetail
 								theme={theme}

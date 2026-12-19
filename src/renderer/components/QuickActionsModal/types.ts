@@ -29,7 +29,7 @@ export interface QuickAction {
 	isInBatch?: boolean;
 	// Agents-mode only: how far the active Auto Run is, drawn as a fill inside
 	// the AUTO pill. `goalMode` marks the percent as the agent's own estimate.
-	autoRunProgress?: { percent: number; goalMode: boolean };
+	autoRunProgress?: { percent: number; goalMode: boolean; paused?: boolean };
 	// Agents-mode only: data needed to render rich live status for running agents.
 	runningInfo?: {
 		state: SessionState;
@@ -53,13 +53,14 @@ export interface QuickAction {
  * Derived rather than stored so the bucket, the section headers, and the sort
  * can never disagree.
  */
-export type AgentBucket = 'live' | 'idle';
+export type AgentBucket = 'attention' | 'live' | 'idle';
 
 export function getAgentBucket(action: QuickAction): AgentBucket {
+	if (action.autoRunProgress?.paused) return 'attention';
 	return action.isRunningAgent ? 'live' : 'idle';
 }
 
-export const AGENT_BUCKET_ORDER: readonly AgentBucket[] = ['live', 'idle'];
+export const AGENT_BUCKET_ORDER: readonly AgentBucket[] = ['attention', 'live', 'idle'];
 
 export interface ActiveTabInfo {
 	isTerminalMode: boolean;

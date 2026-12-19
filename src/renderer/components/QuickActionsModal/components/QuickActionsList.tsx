@@ -55,6 +55,9 @@ export function QuickActionsList({
 
 				return (
 					<React.Fragment key={action.id}>
+						{startsBucket && bucket === 'attention' && (
+							<SectionHeader label="NEEDS ATTENTION" color={theme.colors.error} />
+						)}
 						{startsBucket && bucket === 'live' && (
 							<SectionHeader label="LIVE" color={getStatusColor('busy', theme)} />
 						)}
