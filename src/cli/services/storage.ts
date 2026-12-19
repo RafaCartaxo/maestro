@@ -164,11 +164,14 @@ export function readGroups(): Group[] {
 // ============================================================================
 
 /**
- * Check if migration to per-session history format has been completed
+ * Fresh desktop profiles create the history directory without migrating a legacy store.
  */
-function hasMigrated(): boolean {
+function usesSessionHistory(): boolean {
 	const markerPath = path.join(getConfigDir(), 'history-migrated.json');
-	return fs.existsSync(markerPath);
+	if (fs.existsSync(markerPath)) return true;
+	if (!fs.existsSync(getHistoryDir())) return false;
+	// Keep the legacy store authoritative until the desktop finishes migration.
+	return !fs.existsSync(path.join(getConfigDir(), 'maestro-history.json'));
 }
 
 /**
@@ -255,8 +258,7 @@ function listSessionsWithHistory(): string[] {
  * Optionally filter by project path or session ID.
  */
 export function readHistory(projectPath?: string, sessionId?: string): HistoryEntry[] {
-	// If migrated and sessionId provided, use new per-session format
-	if (hasMigrated()) {
+	if (usesSessionHistory()) {
 		if (sessionId) {
 			// Direct lookup for specific session
 			return readSessionHistory(sessionId);
@@ -721,7 +723,7 @@ export function getConfigDirectory(): string {
  */
 export function addHistoryEntry(entry: HistoryEntry): void {
 	try {
-		if (hasMigrated()) {
+		if (usesSessionHistory()) {
 			// Use new per-session format - skip entries without sessionId
 			if (!entry.sessionId) {
 				// Cannot store entries without a sessionId in per-session format

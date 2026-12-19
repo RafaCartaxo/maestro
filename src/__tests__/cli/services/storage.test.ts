@@ -443,6 +443,34 @@ describe('storage service', () => {
 	});
 
 	describe('readHistory', () => {
+		it('reads and appends JSONL on fresh desktop profiles without a migration marker', () => {
+			const entry = mockHistoryEntry({ id: 'fresh', sessionId: 'session-123' });
+			vi.mocked(fs.existsSync).mockImplementation((file) =>
+				['history', 'session-123.jsonl'].includes(path.basename(String(file)))
+			);
+			vi.mocked(fs.readdirSync).mockReturnValue(['session-123.jsonl'] as unknown as fs.Dirent[]);
+			vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(entry) + '\n');
+
+			expect(readHistory()).toMatchObject([{ id: 'fresh' }]);
+			expect(readHistory(undefined, 'session-123')).toMatchObject([{ id: 'fresh' }]);
+			addHistoryEntry(entry);
+			expect(fs.appendFileSync).toHaveBeenCalledWith(
+				expect.stringContaining('session-123.jsonl'),
+				expect.stringContaining('fresh'),
+				'utf-8'
+			);
+		});
+
+		it('keeps legacy history visible while migration is pending', () => {
+			vi.mocked(fs.existsSync).mockImplementation((file) =>
+				['history', 'maestro-history.json'].includes(path.basename(String(file)))
+			);
+			vi.mocked(fs.readFileSync).mockReturnValue(
+				JSON.stringify({ entries: [mockHistoryEntry({ id: 'legacy' })] })
+			);
+			expect(readHistory()).toMatchObject([{ id: 'legacy' }]);
+		});
+
 		it('should return all entries when no filters provided', () => {
 			const entries = [
 				mockHistoryEntry({ id: 'e1', projectPath: '/proj1' }),

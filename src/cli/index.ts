@@ -1204,7 +1204,7 @@ program
 
 program
 	.command('auto-run-status')
-	.description('Show whether an Auto Run is active and its document/task progress')
+	.description('Show Auto Run progress or recent history when idle')
 	.requiredOption('-a, --agent <id>', 'Target agent ID')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action((options) => autoRunStatus(options.agent, options));

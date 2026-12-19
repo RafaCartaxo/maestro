@@ -1,3 +1,4 @@
+import { historySummaryLine } from '../../../../shared/history';
 import { formatElapsedTime } from '../../../../shared/formatters';
 import {
 	aggregateAutoRunHistoryTotals,
@@ -26,6 +27,7 @@ export {
 
 export interface FinalSummaryParams {
 	wasStopped: boolean;
+	runHistory?: Pick<AutoRunHistoryEntry, 'type' | 'summary' | 'timestamp' | 'completedTaskCount'>[];
 	totalCompletedTasks: number;
 	totalElapsedMs: number;
 	stalledDocuments: Map<string, string>;
@@ -120,6 +122,27 @@ export function buildFinalSummary(params: FinalSummaryParams): FinalSummaryResul
 		);
 	}
 
+	const stoppedContext: string[] = [];
+	if (wasStopped && params.runHistory) {
+		const events = params.runHistory
+			.filter((entry) => entry.type === 'AUTO')
+			.sort((a, b) => b.timestamp - a.timestamp);
+		const lastProgress = events.find((entry) => (entry.completedTaskCount ?? 0) > 0);
+		const lastError = events.find(
+			(entry) =>
+				entry.completedTaskCount === undefined && entry.summary.startsWith('Auto Run error:')
+		);
+		if (lastProgress)
+			stoppedContext.push(
+				`- **Last task with progress:** ${historySummaryLine(lastProgress.summary)}`
+			);
+		if (lastError)
+			stoppedContext.push(`- **Last recorded error:** ${historySummaryLine(lastError.summary)}`);
+		stoppedContext.push(
+			'Review the first unchecked task and any saved work before starting again.'
+		);
+	}
+
 	const details = [
 		`**Auto Run Summary**`,
 		'',
@@ -133,6 +156,7 @@ export function buildFinalSummary(params: FinalSummaryParams): FinalSummaryResul
 		totalCost > 0 ? `- **Total Cost:** $${totalCost.toFixed(4)}` : '',
 		'',
 		`- **Documents:** ${documents.map((d) => d.filename).join(', ')}`,
+		...stoppedContext,
 		...stalledDocsSection,
 		'',
 		`**Achievement Progress**`,

@@ -101,6 +101,8 @@ Use `[[Document-Name]]` syntax to connect related documents. This enables graph 
 
    A blocker on one part of the goal is not a deadlock while other parts can still move. Before you declare one, recover: read the error, fix the cause, try a second approach. If a person must supply something (a credential, an approval, a judgment), build around it first: code against an environment variable, mock the service, put the change behind a flag, and keep advancing every part of the goal that does not need them. Record what the person must do in your rationale, and declare the deadlock only when nothing left can move without them, so the run stops near the finish rather than at the first gap.
 
-7. **Version control.** For any code or documentation changes, if we're in a GitHub repo: commit using a descriptive message prefixed with `MAESTRO:`, and push. Update CLAUDE.md / AGENTS.md / README.md when appropriate.
+7. **Version control.** Keep changes local by default. Commit only when explicitly authorized for this run. Push or open a pull request only with separate authorization for that action. Respect stricter project and task restrictions. Preserve unrelated changes.
+
+   For longer tasks, save useful intermediate results in the authorized workspace as you go. In your report, name the evidence, checks actually run, any remaining work and the next safe step. Distinguish local changes, commits and publication.
 
 8. **Exit after one iteration.** Once you've made and reported your progress for this iteration, EXIT. Another iteration will pick up the goal where you left it.
