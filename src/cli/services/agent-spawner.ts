@@ -20,6 +20,12 @@ import { checkCustomPath } from '../../main/agents/path-prober';
 import { withOpenCodeUserDenyRules } from '../../main/agents/opencode-config';
 import { resolveCueAgentBinary } from '../../main/cue/cue-agent-binary';
 import { getAgentCustomPath, readAgentConfig, readSshRemotes } from './storage';
+import {
+	countMarkdownTasks,
+	forEachMarkdownLine,
+	UNCHECKED_TASK_REGEX,
+} from '../../shared/markdownTaskScan';
+import { isStandaloneRefusal } from '../../shared/agentRefusal';
 import { generateUUID } from '../../shared/uuid';
 import {
 	DEFAULT_QUERY_SOURCE,
@@ -305,6 +311,7 @@ const cachedPaths: Map<string, string> = new Map();
 
 // Result from spawning an agent
 export interface AgentResult {
+	refused?: boolean;
 	success: boolean;
 	response?: string;
 	agentSessionId?: string;
@@ -800,7 +807,15 @@ async function spawnClaudeAgent(
 			// Use accumulated assistant text as fallback when result field is empty
 			const finalResult = result || assistantText || undefined;
 
-			if (code === 0 && finalResult) {
+			if (code === 0 && finalResult && isStandaloneRefusal(finalResult)) {
+				resolve({
+					success: false,
+					refused: true,
+					error: finalResult,
+					agentSessionId: sessionId,
+					usageStats,
+				});
+			} else if (code === 0 && finalResult) {
 				resolve({
 					success: true,
 					response: finalResult,
@@ -1199,7 +1214,15 @@ async function spawnJsonLineAgent(
 			// the streamed answer over raw stderr when there is no errorText.
 			const responseText = result || streamedText || undefined;
 			const hasAnswer = Boolean(responseText?.trim());
-			if (!errorText && (code === 0 || hasAnswer)) {
+			if (!errorText && responseText && isStandaloneRefusal(responseText)) {
+				resolve({
+					success: false,
+					refused: true,
+					error: responseText,
+					agentSessionId: sessionId,
+					usageStats,
+				});
+			} else if (!errorText && (code === 0 || hasAnswer)) {
 				resolve({
 					success: true,
 					response: responseText,
@@ -1324,7 +1347,7 @@ export async function spawnAgent(
 	options?: SpawnAgentOptions
 ): Promise<AgentResult> {
 	const result = await spawnAgentOnce(toolType, cwd, prompt, agentSessionId, options);
-	if (result.success || !options?.customEffort) return result;
+	if (result.success || result.refused || !options?.customEffort) return result;
 
 	const rejection = parseEffortRejection(`${result.error ?? ''}\n${result.response ?? ''}`);
 	if (!rejection) return result;
@@ -1408,21 +1431,17 @@ async function spawnAgentOnce(
 export function readDocAndCountTasks(
 	folderPath: string,
 	filename: string
-): { content: string; taskCount: number; missingPath?: string } {
+): { content: string; taskCount: number; missingPath?: string; unreadablePath?: string } {
 	const filePath = `${folderPath}/${filename}.md`;
 
 	try {
 		const content = fs.readFileSync(filePath, 'utf-8');
-		const matches = content.match(/^[\s]*-\s*\[\s*\]\s*.+$/gm);
-		return {
-			content,
-			taskCount: matches ? matches.length : 0,
-		};
+		return { content, taskCount: countMarkdownTasks(content).unchecked };
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
 			return { content: '', taskCount: 0, missingPath: filePath };
 		}
-		return { content: '', taskCount: 0 };
+		return { content: '', taskCount: 0, unreadablePath: filePath };
 	}
 }
 
@@ -1433,24 +1452,15 @@ export function readDocAndGetTasks(
 	folderPath: string,
 	filename: string
 ): { content: string; tasks: string[] } {
-	const filePath = `${folderPath}/${filename}.md`;
-
-	try {
-		const content = fs.readFileSync(filePath, 'utf-8');
-		const matches = content.match(/^[\s]*-\s*\[\s*\]\s*(.+)$/gm);
-		const tasks = matches ? matches.map((m) => m.replace(/^[\s]*-\s*\[\s*\]\s*/, '').trim()) : [];
-		return { content, tasks };
-	} catch {
-		return { content: '', tasks: [] };
-	}
+	const { content } = readDocAndCountTasks(folderPath, filename);
+	const tasks: string[] = [];
+	forEachMarkdownLine(content, (line) => {
+		if (UNCHECKED_TASK_REGEX.test(line)) tasks.push(line.slice(line.indexOf(']') + 1).trim());
+	});
+	return { content, tasks };
 }
 
-/**
- * Uncheck all markdown checkboxes in content (for reset-on-completion)
- */
-export function uncheckAllTasks(content: string): string {
-	return content.replace(/^(\s*-\s*)\[x\]/gim, '$1[ ]');
-}
+export { uncheckAllTasks } from '../../shared/markdownTaskScan';
 
 /**
  * Write content to a document

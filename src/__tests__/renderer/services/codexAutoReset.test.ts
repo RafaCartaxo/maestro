@@ -167,6 +167,13 @@ describe('maybeAutoResetCodexUsage', () => {
 		expect(redeemMock).toHaveBeenCalledTimes(1);
 	});
 
+	it('deduplicates different error timestamps across attempts in one retry outage', async () => {
+		loadMock.mockImplementation(async () => seedCredits({ available: 2, applicable: 2 }));
+		await maybeAutoResetCodexUsage(session(), limitError({ timestamp: 1 }), 'same');
+		await maybeAutoResetCodexUsage(session(), limitError({ timestamp: 2 }), 'same');
+		expect(redeemMock).toHaveBeenCalledTimes(1);
+	});
+
 	it('treats a later outage as a new one', async () => {
 		loadMock.mockImplementation(async () => seedCredits({ available: 2, applicable: 2 }));
 

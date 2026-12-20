@@ -14,6 +14,7 @@ export interface LoopSummaryParams {
 	sessionCwd: string;
 	sessionId: string;
 	isFinal: boolean;
+	refused?: boolean;
 	exitReason?: string;
 	/**
 	 * Inter-loop entries (isFinal=false) include the recount of remaining work
@@ -40,7 +41,7 @@ export function createLoopSummaryEntry(params: LoopSummaryParams): Omit<HistoryE
 	const loopElapsedMs = sleepAwareElapsedMs(loopSpan);
 	const loopNumber = loopIteration + 1;
 	const summaryPrefix = isFinal ? `Loop ${loopNumber} (final)` : `Loop ${loopNumber}`;
-	const loopSummary = `${summaryPrefix} completed: ${loopTasksCompleted} task${loopTasksCompleted !== 1 ? 's' : ''} accomplished`;
+	const loopSummary = `${summaryPrefix} ${params.refused ? 'halted' : 'completed'}: ${loopTasksCompleted} task${loopTasksCompleted !== 1 ? 's' : ''} accomplished`;
 
 	const loopDetails = [
 		`**${summaryPrefix} Summary**`,
@@ -66,7 +67,7 @@ export function createLoopSummaryEntry(params: LoopSummaryParams): Omit<HistoryE
 		fullResponse: loopDetails,
 		projectPath: sessionCwd,
 		sessionId: sessionId,
-		success: true,
+		success: !params.refused,
 		elapsedTimeMs: loopElapsedMs,
 		usageStats:
 			loopTotalInputTokens > 0 || loopTotalOutputTokens > 0

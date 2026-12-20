@@ -7,6 +7,7 @@
  * - isFailedSynopsisResponse: Tell a provider error apart from a real synopsis
  */
 
+import { isStandaloneRefusal } from './agentRefusal';
 import { stripAnsiCodes } from './stringUtils';
 import { getErrorPatterns, matchErrorPattern } from './agentErrorPatterns';
 import type { ToolType } from './types';
@@ -256,7 +257,7 @@ export function isFailedSynopsisResponse(
 	agentId: ToolType | string = 'claude-code'
 ): boolean {
 	const clean = stripAnsiCodes(response).trim();
-	if (!clean) return true;
+	if (!clean || isStandaloneRefusal(clean)) return true;
 	if (clean.length > SYNOPSIS_ERROR_MAX_LENGTH) return false;
 	return matchErrorPattern(getErrorPatterns(agentId), clean) !== null;
 }

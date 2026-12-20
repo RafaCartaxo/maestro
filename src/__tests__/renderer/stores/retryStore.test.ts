@@ -36,6 +36,7 @@ import {
 import { useSessionStore } from '../../../renderer/stores/sessionStore';
 import { useNotificationStore } from '../../../renderer/stores/notificationStore';
 import { useAgentStore, type ProcessQueuedItemDeps } from '../../../renderer/stores/agentStore';
+import { CodexOutputParser } from '../../../main/parsers/codex-output-parser';
 import { availabilityDelayMs, RESET_TIME_BUFFER_MS } from '../../../shared/retryClassification';
 import { createMockSession } from '../../helpers/mockSession';
 import { createMockAITab } from '../../helpers/mockTab';
@@ -1567,6 +1568,53 @@ describe('provider change during an outage', () => {
 // ============================================================================
 // Token exhaustion spins until the quota comes back
 // ============================================================================
+
+describe('local Codex quota clock', () => {
+	const error = new CodexOutputParser().detectErrorFromLine(
+		JSON.stringify({
+			type: 'turn.failed',
+			error: { message: "You've hit your usage limit. Upgrade to Pro or try again at 11:58 PM." },
+		})
+	)!;
+
+	it('holds one turn until the advertised time and dispatches it once', async () => {
+		const start = new Date(2026, 11, 19, 20, 30, 0, 437).getTime();
+		const deadline = new Date(2026, 11, 19, 23, 58).getTime() + RESET_TIME_BUFFER_MS;
+		vi.setSystemTime(start);
+		setupSession('s1', 't1', { toolType: 'codex' });
+		seedSnapshot('s1', 't1');
+		scheduleRetryForError('s1', 't1', error);
+		scheduleRetryForError('s1', 't1', error);
+		expect(getRetryEntry('s1', 't1')?.attempt).toBe(0);
+		expect(useSessionStore.getState().sessions[0].executionQueue).toMatchObject([
+			{ id: 'item-1', quotaRetryAt: deadline },
+		]);
+		await vi.advanceTimersByTimeAsync(deadline - start - 1);
+		expect(processQueuedItem).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(processQueuedItem).toHaveBeenCalledTimes(1);
+		expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+	});
+
+	it('handles midnight and rejects an expired clock in the same minute', () => {
+		vi.setSystemTime(new Date(2026, 11, 19, 23, 59));
+		setupSession('s1', 't1', { toolType: 'codex' });
+		seedSnapshot('s1', 't1');
+		const midnight = { ...error, raw: { errorLine: 'Try again at 12:03 AM.' } };
+		scheduleRetryForError('s1', 't1', midnight);
+		expect(getRetryEntry('s1', 't1')?.nextRetryAt).toBe(Date.now() + 240000 + RESET_TIME_BUFFER_MS);
+		vi.setSystemTime(new Date(2026, 11, 20, 0, 3, 10));
+		scheduleRetryForError('s1', 't1', midnight);
+		expect(getRetryEntry('s1', 't1')!.nextRetryAt - Date.now()).toBeLessThan(900000);
+	});
+
+	it('does not assume the local clock for SSH', () => {
+		setupSession('s1', 't1', { toolType: 'codex', sshRemoteId: 'remote' });
+		seedSnapshot('s1', 't1');
+		scheduleRetryForError('s1', 't1', error);
+		expect(getRetryEntry('s1', 't1')?.nextRetryAt).toBe(NOW + 15000);
+	});
+});
 
 describe('token-exhaustion outage - spin, not sleep', () => {
 	/** The real Claude notice, with an authoritative reset five hours out. */

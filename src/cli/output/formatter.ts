@@ -431,6 +431,13 @@ export function formatRunEvent(event: RunEvent, options?: { debug?: boolean }): 
 			}
 			const total = event.totalTasksCompleted as number;
 			const elapsed = ((event.totalElapsedMs as number) / 1000).toFixed(1);
+			if (event.success === false) {
+				const blockers = Array.isArray(event.blockers) ? event.blockers : [];
+				return [
+					`\n${timeStr} ${c('yellow', '⚠')} ${bold('Playbook incomplete')} ${dim(`(${total} tasks in ${elapsed}s)`)}`,
+					...blockers.map((reason) => `${timeStr}       ${reason}`),
+				].join('\n');
+			}
 			return `\n${timeStr} ${c('green', '✓')} ${bold('Playbook complete')} ${dim(`(${total} tasks in ${elapsed}s)`)}`;
 		}
 

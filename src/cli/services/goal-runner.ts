@@ -333,6 +333,12 @@ export async function* runGoal(
 				usageStats: result.usageStats,
 			};
 
+			if (result.refused) {
+				exitReason = 'stalled';
+				exitDetail = result.error || 'Agent declined the request.';
+				break;
+			}
+
 			// Pure decision: completion / deadlock / max-iterations / stall.
 			const decision = evaluateGoalExit(history, goalConfig);
 			if (decision.action === 'stop') {

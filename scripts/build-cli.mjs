@@ -24,14 +24,14 @@ if (typeof cliVersion !== 'string' || cliVersion.length === 0) {
 }
 
 /**
- * esbuild plugin to handle .md?raw imports (Vite-style raw imports)
+ * esbuild plugin to handle .md?raw and .html?raw imports (Vite-style raw imports)
  * Converts the file contents to a string export
  */
 const rawMdPlugin = {
 	name: 'raw-md',
 	setup(build) {
-		// Handle imports ending with .md?raw
-		build.onResolve({ filter: /\.md\?raw$/ }, (args) => {
+		// Handle imports ending with .md?raw or .html?raw
+		build.onResolve({ filter: /\.(md|html)\?raw$/ }, (args) => {
 			// Remove the ?raw suffix and resolve the path
 			const cleanPath = args.path.replace(/\?raw$/, '');
 			const resolvedPath = path.resolve(path.dirname(args.importer), cleanPath);

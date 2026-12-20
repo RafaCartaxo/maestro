@@ -19,7 +19,9 @@ If you need to create the working folder, do so.
 - GOOD examples: "Added pagination to the user list component", "Fixed authentication timeout bug in login.ts", "Refactored database queries to use prepared statements"
 - BAD examples: "The task is complete", "Task completed successfully", "Done", "Finished the task"
 
-The synopsis is displayed in the History panel and must describe the actual work done, not just that work was done.
+The synopsis is displayed in the History panel.
+
+{{INCLUDE:_work-report}}
 
 ---
 
@@ -105,7 +107,7 @@ docs/
 6. Version Control
    Keep changes local by default. Commit only when explicitly authorized for this run. Push or open a pull request only with separate authorization for that action. Respect stricter project and task restrictions. Preserve unrelated changes.
 
-   For longer tasks, save useful intermediate results in the authorized workspace as you go. In your report, name the evidence, checks actually run, any remaining work and the next safe step. Distinguish local changes, commits and publication.
+   For longer tasks, save useful intermediate results in the authorized workspace as you go.
 
 7. Halting the Auto Run (Early Exit)
    If you encounter a blocking condition that means the rest of the playbook cannot meaningfully proceed - a missing dependency, a broken precondition, an ambiguous spec you cannot resolve, a destructive change you refuse to make, or a test failure that invalidates everything downstream - you can halt the entire Auto Run immediately. This skips all remaining tasks in the current document AND all subsequent documents in the playbook.

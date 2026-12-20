@@ -80,6 +80,17 @@ describe('serializeTranscript', () => {
 });
 
 describe('buildCrossAgentPrompt', () => {
+	it.each([undefined, 'Evidence from the source'])(
+		'asks for a usable result before the relayed content (handoff %s)',
+		(handoffAnswer) => {
+			const prompt = buildCrossAgentPrompt(
+				request({ transcript: [], userPrompt: 'Inspect the result', handoffAnswer })
+			);
+			expect(prompt).toContain('cite the evidence you checked');
+			expect(prompt.indexOf('next safe step')).toBeLessThan(prompt.indexOf('Inspect the result'));
+		}
+	);
+
 	it('prepends the consult header, then transcript, then the relayed question', () => {
 		const prompt = buildCrossAgentPrompt(
 			request({
@@ -521,6 +532,15 @@ describe('startCrossAgentRequest dispatch lifecycle', () => {
 		expect(chunks[0].error).toContain('exceeded the 30-minute limit');
 	});
 
+	it('reports a standalone refusal without resuming the refused consult', async () => {
+		const { chunks, dispatch, emitData, emitExit } = harness();
+		await dispatch();
+		emitData('I cannot assist with this request.');
+		emitExit(0);
+		expect(chunks).toHaveLength(1);
+		expect(chunks[0].error).toContain('declined');
+		expect(chunks[0].targetAgentSessionId).toBeUndefined();
+	});
 	it('settles once: a timeout after exit does not emit a second chunk', async () => {
 		const { chunks, dispatch, emitData, emitExit } = harness();
 		await dispatch();

@@ -31,6 +31,7 @@
  *   initiated; the response arrives later via `onChunk`.
  */
 
+import { isStandaloneRefusal } from '../../shared/agentRefusal';
 import type { ProcessManager } from '../process-manager';
 import type { AgentDetector } from '../agents';
 import type { SshRemoteSettingsStore } from '../utils/ssh-remote-resolver';
@@ -342,11 +343,17 @@ export function serializeTranscript(transcript: CrossAgentTranscriptEntry[]): st
  */
 export function buildCrossAgentPrompt(request: CrossAgentRequest, writable = false): string {
 	const transcriptBlock = serializeTranscript(request.transcript);
+	const replyGuidance =
+		'Identify the decision or outcome the caller needs. Check relevant sources and flag assumptions that change the answer. ' +
+		'Complete and verify what this request and your access allow in this one turn. ' +
+		'Answer naturally in the language and format requested. Lead with the finding or result, cite the evidence you checked, ' +
+		'and explain the implications for the caller. If blocked, give the specific reason and the next safe step.';
 	if (request.handoffAnswer !== undefined) {
 		const intro = handoffHeader(request.sourceAgentName, !!transcriptBlock);
 		const header = `${intro}\n\n${handoffGrant(request.sourceCwd, writable)}`;
 		return [
 			header,
+			replyGuidance,
 			...(transcriptBlock ? [transcriptBlock] : []),
 			`${HANDOFF_INSTRUCTION_PREFIX}\n${request.userPrompt}`,
 			`${handoffResultPrefix(request.sourceAgentName)}\n${request.handoffAnswer}`,
@@ -354,7 +361,7 @@ export function buildCrossAgentPrompt(request: CrossAgentRequest, writable = fal
 	}
 	const intro = transcriptBlock ? CONSULT_HEADER : CONSULT_HEADER_NO_TRANSCRIPT;
 	const header = request.sourceCwd ? `${intro}\n\n${cwdGrant(request.sourceCwd, writable)}` : intro;
-	const sections = [header];
+	const sections = [header, replyGuidance];
 	if (transcriptBlock) {
 		sections.push(transcriptBlock);
 	}
@@ -383,6 +390,7 @@ export async function startCrossAgentRequest(
 	// Base fields shared by every chunk we emit for this request. targetToolType
 	// / name fall back to the raw id when the session can't be resolved.
 	const baseChunk = (overrides: Partial<CrossAgentResponseChunk>): CrossAgentResponseChunk => ({
+		messageId: request.messageId,
 		requestId: request.requestId,
 		sourceSessionId: request.sourceSessionId,
 		sourceTabId: request.sourceTabId,
@@ -563,6 +571,8 @@ export async function startCrossAgentRequest(
 						error: consultExitError(target, code, text),
 					})
 				);
+			} else if (isStandaloneRefusal(text)) {
+				onChunk(baseChunk({ chunk: text, done: true, error: 'Agent declined the request.' }));
 			} else if (text) {
 				onChunk(baseChunk({ chunk: text, done: true, ...continuity }));
 			} else {

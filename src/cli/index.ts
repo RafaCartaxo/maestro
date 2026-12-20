@@ -2,6 +2,7 @@
 // Maestro CLI
 // Command-line interface for Maestro
 
+import { operations } from './commands/operations';
 import { Command } from 'commander';
 import { asThinkingMode, type ThinkingMode } from '../shared/types';
 import { BROWSER_VIEWPORT_PRESETS } from '../shared/browserViewport';
@@ -1282,6 +1283,14 @@ program
 	.requiredOption('-a, --agent <id>', 'Target agent ID')
 	.option('--json', 'Output as JSON (for scripting)')
 	.action((filename, options) => resetAutoRunTasks(options.agent, filename, options));
+
+program
+	.command('operations')
+	.description('Read a cross-project delivery board from local documents and Maestro')
+	.requiredOption('--board <path>', 'Local JSON board configuration')
+	.option('--json', 'Print the snapshot as JSON')
+	.option('--serve', 'Serve the read-only dashboard on loopback')
+	.action(operations);
 
 program
 	.command('auto-run-status')

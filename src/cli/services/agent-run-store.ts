@@ -156,6 +156,11 @@ function readSnapshotForWrite<T>(
 	return { entries: rawEntries, validatedEntries };
 }
 
+/** Bounded current file for local polling. Avoid reading the archive on every refresh. */
+export function readLiveAgentRuns(): AgentRun[] {
+	return readSnapshot(AGENT_RUNS_FILE, (raw) => validateAgentRunFile(raw).runs, validateAgentRun);
+}
+
 function readSnapshot<T>(
 	filename: string,
 	readWrapped: (raw: unknown) => T[],
@@ -433,11 +438,7 @@ export function compactAgentRunLedger(): AgentRunLedgerCompaction {
  * The write path reads the live file only, so the merge is never on a hot path.
  */
 export function readAgentRuns(): AgentRun[] {
-	const live = readSnapshot(
-		AGENT_RUNS_FILE,
-		(raw) => validateAgentRunFile(raw).runs,
-		validateAgentRun
-	);
+	const live = readLiveAgentRuns();
 	const archived = readSnapshot(
 		AGENT_RUNS_ARCHIVE_FILE,
 		(raw) => validateAgentRunFile(raw).runs,

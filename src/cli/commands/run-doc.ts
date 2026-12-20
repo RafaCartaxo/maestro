@@ -235,6 +235,9 @@ export async function runDoc(docs: string[], options: RunDocOptions): Promise<vo
 		});
 
 		for await (const event of generator) {
+			if (event.type === 'error' || (event.type === 'complete' && event.success === false)) {
+				process.exitCode = 1;
+			}
 			if (useJson) {
 				console.log(JSON.stringify(event));
 			} else {

@@ -92,3 +92,12 @@ export function countMarkdownTasks(content: string): MarkdownTaskCounts {
 
 	return { checked, unchecked, total: checked + unchecked };
 }
+
+/** Reset real tasks while preserving fenced examples and the original line endings. */
+export function uncheckAllTasks(content: string): string {
+	const parts = content.split(/(\r\n?|\n)/);
+	forEachMarkdownLine(content, (line, index) => {
+		parts[index * 2] = line.replace(CHECKED_TASK_REGEX, '$1[ ]');
+	});
+	return parts.join('');
+}

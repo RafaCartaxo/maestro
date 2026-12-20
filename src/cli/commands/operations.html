@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Central de entregas · Maestro</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				--bg: #0c121c;
+				--panel: #141e2b;
+				--edge: #293749;
+				--dim: #a2b2c6;
+				--mint: #71e1c1;
+				--gold: #ffd18b;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				background: var(--bg);
+				color: #eef4fc;
+				font:
+					14px/1.55 system-ui,
+					sans-serif;
+				margin: 0;
+			}
+			main {
+				width: min(1220px, 95%);
+				margin: 24px auto 60px;
+			}
+			header,
+			nav,
+			.row {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 12px;
+				flex-wrap: wrap;
+			}
+			header {
+				padding-bottom: 18px;
+			}
+			h1,
+			h2,
+			h3,
+			p {
+				margin: 0;
+			}
+			h1 {
+				font-size: 23px;
+				letter-spacing: -0.6px;
+			}
+			h2 {
+				font-size: clamp(21px, 3vw, 30px);
+				letter-spacing: -0.6px;
+				line-height: 1.2;
+				margin: 12px 0;
+			}
+			h3 {
+				font-size: 16px;
+				margin-bottom: 10px;
+			}
+			small,
+			.dim,
+			time {
+				color: var(--dim);
+				font-size: 12px;
+			}
+			strong {
+				font-weight: 600;
+			}
+			button {
+				font: inherit;
+				border: 1px solid var(--edge);
+				border-radius: 8px;
+				background: var(--panel);
+				padding: 7px 14px;
+				color: inherit;
+				cursor: pointer;
+			}
+			button:hover,
+			summary:hover {
+				color: var(--mint);
+			}
+			button[aria-pressed='true'] {
+				background: #21413f;
+				border-color: #427767;
+				color: var(--mint);
+			}
+			nav {
+				justify-content: flex-start;
+				border-top: 1px solid var(--edge);
+				padding: 16px 0;
+			}
+			section,
+			details.guide {
+				background: var(--panel);
+				border: 1px solid var(--edge);
+				border-radius: 14px;
+				padding: 20px;
+				min-width: 0;
+			}
+			.grid {
+				display: grid;
+				grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr);
+				gap: 14px;
+			}
+			.stack {
+				display: flex;
+				flex-direction: column;
+				gap: 14px;
+				min-width: 0;
+			}
+			.kicker {
+				color: var(--mint);
+				letter-spacing: 1.4px;
+				font-size: 11px;
+				font-weight: 700;
+				text-transform: uppercase;
+			}
+			.gold {
+				color: var(--gold);
+			}
+			.good {
+				color: var(--mint);
+			}
+			.focus {
+				background: linear-gradient(120deg, #182d39, #162130);
+			}
+			.action {
+				background: #0c1d27;
+				border-left: 3px solid var(--mint);
+				padding: 12px 15px;
+				margin: 16px 0 10px;
+				border-radius: 0 8px 8px 0;
+			}
+			.action p {
+				margin-top: 5px;
+			}
+			.item {
+				border-top: 1px solid var(--edge);
+				padding: 11px 0;
+				overflow-wrap: anywhere;
+			}
+			.item:last-child {
+				padding-bottom: 0;
+			}
+			summary {
+				cursor: pointer;
+			}
+			details p,
+			details ol {
+				color: #c4d1df;
+				margin: 9px 0;
+			}
+			summary::marker {
+				color: #7d92ac;
+			}
+			progress {
+				display: block;
+				width: 100%;
+				height: 8px;
+				border: 0;
+				border-radius: 10px;
+				overflow: hidden;
+				appearance: none;
+				margin: 8px 0 12px;
+				background: #2c3b4b;
+				accent-color: var(--mint);
+			}
+			progress::-webkit-progress-bar {
+				background: #2c3b4b;
+			}
+			progress::-webkit-progress-value {
+				background: var(--mint);
+			}
+			progress.warn::-webkit-progress-value {
+				background: var(--gold);
+			}
+			code {
+				font:
+					12px/1.5 ui-monospace,
+					monospace;
+				color: #b4e1ff;
+				overflow-wrap: anywhere;
+			}
+			[hidden] {
+				display: none;
+			}
+			.guide {
+				margin: 14px 0;
+			}
+			li {
+				padding-bottom: 7px;
+			}
+			#fail {
+				color: var(--gold);
+				padding-bottom: 12px;
+			}
+			:focus-visible {
+				outline: 2px solid var(--mint);
+				outline-offset: 4px;
+			}
+			@media (max-width: 780px) {
+				.grid {
+					grid-template-columns: 1fr;
+				}
+				section {
+					padding: 15px;
+				}
+				main {
+					margin: 12px auto;
+				}
+				nav {
+					gap: 6px;
+				}
+				button {
+					padding: 6px 10px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<div>
+					<div class="kicker">Maestro / Operação</div>
+					<h1>Central de entregas</h1>
+				</div>
+				<div class="row">
+					<span id="stamp" class="dim" aria-live="polite">Consultando o Maestro…</span
+					><button id="reload">Atualizar</button>
+				</div>
+			</header>
+			<div id="fail" role="alert"></div>
+			<nav id="tabs" aria-label="Projetos"></nav>
+			<div class="grid">
+				<div class="stack">
+					<section id="focus" class="focus"></section>
+					<section id="plan"></section>
+					<section id="proof"></section>
+				</div>
+				<div class="stack">
+					<section id="team"></section>
+					<section id="host"></section>
+					<section id="quota"></section>
+					<section id="events"></section>
+				</div>
+			</div>
+			<details class="guide">
+				<summary>Guia rápido para pessoas e agentes</summary>
+				<ol>
+					<li>
+						<b>Escolha a entrega.</b> Combine o resultado esperado, o responsável e como verificar o
+						aceite. Abra uma conversa nova quando mudar o objetivo e salve antes o que outra sessão
+						precisa saber.
+					</li>
+					<li>
+						<b>Execute.</b> Use chat para decisões e Auto Run para itens verificáveis. Um
+						responsável altera cada conjunto de arquivos. Consulte outro agente apenas para resolver
+						uma dúvida específica.
+					</li>
+					<li>
+						<b>Registre.</b> Anote no documento a evidência, o teste, as lacunas e a próxima ação.
+						Marque o item depois de conferir o resultado. Registre aceite e publicação
+						separadamente.
+					</li>
+					<li>
+						<b>Retome.</b> Se houve erro, confira os arquivos parciais e a cota. Retome apenas uma
+						execução pausada. Se encerrou, revise o primeiro item aberto antes de iniciar outro
+						lote.
+					</li>
+					<li>
+						<b>Investigue.</b> No agente selecionado, use Ctrl + Shift + 1 para Auto Run e Ctrl +
+						Shift + H para History. Ctrl + Shift + O abre Director’s Notes. Ctrl + Alt + U abre o
+						consumo.
+					</li>
+				</ol>
+			</details>
+			<small
+				>Somente leitura · Consulta a cada minuto com a aba visível · Nenhum agente é
+				acionado</small
+			>
+		</main>
+		<script>
+			const el = (id) => document.getElementById(id);
+			const date = (v) =>
+				v
+					? new Date(v).toLocaleString('pt-BR', {
+							day: '2-digit',
+							month: 'short',
+							hour: '2-digit',
+							minute: '2-digit',
+						})
+					: 'sem data';
+			function add(parent, tag, text, cls) {
+				const e = document.createElement(tag);
+				if (text != null) e.textContent = text;
+				if (cls) e.className = cls;
+				parent.append(e);
+				return e;
+			}
+			function row(parent, a, b, cls) {
+				const r = add(parent, 'div', null, 'row');
+				add(r, 'span', a);
+				add(r, 'strong', b, cls);
+				return r;
+			}
+			function meter(parent, v, total) {
+				const bar = add(parent, 'progress');
+				bar.max = total;
+				bar.value = v;
+				return bar;
+			}
+			const samples = [];
+			let data,
+				selected = 0,
+				busy = false;
+			function draw() {
+				const p = data.projects[selected] || data.projects[0];
+				const opened = new Set(
+					[...document.querySelectorAll('details.item[open]')].map((d) => d.dataset.key)
+				);
+				const active = document.activeElement?.dataset?.key;
+				for (const id of ['tabs', 'focus', 'team', 'plan', 'proof', 'events', 'quota', 'host'])
+					el(id).replaceChildren();
+				data.projects.forEach((project, i) => {
+					const b = add(el('tabs'), 'button', project.name);
+					b.dataset.key = 'tab' + i;
+					b.setAttribute('aria-pressed', String(p === project));
+					b.onclick = () => {
+						selected = i;
+						draw();
+					};
+				});
+				const focus = el('focus');
+				const recent = p.latestAutoRun;
+				if (recent) {
+					add(focus, 'div', 'Último Auto Run do grupo · ' + date(recent.timestamp), 'dim');
+					add(
+						focus,
+						'p',
+						recent.summary,
+						recent.success === false ? 'gold' : 'good'
+					).style.marginBottom = '12px';
+				}
+				add(focus, 'div', p.name + ' / ' + p.owner, 'kicker');
+				add(focus, 'h2', p.objective);
+				add(focus, 'p', p.note);
+				const box = add(focus, 'div', null, 'action');
+				add(box, 'div', 'Próxima ação sugerida', 'kicker');
+				add(box, 'p', p.next);
+				if (p.manualNext && p.manualNext !== p.next) {
+					const manual = add(focus, 'details', null, 'item');
+					manual.dataset.key = p.name + 'manual';
+					manual.open = opened.has(manual.dataset.key);
+					add(manual, 'summary', 'Orientação manual da revisão');
+					add(manual, 'p', p.manualNext);
+				}
+				const gate = add(focus, 'details', null, 'item');
+				gate.dataset.key = p.name + 'acceptance';
+				gate.open = opened.has(gate.dataset.key);
+				add(gate, 'summary', 'Critério de aceite');
+				add(gate, 'p', p.acceptance);
+				add(focus, 'small', 'Orientação manual · Revisada em ' + p.reviewed);
+				const plan = el('plan'),
+					tasks = p.document?.tasks;
+				plan.hidden = !p.document;
+				if (p.document) {
+					const done = tasks?.filter((t) => t.done).length;
+					row(
+						plan,
+						'Plano de trabalho',
+						tasks ? done + ' de ' + tasks.length + ' marcadas' : 'Leitura indisponível',
+						'good'
+					);
+					if (tasks?.length) meter(plan, done, tasks.length);
+					if (p.document.modified)
+						add(plan, 'p', 'Arquivo atualizado em ' + date(p.document.modified), 'dim');
+					add(plan, 'code', p.document.file.split('/').pop());
+					add(plan, 'p', 'Marcação do documento · Não mede esforço nem aceite', 'dim');
+					for (const t of tasks || []) {
+						const d = add(plan, 'details', null, 'item');
+						d.dataset.key = p.name + t.line;
+						d.open = opened.has(d.dataset.key);
+						const first = t === tasks.find((x) => !x.done);
+						const label = t.done ? 'Concluída' : first ? 'Primeira aberta' : 'Pendente';
+						const summary = add(d, 'summary');
+						summary.dataset.key = d.dataset.key;
+						add(summary, 'span', label + '  ·  ', t.done ? 'good' : first ? 'gold' : 'dim');
+						add(summary, 'span', t.text.split(/\.\s/)[0]);
+						add(d, 'p', t.text);
+						add(d, 'small', 'Linha ' + t.line);
+					}
+				}
+				const proof = el('proof');
+				proof.hidden = !p.evidence.length;
+				add(proof, 'h3', 'Evidências locais');
+				for (const f of p.evidence) {
+					const e = add(proof, 'div', null, 'item');
+					add(e, 'code', f.file.replace(/^.*?\/(docs|data|tests)\//, '$1/'));
+					add(
+						e,
+						'div',
+						f.bytes === 0
+							? 'Arquivo vazio'
+							: f.available
+								? date(f.modified) + ' · ' + Math.ceil(f.bytes / 1024) + ' KB'
+								: 'Arquivo indisponível',
+						f.available && f.bytes > 0 ? 'dim' : 'gold'
+					);
+				}
+				add(proof, 'small', 'Presença e data do arquivo. Confira o conteúdo antes de aprovar.');
+				const team = el('team');
+				add(team, 'h3', 'Execuções por agente');
+				if (!p.agents.length) add(team, 'p', 'Grupo não encontrado', 'gold');
+				for (const a of p.agents) {
+					const m = add(team, 'div', null, 'item');
+					row(
+						m,
+						a.name,
+						'Auto Run · ' + a.status,
+						a.status === 'Inativo' ? 'dim' : a.status === 'Em execução' ? 'good' : 'gold'
+					);
+					if (!a.chat) add(m, 'small', 'Abas indisponíveis', 'gold');
+					else {
+						add(m, 'small', 'Abas consultadas em ' + date(a.tabsSampledAt));
+						if (!a.chat.length) add(m, 'small', 'Sem atividade recente nas abas abertas');
+						for (const tab of a.chat) {
+							const reply = tab.lastReply;
+							const waiting = tab.quotaRetryAt && tab.state !== 'busy';
+							const state = waiting
+								? 'Cota · tentativa prevista em ' + date(tab.quotaRetryAt)
+								: tab.state === 'busy'
+									? reply?.status === 'running'
+										? 'Chat em execução'
+										: 'Aba ocupada'
+									: tab.state === 'idle'
+										? 'Aba inativa'
+										: 'Estado indisponível';
+							row(
+								m,
+								tab.name || tab.tabId,
+								state,
+								waiting ? 'gold' : tab.state === 'busy' ? 'good' : 'dim'
+							);
+							if (!reply) continue;
+							const outcome = { completed: 'concluída', failed: 'falhou', cancelled: 'cancelada' }[
+								reply.status
+							];
+							add(
+								m,
+								'small',
+								[
+									'Última tentativa',
+									outcome,
+									date(reply.updatedAt),
+									reply.model,
+									tab.contextPercent != null && 'Contexto ' + tab.contextPercent + '%',
+								]
+									.filter(Boolean)
+									.join(' · ')
+							);
+							if (reply.attempts > 1 || waiting)
+								add(
+									m,
+									'small',
+									reply.attempts +
+										(reply.attempts === 1 ? ' tentativa' : ' tentativas') +
+										' · ' +
+										reply.timing
+								);
+						}
+					}
+					if (a.latestCue) {
+						const label = {
+							triggered: 'acionado',
+							running: 'em execução',
+							completed: 'concluído',
+							failed: 'falhou',
+						};
+						add(
+							m,
+							'small',
+							'Último evento Cue · ' +
+								label[a.latestCue.status] +
+								' · ' +
+								date(a.latestCue.timestamp)
+						);
+					}
+					if (a.nextTurn) {
+						const { model, effort, warnings } = a.nextTurn;
+						add(
+							m,
+							'small',
+							'Se executar a primeira tarefa · Modelo ' +
+								(model || 'padrão') +
+								' · Esforço ' +
+								(effort || 'padrão')
+						);
+						for (const warning of warnings) add(m, 'small', warning, 'gold');
+					}
+					if (a.document) add(m, 'code', a.document);
+					if (a.total != null) add(m, 'p', a.done + ' de ' + a.total + ' tarefas');
+					if (a.task) add(m, 'p', a.task);
+					if (a.error) add(m, 'p', a.error, 'gold');
+					if (!a.resources?.length) {
+						add(m, 'small', 'CPU e RAM: sem atribuição local confiável.');
+					} else {
+						const cpu =
+							a.resourceTotals?.cpuPercent != null
+								? a.resourceTotals.cpuPercent.toFixed(2) + '%'
+								: 'indisponível';
+						const ram = a.resourceTotals.rssBytes;
+						row(m, 'CPU / RAM RSS atribuídas', cpu + ' / ' + (ram / 1024 ** 2).toFixed(0) + ' MiB');
+						for (const r of a.resources) {
+							add(m, 'small', resourceDetail(r));
+						}
+					}
+				}
+				add(
+					team,
+					'small',
+					'CPU e RAM incluem processos locais identificados também no chat. RSS pode contar páginas compartilhadas mais de uma vez.'
+				);
+				if (data.resourceSample)
+					add(
+						team,
+						'small',
+						'Amostra ' +
+							date(data.resourceSample.sampledAt) +
+							' · ' +
+							data.resourceSample.windowMs +
+							' ms · CPU em relação à capacidade total da máquina.'
+					);
+				const host = el('host');
+				add(host, 'h3', 'Máquina local');
+				const { cpuPercent, temperatureC, freeMemoryBytes, totalMemoryBytes } = data.host;
+				row(host, 'CPU durante a consulta', cpuPercent == null ? 'Indisponível' : cpuPercent + '%');
+				row(
+					host,
+					'Temperatura da CPU',
+					temperatureC == null ? 'Indisponível' : temperatureC + ' °C'
+				);
+				const gib = (bytes) => (bytes / 1024 ** 3).toFixed(1);
+				row(host, 'Memória livre', gib(freeMemoryBytes) + ' de ' + gib(totalMemoryBytes) + ' GiB');
+				const chart = add(host, 'details', null, 'item');
+				chart.dataset.key = 'hostSamples';
+				chart.open = opened.has(chart.dataset.key);
+				add(chart, 'summary', 'Últimas consultas desta aba');
+				for (const sample of samples) {
+					const item = add(chart, 'div', null, 'item');
+					add(item, 'small', date(sample.now) + ' · ' + sample.runs);
+					add(
+						item,
+						'div',
+						[
+							sample.host.cpuPercent == null ? null : sample.host.cpuPercent + '% CPU',
+							sample.host.temperatureC == null ? null : sample.host.temperatureC + ' °C',
+							gib(sample.host.freeMemoryBytes) + ' GiB livres',
+						]
+							.filter(Boolean)
+							.join(' · ')
+					);
+					for (const r of sample.resources || [])
+						add(item, 'small', r.name + ' · ' + resourceDetail(r));
+				}
+				const quota = el('quota');
+				add(quota, 'h3', 'Cota do Codex · Conta');
+				if (!data.quotas?.length) add(quota, 'p', 'Amostra indisponível', 'gold');
+				data.quotas?.forEach((q, i) => {
+					if (!q.windows.length) {
+						add(quota, 'p', 'Amostra sem dados de consumo', 'gold');
+						return;
+					}
+					const stale =
+						q.stale || q.windows.some((w) => w.resetsAt && new Date(w.resetsAt) <= data.now);
+					add(
+						quota,
+						'p',
+						(data.quotas.length > 1 ? 'Conta ' + (i + 1) + ' · ' : '') +
+							(stale ? 'Rever amostra de ' : 'Amostra de ') +
+							date(q.sampledAt),
+						stale ? 'gold' : 'dim'
+					);
+					for (const w of q.windows) {
+						const name = { Session: 'Janela de 5 horas', Weekly: 'Semana' }[w.name] || w.name;
+						const e = add(quota, 'div', null, 'item');
+						row(e, name, w.percent + '% usados');
+						meter(e, w.percent, 100);
+						if (w.resetsAt) add(e, 'small', 'Renovação prevista · ' + date(w.resetsAt));
+					}
+				});
+				add(
+					quota,
+					'small',
+					'Cota da conta, separada do contexto da conversa e das estimativas em dinheiro.'
+				);
+				const events = el('events');
+				add(events, 'h3', 'Atividade · 30 dias');
+				add(
+					events,
+					'p',
+					p.consultations + ' consultas entre agentes · ' + (p.cue ?? '—') + ' eventos Cue'
+				);
+				add(
+					events,
+					'p',
+					'Até 12 registros do grupo. Cue considera os 100 eventos mais recentes do ambiente.',
+					'dim'
+				);
+				if (!p.history.length) add(events, 'p', 'Sem registros locais no período.', 'item');
+				for (const h of p.history) {
+					const e = add(events, 'div', null, 'item');
+					add(e, 'small', date(h.timestamp) + ' · ' + h.type + ' · ' + h.agent);
+					add(e, 'div', h.summary, h.success === false ? 'gold' : '');
+					if (h.type === 'AUTO' && h.completedTaskCount != null)
+						add(
+							e,
+							'small',
+							'Novas tarefas marcadas · ' + h.completedTaskCount,
+							h.completedTaskCount > 0 ? 'dim' : 'gold'
+						);
+				}
+				if (active)
+					Array.from(document.querySelectorAll('[data-key]'))
+						.find((e) => e.dataset.key === active && e.matches('button,summary'))
+						?.focus({ preventScroll: true });
+				el('stamp').textContent = 'Consulta às ' + new Date(data.now).toLocaleTimeString('pt-BR');
+			}
+			function resourceDetail(r) {
+				return (
+					(r.source === 'cli' ? 'CLI' : 'Processo') +
+					' ' +
+					r.executionId +
+					(r.tabId ? ' · aba ' + r.tabId : '') +
+					' · ' +
+					r.processes +
+					' proc. · ' +
+					(r.cpuPercent == null ? 'CPU indisponível' : r.cpuPercent + '% CPU') +
+					' · ' +
+					(r.rssBytes / 1024 ** 2).toFixed(0) +
+					' MiB RSS'
+				);
+			}
+			async function refresh() {
+				if (busy) return;
+				busy = true;
+				try {
+					const res = await fetch('data', { signal: AbortSignal.timeout(20000) });
+					if (!res.ok) throw Error();
+					data = await res.json();
+					if (samples[0]?.now !== data.now) {
+						const agents = data.projects.flatMap((project) => project.agents);
+						const running = agents.filter(
+							(agent) =>
+								agent.status === 'Em execução' || agent.chat?.some((tab) => tab.state === 'busy')
+						);
+						const runs =
+							running.map((agent) => agent.name).join(', ') ||
+							(agents.some((agent) => agent.status === 'Indisponível' || !agent.chat)
+								? 'Estado parcial'
+								: 'Sem Auto Run ou aba ocupada');
+						samples.unshift({
+							now: data.now,
+							host: data.host,
+							runs,
+							resources: agents.flatMap((agent) =>
+								(agent.resources || []).map((r) => ({ name: agent.name, ...r }))
+							),
+						});
+						if (samples.length > 30) samples.pop();
+					}
+					draw();
+					el('fail').textContent = '';
+				} catch {
+					el('fail').textContent =
+						'Falha na consulta. Os dados anteriores podem estar desatualizados.';
+				} finally {
+					busy = false;
+				}
+			}
+			el('reload').onclick = refresh;
+			refresh();
+			setInterval(() => {
+				if (!document.hidden) refresh();
+			}, 60000);
+			document.addEventListener('visibilitychange', () => {
+				if (!document.hidden) refresh();
+			});
+		</script>
+	</body>
+</html>

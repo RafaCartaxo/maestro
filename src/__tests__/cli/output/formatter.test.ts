@@ -816,6 +816,18 @@ describe('formatter', () => {
 			expect(result).toContain('30.0s');
 		});
 
+		it('reports incomplete playbooks with their partial count', () => {
+			const result = formatRunEvent({
+				type: 'complete',
+				timestamp,
+				success: false,
+				totalTasksCompleted: 2,
+				totalElapsedMs: 500,
+			});
+			expect(result).toContain('Playbook incomplete');
+			expect(result).toContain('2 tasks');
+		});
+
 		it('should format complete event for dry run', () => {
 			const event: RunEvent = {
 				type: 'complete',

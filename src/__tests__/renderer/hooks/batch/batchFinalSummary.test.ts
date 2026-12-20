@@ -21,6 +21,12 @@ describe('buildFinalSummary', () => {
 		totalCost: 0,
 	};
 
+	it('marks a refusal as unsuccessful even with earlier progress', () => {
+		const result = buildFinalSummary({ ...baseParams, refused: true, totalCompletedTasks: 2 });
+		expect(result.isSuccess).toBe(false);
+		expect(result.statusText).toBe('halted');
+		expect(result.details).toContain('declined');
+	});
 	it('shows the latest checked task and error separately from the stop decision', () => {
 		const result = buildFinalSummary({
 			...baseParams,

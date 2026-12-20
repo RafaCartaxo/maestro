@@ -188,6 +188,7 @@ export function registerCrossAgentHandlers(deps: CrossAgentHandlerDependencies):
 					});
 					const errorTarget = getTargetSession(payload.targetSessionId);
 					const errorChunk: CrossAgentResponseChunk = {
+						messageId: payload.messageId,
 						requestId,
 						sourceSessionId: payload.sourceSessionId,
 						sourceTabId: payload.sourceTabId,

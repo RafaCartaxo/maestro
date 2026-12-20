@@ -85,6 +85,10 @@ export const NO_MENTION_DISPATCH: CrossAgentMentionDispatch = {
 	handoffTargets: [],
 };
 
+// The composer and queue drain can both encounter the same source message.
+// Keep only recent identities, never prompt text or attachments.
+const dispatchedMentions = new Set<string>();
+
 /**
  * What dispatching `plan` will tell the local turn, without dispatching. For a
  * caller that must build the turn's prompt BEFORE it fires the consults (the
@@ -175,6 +179,15 @@ export function dispatchCrossAgentMentions(
 	images?: string[],
 	messageId?: string
 ): CrossAgentMentionDispatch {
+	if (messageId) {
+		const key = JSON.stringify([sourceSession.id, sourceTabId, messageId]);
+		if (dispatchedMentions.has(key)) return NO_MENTION_DISPATCH;
+		dispatchedMentions.add(key);
+		if (dispatchedMentions.size > 500) {
+			const oldest = dispatchedMentions.values().next();
+			if (!oldest.done) dispatchedMentions.delete(oldest.value);
+		}
+	}
 	const targets = resolveConsultTargets(plan.targetSessionIds);
 	if (plan.routing === 'handoff') {
 		armMentionHandoff(sourceSession.id, sourceTabId, { targets, message, messageId });

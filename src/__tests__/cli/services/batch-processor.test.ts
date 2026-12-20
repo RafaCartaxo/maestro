@@ -272,6 +272,24 @@ describe('batch-processor', () => {
 			expect(docCompleteEvents[0]?.dryRun).toBe(true);
 		});
 
+		it('previews only tasks before the first unacknowledged gate', async () => {
+			const content = '- [ ] Inspect\r\n<!-- MAESTRO:HITL reason="Review" -->\r\n- [ ] Publish';
+			vi.mocked(readDocAndCountTasks).mockReturnValue({ content, taskCount: 2 });
+			vi.mocked(readDocAndGetTasks).mockReturnValue({ content, tasks: ['Inspect', 'Publish'] });
+			const events = await collectEvents(
+				runPlaybook(mockSession(), mockPlaybook(), '/playbooks', { dryRun: true })
+			);
+			expect(events.filter((e) => e.type === 'task_preview').map((e) => e.task)).toEqual([
+				'Inspect',
+			]);
+			expect(events.find((e) => e.type === 'document_gated')).toMatchObject({
+				line: 2,
+				dryRun: true,
+			});
+			expect(events.at(-1)).toMatchObject({ wouldProcess: 1, totalTasksCompleted: 0 });
+			expect(spawnAgent).not.toHaveBeenCalled();
+		});
+
 		it('should emit complete event with wouldProcess count in dry run', async () => {
 			vi.mocked(readDocAndCountTasks).mockReturnValue({ content: '', taskCount: 3 });
 			vi.mocked(readDocAndGetTasks).mockReturnValue({
@@ -335,6 +353,19 @@ describe('batch-processor', () => {
 	});
 
 	describe('runPlaybook - task execution', () => {
+		it('halts on a refusal without retrying the same unchecked task', async () => {
+			vi.mocked(readDocAndCountTasks).mockReturnValue({ content: '- [ ] Task', taskCount: 1 });
+			vi.mocked(spawnAgent).mockResolvedValue({
+				success: false,
+				refused: true,
+				error: 'I cannot assist with this request.',
+			});
+			const events = await collectEvents(runPlaybook(mockSession(), mockPlaybook(), '/playbooks'));
+			expect(spawnAgent).toHaveBeenCalledTimes(1);
+			expect(events).toContainEqual(
+				expect.objectContaining({ type: 'halt', reason: 'Agent declined the request' })
+			);
+		});
 		it('should emit task_start and task_complete events', async () => {
 			// Set up mock to simulate one task then completion
 			// Call 1: Initial scan - 1 task
@@ -820,17 +851,11 @@ describe('batch-processor', () => {
 
 	describe('runPlaybook - document reset', () => {
 		it('should reset document when resetOnCompletion is true', async () => {
-			// Mock pattern: initial scan, processing scan, after task completion
-			let callCount = 0;
-			vi.mocked(readDocAndCountTasks).mockImplementation(() => {
-				callCount++;
-				// Call 1: Initial scan - 1 task
-				// Call 2: Processing scan - 1 task to enter loop
-				// Call 3: After task - 0 tasks (triggers reset)
-				// Call 4: After reset check - shows reset count
-				if (callCount <= 2) return { content: '- [ ] Task', taskCount: 1 };
-				return { content: '- [x] Done', taskCount: 0 };
-			});
+			vi.mocked(readDocAndCountTasks).mockImplementation(() =>
+				vi.mocked(spawnAgent).mock.calls.length
+					? { content: '- [x] Task', taskCount: 0 }
+					: { content: '- [ ] Task', taskCount: 1 }
+			);
 
 			const session = mockSession();
 			const playbook = mockPlaybook({
@@ -1121,12 +1146,11 @@ describe('batch-processor', () => {
 				contextWindow: 200000,
 			};
 
-			let callCount = 0;
-			vi.mocked(readDocAndCountTasks).mockImplementation(() => {
-				callCount++;
-				if (callCount <= 2) return { content: '- [ ] Task', taskCount: 1 };
-				return { content: '', taskCount: 0 };
-			});
+			vi.mocked(readDocAndCountTasks).mockImplementation(() =>
+				vi.mocked(spawnAgent).mock.calls.length
+					? { content: '- [x] Task', taskCount: 0 }
+					: { content: '- [ ] Task', taskCount: 1 }
+			);
 
 			vi.mocked(spawnAgent).mockResolvedValue({
 				success: true,
@@ -1167,12 +1191,11 @@ describe('batch-processor', () => {
 	describe('runPlaybook - history reconciliation', () => {
 		// Completes exactly one checkbox in the current run, with the given usage.
 		const oneTaskRun = (taskCost = 0.01) => {
-			let callCount = 0;
-			vi.mocked(readDocAndCountTasks).mockImplementation(() => {
-				callCount++;
-				if (callCount <= 2) return { content: '- [ ] Task', taskCount: 1 };
-				return { content: '', taskCount: 0 };
-			});
+			vi.mocked(readDocAndCountTasks).mockImplementation(() =>
+				vi.mocked(spawnAgent).mock.calls.length
+					? { content: '- [x] Task', taskCount: 0 }
+					: { content: '- [ ] Task', taskCount: 1 }
+			);
 			vi.mocked(spawnAgent).mockResolvedValue({
 				success: true,
 				response: 'Done',
@@ -1710,6 +1733,93 @@ describe('batch-processor', () => {
 	});
 
 	describe('runPlaybook - HITL gates', () => {
+		it('reports lost evidence after dispatch and never resets the missing document', async () => {
+			vi.mocked(readDocAndCountTasks).mockImplementation(() =>
+				vi.mocked(spawnAgent).mock.calls.length
+					? { content: '', taskCount: 0, missingPath: '/playbooks/tasks.md' }
+					: { content: '- [ ] Task', taskCount: 1 }
+			);
+			const events = await collectEvents(runPlaybook(mockSession(), mockPlaybook(), '/playbooks'));
+			expect(spawnAgent).toHaveBeenCalledTimes(1);
+			expect(events.find((e) => e.type === 'task_complete')).toMatchObject({
+				success: false,
+				completedTaskCount: 0,
+			});
+			expect(events.at(-1)).toMatchObject({
+				success: false,
+				blockers: ['tasks: Document unavailable after dispatch'],
+			});
+			expect(events.some((e) => e.type === 'document_complete')).toBe(false);
+		});
+
+		it('checks a newly exposed human gate before dispatching another turn or resetting', async () => {
+			const gate = '<!-- MAESTRO:HITL reason="Review evidence" -->';
+			vi.mocked(readDocAndCountTasks).mockImplementation(() => {
+				const done = vi.mocked(spawnAgent).mock.calls.length > 0;
+				return {
+					content: [done ? '- [x] First' : '- [ ] First', gate, '- [ ] Second'].join('\n'),
+					taskCount: done ? 1 : 2,
+				};
+			});
+			const playbook = mockPlaybook({
+				documents: [{ filename: 'tasks', resetOnCompletion: true }],
+			});
+			const events = await collectEvents(
+				runPlaybook(mockSession(), playbook, '/playbooks', { skipSynopsis: true })
+			);
+			expect(events.filter((e) => e.type === 'task_start')).toHaveLength(1);
+			expect(spawnAgent).toHaveBeenCalledTimes(1);
+			expect(events).toContainEqual(
+				expect.objectContaining({ type: 'document_gated', reason: 'Review evidence', line: 2 })
+			);
+			expect(events.some((e) => e.type === 'document_complete')).toBe(false);
+			expect(events.at(-1)).toMatchObject({
+				type: 'complete',
+				success: false,
+				totalTasksCompleted: 1,
+			});
+			expect(writeDoc).not.toHaveBeenCalled();
+		});
+
+		it('counts checked boxes when a task adds work and later removes an open item', async () => {
+			const states = [
+				{ content: '- [ ] First', taskCount: 1 },
+				{ content: '- [x] First\n- [ ] Second\n- [ ] Extra', taskCount: 2 },
+				{ content: '- [x] First\n- [x] Second', taskCount: 0 },
+			];
+			vi.mocked(readDocAndCountTasks).mockImplementation(
+				() => states[vi.mocked(spawnAgent).mock.calls.length]
+			);
+			const events = await collectEvents(
+				runPlaybook(mockSession(), mockPlaybook(), '/playbooks', { skipSynopsis: true })
+			);
+			expect(events.at(-1)).toMatchObject({ type: 'complete', totalTasksCompleted: 2 });
+			expect(
+				vi
+					.mocked(addHistoryEntry)
+					.mock.calls.filter(([e]) => e.completedTaskCount !== undefined)
+					.map(([e]) => e.completedTaskCount)
+			).toEqual([1, 1]);
+		});
+
+		it('does not re-dispatch a stalled document on the next loop', async () => {
+			vi.mocked(readDocAndCountTasks).mockReturnValue({ content: '- [ ] Blocked', taskCount: 1 });
+			const events = await collectEvents(
+				runPlaybook(mockSession(), mockPlaybook({ loopEnabled: true, maxLoops: 2 }), '/playbooks', {
+					skipSynopsis: true,
+				})
+			);
+			expect(spawnAgent).toHaveBeenCalledTimes(3);
+			expect(events.find((e) => e.type === 'task_complete')?.summary).toContain(
+				'No new tasks checked off'
+			);
+			expect(events.at(-1)).toMatchObject({
+				type: 'complete',
+				success: false,
+				totalTasksCompleted: 0,
+			});
+		});
+
 		it('skips a gated document instead of dispatching a task no one can finish', async () => {
 			// A batch run has no human to tick the box, so waiting is not an option.
 			vi.mocked(readDocAndCountTasks).mockReturnValue({

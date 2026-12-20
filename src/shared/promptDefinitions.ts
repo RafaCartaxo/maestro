@@ -248,6 +248,12 @@ export const CORE_PROMPTS: PromptDefinition[] = [
 	// Includes - reusable blocks referenced from other prompts via {{INCLUDE:name}}.
 	// Filenames are leading-underscore by convention; id matches filename stem.
 	{
+		id: '_work-report',
+		filename: '_work-report.md',
+		description: 'How to investigate, act, verify and explain results in chat and Auto Run',
+		category: 'includes',
+	},
+	{
 		id: '_toc',
 		filename: '_toc.md',
 		description: 'Table of contents listing all include files and when to pull them',

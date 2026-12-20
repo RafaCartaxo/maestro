@@ -79,7 +79,7 @@ function isActivityRecord(value: unknown): value is CliActivityStatus {
 /**
  * Read all CLI activities
  */
-function readCliActivities(): CliActivityStatus[] {
+export function readCliActivities(): CliActivityStatus[] {
 	try {
 		const filePath = getActivityFilePath();
 		const content = fs.readFileSync(filePath, 'utf-8');

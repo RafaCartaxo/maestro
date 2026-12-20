@@ -200,6 +200,8 @@ maestro-cli show playbook <id> [--json]
 
 Run a playbook (batch execution of Auto Run documents).
 
+For both `playbook` and `run-doc`, a dry run previews tasks up to the first live human gate per document. Each real dispatch checks the gate again. A blocked or stalled document leaves independent documents available for the rest of the pass and prevents another loop. The final event reports `success: false`, `blockers` and partial totals, with exit code 1. A task event's `completedTaskCount` measures newly checked boxes. A successful provider turn can still have zero completions.
+
 ```bash
 maestro-cli playbook <playbook-id> [--dry-run] [--no-history] [--json] [--debug] [--verbose] [--wait] [--model <model>] [--effort <effort>] [--ignore-model-hints]
 ```
@@ -448,6 +450,8 @@ Linux:   $XDG_CONFIG_HOME/Maestro/ (or ~/.config/Maestro/)
 ```
 
 ### Auto Run monitoring
+
+Use `operations --board <file> --json` for a read-only project snapshot or `--serve` for the local dashboard. See [Central de entregas](../central-de-entregas.md) for the configuration, coverage and handoff procedure.
 
 `auto-run-status -a <agent> --json` returns live progress and pause details. When idle, `recent` lists up to five local AUTO summaries for that agent, newest first. These can span multiple runs. Use `director-notes history --filter auto` for full entries. Desktop task reports distinguish requested settings from provider-confirmed usage.
 

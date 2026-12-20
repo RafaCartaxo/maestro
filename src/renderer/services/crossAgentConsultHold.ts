@@ -230,6 +230,7 @@ export function buildConsultHoldItem(opts: {
 
 /** One consult reaching its end, as reported by a terminal response chunk. */
 export interface ConsultSettlement {
+	messageId?: string;
 	sourceSessionId: string;
 	sourceTabId: string;
 	targetSessionId: string;
@@ -259,6 +260,7 @@ export function settleConsultInQueue(
 	const index = queue.findIndex(
 		(item) =>
 			item.tabId === settlement.sourceTabId &&
+			item.activityMessageId === settlement.messageId &&
 			!!item.awaitingConsult?.pending.some((p) => p.targetSessionId === settlement.targetSessionId)
 	);
 	if (index < 0) return queue;

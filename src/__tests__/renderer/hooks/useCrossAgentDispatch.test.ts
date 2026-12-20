@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { createMockAITab } from '../../helpers/mockTab';
 import {
 	accumulateCrossAgentChunk,
 	buildCrossAgentLogEntry,
@@ -6,6 +8,7 @@ import {
 	ensureConsultTab,
 	buildConsultHistoryEntry,
 	sendCrossAgentRequest,
+	useCrossAgentDispatch,
 } from '../../../renderer/hooks/agent/useCrossAgentDispatch';
 import { useCrossAgentInFlightStore } from '../../../renderer/stores/crossAgentInFlightStore';
 import { useSessionStore } from '../../../renderer/stores/sessionStore';
@@ -449,6 +452,27 @@ describe('sendCrossAgentRequest in-flight registration', () => {
 	beforeEach(() => {
 		useSessionStore.setState({ sessions: [] } as never);
 		useCrossAgentInFlightStore.setState({ requests: {} });
+	});
+
+	it('ignores a repeated terminal event and late output for a finished request', () => {
+		const tab = createMockAITab({ id: 'tab', logs: [] });
+		useSessionStore.setState({ sessions: [createMockSession({ id: 'src', aiTabs: [tab] })] });
+		const onChunk = vi.fn().mockReturnValue(() => {});
+		const previous = window.maestro;
+		try {
+			window.maestro = { crossAgent: { onChunk } } as never;
+			const hook = renderHook(() => useCrossAgentDispatch());
+			const receive = onChunk.mock.calls[0][0];
+			const end = chunk({ requestId: 'replayed', chunk: 'answer', done: true });
+			receive(end);
+			receive(end);
+			receive({ ...end, chunk: 'late', done: false });
+			hook.unmount();
+			const logs = useSessionStore.getState().sessions[0].aiTabs[0].logs;
+			expect(logs.map((entry) => entry.text)).toEqual(['answer']);
+		} finally {
+			window.maestro = previous;
+		}
 	});
 
 	it('registers the consult tab so the responding-agent chip can deep-link to it', async () => {

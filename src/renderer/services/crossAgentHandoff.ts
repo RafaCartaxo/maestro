@@ -39,9 +39,10 @@ export interface HandoffTurn {
 }
 
 /** Assistant output that can carry the answer (cards own their own text). */
-function isAnswerEntry(entry: LogEntry): boolean {
+export function isAnswerEntry(entry: LogEntry): boolean {
 	return (
 		(entry.source === 'ai' || entry.source === 'stdout') &&
+		!entry.metadata?.crossAgent &&
 		!isSelfContainedCard(entry) &&
 		!!entry.text?.trim()
 	);

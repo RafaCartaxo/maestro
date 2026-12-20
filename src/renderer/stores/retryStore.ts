@@ -6,7 +6,7 @@
  * prompt instead of making the user re-type it. Two strategies (see
  * `shared/retryClassification.ts`):
  *   - availability  → exponential backoff 30s→30m, then every 30m.
- *   - token-exhaustion → wait until the parsed reset time, else 1h, then hourly.
+ *   - token-exhaustion → honor local Codex retry clocks, otherwise probe with backoff.
  *
  * Design notes:
  *   - Keyed per `${sessionId}:${tabId}` so parallel tabs retry independently.
@@ -28,6 +28,7 @@ import { create } from 'zustand';
 
 import {
 	classifyRetryableError,
+	codexRetryAt,
 	availabilityDelayMs,
 	tokenExhaustionDelayMs,
 	tokenExhaustionResetAt,
@@ -539,6 +540,19 @@ export function useIsHeldRetryItem(itemId: string): boolean {
 	return useRetryStore((s) => Object.values(s.retries).some((e) => e.heldItemId === itemId));
 }
 
+/** Only the host that ran Codex can interpret its unzoned clock. */
+export function localCodexRetryAt(
+	sessionId: string,
+	error: AgentError,
+	now: number
+): number | undefined {
+	if (error.agentId !== 'codex' || error.sshRemoteId || error.interruption === 'system-sleep')
+		return undefined;
+	const session = selectSessionById(sessionId)(useSessionStore.getState());
+	if (!session || session.sshRemoteId || session.sessionSshRemoteConfig?.enabled) return undefined;
+	return codexRetryAt(error, now);
+}
+
 /**
  * Whether the given agent+error should be auto-retried, honoring the per-agent
  * resilience toggles. Returns the strategy, or null to fall back to the modal.
@@ -599,19 +613,23 @@ export function scheduleRetryForError(
 	const outageId = existing?.outageId ?? generateId();
 	const startedAt = existing?.startedAt ?? now;
 
-	// Token exhaustion POLLS rather than sleeping to the parsed reset: the wait
-	// can end for reasons the provider's notice cannot know about (the user
-	// re-points the agent at another account, the plan rolls over early, the
-	// message named the wrong window). The parsed time still matters - it is what
-	// keeps us from arriving a poll interval late - it just is not the only
-	// moment we look. See tokenExhaustionDelayMs.
+	const retryAt =
+		strategy === 'token-exhaustion' ? localCodexRetryAt(sessionId, error, now) : undefined;
+	// The same provider rejection may arrive through multiple error events.
+	if (
+		retryAt &&
+		existing?.status === 'scheduled' &&
+		existing.mode === mode &&
+		existing.nextRetryAt === retryAt
+	)
+		return true;
 	const interruptedBySleep = error.interruption === 'system-sleep';
 	const continueAfterSleep = existing?.continueAfterSleep || interruptedBySleep;
 	const nextRetryAt = interruptedBySleep
 		? now + SLEEP_INTERRUPTION_RETRY_DELAY_MS
 		: strategy === 'availability'
 			? now + availabilityDelayMs(attempt)
-			: now + tokenExhaustionDelayMs(attempt, tokenExhaustionResetAt(error, now), now);
+			: (retryAt ?? now + tokenExhaustionDelayMs(attempt, tokenExhaustionResetAt(error, now), now));
 
 	clearTimer(key);
 	const heldSnapshot = mode === 'resend' ? snapshots.get(key) : undefined;
@@ -636,7 +654,7 @@ export function scheduleRetryForError(
 	// that could run something else on this tab reads the queue, so this is what
 	// makes "finish the one that failed, then carry on in order" a property of
 	// the data rather than of whichever hold happens to still be set.
-	if (heldSnapshot) holdFailedItemInQueue(sessionId, tabId, heldSnapshot.item);
+	if (heldSnapshot) holdFailedItemInQueue(sessionId, tabId, heldSnapshot.item, retryAt);
 
 	// Re-point the agent and the wait is over: see startProviderWatch.
 	startProviderWatch(key, sessionId);
@@ -741,11 +759,25 @@ export function withSleepContinuation(item: QueuedItem): QueuedItem {
  * does not reorder another tab's work. `fireRetry` takes it back out at
  * dispatch time, which is what keeps the two copies from both being sent.
  */
-function holdFailedItemInQueue(sessionId: string, tabId: string, item: QueuedItem): void {
+function holdFailedItemInQueue(
+	sessionId: string,
+	tabId: string,
+	item: QueuedItem,
+	quotaRetryAt?: number
+): void {
 	updateSessionWith(sessionId, (s) => {
 		const queue = s.executionQueue ?? [];
-		if (queue.some((queued) => queued.id === item.id)) return s;
-		const held: QueuedItem = { ...item, tabId };
+		const existing = queue.find((queued) => queued.id === item.id);
+		if (existing) {
+			if (existing.quotaRetryAt === quotaRetryAt) return s;
+			return {
+				...s,
+				executionQueue: queue.map((queued) =>
+					queued === existing ? { ...queued, quotaRetryAt } : queued
+				),
+			};
+		}
+		const held: QueuedItem = { ...item, tabId, quotaRetryAt };
 		const firstForTab = queue.findIndex((queued) => queued.tabId === tabId);
 		const insertAt = firstForTab === -1 ? 0 : firstForTab;
 		return {

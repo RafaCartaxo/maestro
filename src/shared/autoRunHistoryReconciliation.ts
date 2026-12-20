@@ -39,7 +39,7 @@ export interface AutoRunHistoryTotals extends FinalSummaryTotals {
 // Adding a new terminal outcome means adding it here in the same change.
 const FINAL_AUTORUN_SUMMARY_RE =
 	/^Auto Run (completed|completed with stalls|stalled|stopped|killed|halted):/;
-const LOOP_SUMMARY_RE = /^Loop \d+(?: \(final\))? completed:/;
+const LOOP_SUMMARY_RE = /^Loop \d+(?: \(final\))? (?:completed|halted):/;
 const CONTROL_SUMMARY_PREFIXES = [
 	'Auto Run started in worktree',
 	'Auto Run error:',

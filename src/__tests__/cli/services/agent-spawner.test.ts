@@ -334,6 +334,15 @@ text - [ ] This should not count
 		});
 	});
 
+	it('uses the same task lines for preview, counts and reset, preserving fenced examples', () => {
+		const content =
+			'* [ ] First\r\n+ [ ] Second\r\n~~~\r\n- [ ] Example\r\n- [x] Demo\r\n~~~\r\n+ [✓] Third';
+		vi.mocked(fs.readFileSync).mockReturnValue(content);
+		expect(readDocAndCountTasks('/playbooks', 'tasks').taskCount).toBe(2);
+		expect(readDocAndGetTasks('/playbooks', 'tasks').tasks).toEqual(['First', 'Second']);
+		expect(uncheckAllTasks(content)).toBe(content.replace('[✓]', '[ ]'));
+	});
+
 	describe('readDocAndGetTasks', () => {
 		it('should extract task text from unchecked items', () => {
 			vi.mocked(fs.readFileSync).mockReturnValue(`
@@ -2443,6 +2452,21 @@ Some text with [x] in it that's not a checkbox
 
 			const result = await p;
 			expect(result.success).toBe(false);
+			expect(mockSpawn).toHaveBeenCalledTimes(1);
+		});
+
+		it('stops on a standalone Codex refusal despite a clean exit', async () => {
+			const text =
+				'Não consigo auxiliar com esta solicitação referente a sistemas de votação ou infraestrutura eleitoral.';
+			const output = [
+				{ type: 'item.completed', item: { type: 'agent_message', text } },
+				{ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 20 } },
+			]
+				.map((event) => JSON.stringify(event))
+				.join('\n');
+			const pending = spawnAgent('codex', '/p', 'hi', undefined, { customEffort: 'low' });
+			const result = await driveSpawnToCompletion(pending, 0, output);
+			expect(result).toMatchObject({ success: false, refused: true, error: text });
 			expect(mockSpawn).toHaveBeenCalledTimes(1);
 		});
 
