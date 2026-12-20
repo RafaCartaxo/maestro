@@ -35,6 +35,7 @@ const POLL_INTERVAL_MS = 10_000;
 export interface UseCueOptions {
 	/** Override the default 10s polling interval (e.g. 30s on the pipeline tab). */
 	pollIntervalMs?: number;
+	activityLimit?: number;
 }
 
 /**
@@ -48,6 +49,7 @@ export interface UseCueOptions {
  * stays active regardless, because it only fires when runs actually change.
  */
 export function useCue(options?: UseCueOptions): UseCueReturn {
+	const activityLimit = options?.activityLimit ?? 1000;
 	const pollIntervalMs = options?.pollIntervalMs ?? POLL_INTERVAL_MS;
 	const [sessions, setSessions] = useState<CueSessionStatus[]>([]);
 	const [activeRuns, setActiveRuns] = useState<CueRunResult[]>([]);
@@ -78,7 +80,7 @@ export function useCue(options?: UseCueOptions): UseCueReturn {
 				Promise.all([
 					window.maestro.cue.getStatus(),
 					window.maestro.cue.getActiveRuns(),
-					window.maestro.cue.getActivityLog(1000),
+					window.maestro.cue.getActivityLog(activityLimit),
 					window.maestro.cue.getQueueStatus(),
 					window.maestro.cue.getEventCount(),
 				]),
@@ -111,7 +113,7 @@ export function useCue(options?: UseCueOptions): UseCueReturn {
 				setLoading(false);
 			}
 		}
-	}, []);
+	}, [activityLimit]);
 
 	const enable = useCallback(async () => {
 		await cueService.enable();

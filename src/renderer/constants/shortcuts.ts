@@ -138,6 +138,11 @@ export const DEFAULT_SHORTCUTS = {
 		label: 'System Process Monitor',
 		keys: ['Alt', 'Meta', 'p'],
 	},
+	agentRunDashboard: {
+		id: 'agentRunDashboard',
+		label: 'AgentRun Dashboard',
+		keys: ['Alt', 'Meta', 'a'],
+	},
 	usageDashboard: { id: 'usageDashboard', label: 'Usage Dashboard', keys: ['Alt', 'Meta', 'u'] },
 	// Unbound by default: every free Alt+Meta / Meta+Shift letter near it is a
 	// chord someone already uses. Listing it here is what puts it in Settings ->

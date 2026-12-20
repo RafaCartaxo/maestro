@@ -11,7 +11,7 @@ import type {
 // Extracted batch processing modules
 import { countUnfinishedTasks, uncheckAllTasks } from './batchUtils';
 import { useBatchStore } from '../../stores/batchStore';
-import { useSessionStore } from '../../stores/sessionStore';
+import { useSessionStore, updateSessionWith } from '../../stores/sessionStore';
 import { useTimeTracking } from './useTimeTracking';
 import { useWorktreeManager } from './useWorktreeManager';
 import { useDocumentProcessor } from './useDocumentProcessor';
@@ -161,6 +161,40 @@ export function useBatchProcessor({
 	// synchronously, eliminating the need for manual ref syncing.
 	const dispatch = useCallback((action: BatchAction) => {
 		useBatchStore.getState().dispatchBatch(action);
+		// Keep only the owner's last unresolved pause in the normal session save.
+		// Never serialize the runner, error payload, scratchpad or promise.
+		const { sessionId, type } = action;
+		if (
+			type !== 'SET_ERROR' &&
+			type !== 'CLEAR_ERROR' &&
+			type !== 'START_BATCH' &&
+			type !== 'COMPLETE_BATCH'
+		)
+			return;
+		const batch = useBatchStore.getState().batchRunStates[sessionId];
+		if (batch?.mirrored) return;
+		if (type === 'SET_ERROR') {
+			if (!batch?.errorPaused || !batch.error) return;
+			const interruption: Session['autoRunInterruption'] = {
+				at: batch.error.timestamp,
+				reason: batch.error.type,
+				document: batch.goalMode
+					? undefined
+					: batch.documents[batch.errorDocumentIndex ?? batch.currentDocumentIndex],
+				task: (batch.errorTaskDescription || batch.goalRationale)?.slice(0, 500),
+				completed: batch.currentDocTasksCompleted,
+				total: batch.currentDocTasksTotal,
+				goalIteration: batch.goalMode ? (batch.goalIteration ?? 0) : undefined,
+			};
+			updateSessionWith(sessionId, (session) => ({
+				...session,
+				autoRunInterruption: interruption,
+			}));
+		} else if (
+			useSessionStore.getState().sessions.some((s) => s.id === sessionId && s.autoRunInterruption)
+		) {
+			updateSessionWith(sessionId, (session) => ({ ...session, autoRunInterruption: undefined }));
+		}
 	}, []);
 
 	// Refs for tracking stop requests per session

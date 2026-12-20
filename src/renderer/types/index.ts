@@ -1597,6 +1597,17 @@ export interface Session {
 	// Not visible in UI, but sent to the agent with the initial message only
 	newSessionMessage?: string;
 
+	// Durable evidence of a paused Auto Run, never a command to replay it.
+	autoRunInterruption?: {
+		at: number;
+		reason: AgentError['type'];
+		document?: string;
+		task?: string;
+		completed: number;
+		total: number;
+		goalIteration?: number;
+	};
+
 	// Agent error state - set when an agent error is detected
 	// Cleared when user dismisses the error or takes recovery action
 	agentError?: AgentError;

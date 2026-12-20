@@ -226,8 +226,8 @@ describe('runAutoResumeTick', () => {
 
 		const toasts = useNotificationStore.getState().toasts;
 		expect(toasts).toHaveLength(1);
-		expect(toasts[0].title).toBe('Resumed');
-		expect(toasts[0].color).toBe('green');
+		expect(toasts[0].title).toBe('Resume requested');
+		expect(toasts[0].color).toBe('theme');
 		expect(toasts[0].message).toContain('My Agent');
 		expect(toasts[0].clickAction).toEqual({
 			kind: 'jump-session',
@@ -294,6 +294,43 @@ describe('runAutoResumeTick', () => {
 		expect(resumeAutoRun).toHaveBeenCalledTimes(1);
 		expect(resumeAutoRun).toHaveBeenCalledWith('sess-batch');
 		expect(useNotificationStore.getState().toasts).toHaveLength(1);
+	});
+
+	it('does not use a chat limit to unblock an unrelated Auto Run error', async () => {
+		const session = makeLimitPausedSession({ toolType: 'opencode' });
+		setSessions([session]);
+		useBatchStore.setState({
+			batchRunStates: {
+				[session.id]: {
+					...DEFAULT_BATCH_STATE,
+					isRunning: true,
+					errorPaused: true,
+					error: makeLimitError({ type: 'auth_expired' }),
+				},
+			},
+		});
+		const resume = vi.fn();
+		await runAutoResumeTick(new Set(), resume);
+		await flush();
+		expect(resume).not.toHaveBeenCalled();
+		expect(useBatchStore.getState().batchRunStates[session.id].errorPaused).toBe(true);
+		expect(useSessionStore.getState().sessions[0].agentErrorPaused).toBeFalsy();
+	});
+
+	it('does not resume a replacement pause during a pending probe', async () => {
+		const session = makeLimitPausedSession({ toolType: 'opencode' });
+		setSessions([session]);
+		const resume = vi.fn();
+		const tick = runAutoResumeTick(new Set(), resume);
+		setSessions([
+			makeLimitPausedSession({
+				agentError: makeLimitError({ timestamp: session.agentError!.timestamp + 1000 }),
+			}),
+		]);
+		await tick;
+		await flush();
+		expect(useSessionStore.getState().sessions[0].agentErrorPaused).toBe(true);
+		expect(useNotificationStore.getState().toasts).toHaveLength(0);
 	});
 
 	it('resumes an Auto Run whose limit pause lives only on the batch state (#1804)', async () => {
@@ -479,6 +516,35 @@ describe('runAutoResumeTick', () => {
 		expect(countAtResume).toBe(3);
 	});
 
+	it('never queues a captured prompt from an earlier structured error', async () => {
+		const error = makeLimitError();
+		setSessions([
+			makeLimitPausedSession({
+				toolType: 'opencode',
+				agentError: error,
+				aiTabs: [
+					createMockAITab({
+						id: 'tab-1',
+						agentError: error,
+						logs: [
+							{
+								id: 'old',
+								source: 'error',
+								timestamp: 1000,
+								text: 'Old pause',
+								agentError: makeLimitError({ timestamp: 1000 }),
+								recoveryAction: { lastUserPrompt: 'Old request', tabId: 'tab-1' },
+							},
+						],
+					}),
+				],
+			}),
+		]);
+		await runAutoResumeTick(new Set(), vi.fn());
+		await flush();
+		expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+	});
+
 	it('re-fires a captured in-flight direct send by enqueueing it', async () => {
 		const captureLog: LogEntry = {
 			id: 'log-err',
@@ -638,7 +704,7 @@ describe('give up (time-based)', () => {
 		const after = useSessionStore.getState().sessions[0];
 		expect(after.state).toBe('idle'); // resumed via standard path
 		expect(after.agentError).toBeUndefined();
-		expect(useNotificationStore.getState().toasts[0]?.title).toBe('Resumed');
+		expect(useNotificationStore.getState().toasts[0]?.title).toBe('Resume requested');
 	});
 
 	it('fires the give-up toast only once across repeated ticks', async () => {
@@ -713,7 +779,7 @@ describe('give up (time-based)', () => {
 
 		const after = useSessionStore.getState().sessions[0];
 		expect(after.state).toBe('idle'); // resumed despite 999 attempts - probing is cheap
-		expect(useNotificationStore.getState().toasts[0]?.title).toBe('Resumed');
+		expect(useNotificationStore.getState().toasts[0]?.title).toBe('Resume requested');
 	});
 });
 
@@ -738,6 +804,22 @@ describe('useAutoResumeCoordinator (timer)', () => {
 		expect(after.state).toBe('error');
 		expect(resumeAutoRun).not.toHaveBeenCalled();
 		expect(useNotificationStore.getState().toasts).toHaveLength(0);
+	});
+
+	it('publishes the real kickoff and recurring check times and clears them on unmount', async () => {
+		vi.useFakeTimers();
+		useSettingsStore.setState({ autoResumeOnLimit: true, autoResumeCheckIntervalHours: 2 });
+		const start = Date.now();
+		const { unmount } = renderHook(() =>
+			useAutoResumeCoordinator({ resumeAutoRunAfterError: vi.fn() })
+		);
+		expect(useBatchStore.getState().nextLimitCheckAt).toBe(start + 10000);
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(10000);
+		});
+		expect(useBatchStore.getState().nextLimitCheckAt).toBe(start + 7200000);
+		unmount();
+		expect(useBatchStore.getState().nextLimitCheckAt).toBeUndefined();
 	});
 
 	it('fires a kickoff tick shortly after mount when enabled', async () => {

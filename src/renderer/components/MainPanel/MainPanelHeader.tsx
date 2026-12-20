@@ -1,7 +1,9 @@
+import { useShallow } from 'zustand/react/shallow';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 // Menu + Command are rc-only: the narrow-viewport sidebar opener and the Quick
 // Actions button, neither of which exists on main's header.
 import {
+	Activity,
 	Wand2,
 	Columns,
 	GitBranch,
@@ -16,6 +18,8 @@ import { Spinner } from '../ui/Spinner';
 import { formatShortcutKeys } from '../../utils/shortcutFormatter';
 import { GitStatusWidget } from '../GitStatusWidget';
 import { GitPillMenu } from '../GitPillMenu';
+import { useSessionStore } from '../../stores/sessionStore';
+import { useBatchStore } from '../../stores/batchStore';
 import { NotificationCenter } from '../NotificationCenter';
 import { useHoverTooltip } from '../../hooks';
 import { useGitAgentActions } from '../../hooks/git/useGitAgentActions';
@@ -149,6 +153,24 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 	const criticalThreshold = useSettingsStore(
 		(state) => state.contextManagementSettings.contextWarningRedThreshold
 	);
+	const pausedChats = useSessionStore(
+		(s) => s.sessions.filter((session) => session.agentErrorPaused).length
+	);
+	const pausedBatches = useBatchStore(
+		(s) => Object.values(s.batchRunStates).filter((batch) => batch?.errorPaused).length
+	);
+	const savedPauses = useSessionStore(
+		useShallow((s) =>
+			s.sessions.filter((session) => session.autoRunInterruption).map((session) => session.id)
+		)
+	);
+	const interrupted = useBatchStore(
+		(s) =>
+			savedPauses.filter(
+				(id) => !s.batchRunStates[id]?.isRunning && !s.batchRunStates[id]?.errorPaused
+			).length
+	);
+	const paused = pausedChats + pausedBatches + interrupted;
 	const shortcuts = useSettingsStore((s) => s.shortcuts);
 	const showAgentName = useSettingsStore((s) => s.showAgentName);
 	const showSessionIdPill = useSettingsStore((s) => s.showSessionIdPill);
@@ -993,6 +1015,23 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 						</div>
 					)}
 
+				<button
+					type="button"
+					onClick={() => getModalActions().setAgentRunDashboardOpen(true)}
+					className="relative shrink-0 rounded p-1.5 hover:bg-white/5 [@media(pointer:coarse)]:p-2"
+					aria-label={`AgentRun Dashboard, ${paused} pauses or interruptions`}
+					title={`AgentRun Dashboard${shortcuts.agentRunDashboard ? ' (' + formatShortcutKeys(shortcuts.agentRunDashboard.keys) + ')' : ''} · ${paused} chat / Auto Run pauses or interruptions`}
+				>
+					<Activity className="h-4 w-4" style={{ color: theme.colors.textDim }} />
+					{paused > 0 && (
+						<span
+							className="absolute -right-1 -top-1 rounded-full px-1 text-2xs font-bold"
+							style={{ backgroundColor: theme.colors.warning, color: theme.colors.bgMain }}
+						>
+							{paused}
+						</span>
+					)}
+				</button>
 				{/* Notification center - every toast, kept after it leaves the screen */}
 				<NotificationCenter theme={theme} />
 				<PluginUiItemsSlot surface="toolbar" />

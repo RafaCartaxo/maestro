@@ -53,6 +53,7 @@ interface BuildFeatureCommandsArgs {
 	showStarredSessionsSection: boolean;
 	setShowStarredSessionsSection: (enabled: boolean) => void;
 	shortcuts: {
+		agentRunDashboard?: QuickAction['shortcut'];
 		usageDashboard?: QuickAction['shortcut'];
 		agentSessions?: QuickAction['shortcut'];
 		openMemoryViewer?: QuickAction['shortcut'];
@@ -393,7 +394,8 @@ export function buildFeatureCommands({
 		commands.push({
 			id: 'agent-run-dashboard',
 			label: 'AgentRun Dashboard',
-			subtext: 'Inspect agent runs, campaigns, events, reviews, and Pianola-linked work',
+			subtext: 'Track chat, Auto Run, Cue, paused work and campaigns',
+			shortcut: shortcuts.agentRunDashboard,
 			action: () => {
 				setAgentRunDashboardOpen(true);
 				setQuickActionOpen(false);

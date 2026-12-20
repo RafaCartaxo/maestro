@@ -823,6 +823,7 @@ export const QuickActionsModal = memo(function QuickActionsModal(props: QuickAct
 			showStarredSessionsSection,
 			setShowStarredSessionsSection,
 			shortcuts: {
+				agentRunDashboard: shortcuts.agentRunDashboard,
 				usageDashboard: shortcuts.usageDashboard,
 				agentSessions: shortcuts.agentSessions,
 				openMemoryViewer: shortcuts.openMemoryViewer,

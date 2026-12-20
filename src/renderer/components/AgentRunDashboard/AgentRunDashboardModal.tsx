@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ListChecks, RefreshCw, Search, X } from 'lucide-react';
 import { AGENT_RUN_STATUSES, KNOWN_AGENT_RUN_PROVIDERS } from '../../../shared/agent-run';
@@ -20,11 +20,15 @@ import {
 import { ToolbarButton } from './dashboardPrimitives';
 import { RunDetail } from './RunDetail';
 import { CampaignDetail } from './CampaignDetail';
+import { safeStorageGet, safeStorageSet } from '../../utils/safeLocalStorage';
+import { RunOverview } from './RunOverview';
+import { useCue } from '../../hooks/useCue';
 import { RunList } from './RunList';
 import { CampaignList } from './CampaignList';
 
 /** Tab order of the Runs / Campaigns strip, walked by Cmd/Ctrl+Shift+[ / ]. */
-const VIEW_MODES: readonly ViewMode[] = ['runs', 'campaigns'];
+const VISIT_KEY = 'maestro.agentRun.overview.lastViewed';
+const VIEW_MODES: readonly ViewMode[] = ['overview', 'runs', 'campaigns'];
 
 interface AgentRunDashboardModalProps {
 	isOpen: boolean;
@@ -39,7 +43,8 @@ function AgentRunDashboardBody({
 	onNavigateToSession,
 }: Omit<AgentRunDashboardModalProps, 'isOpen'>) {
 	useModalLayer(MODAL_PRIORITIES.AGENT_RUN_DASHBOARD, 'AgentRun Dashboard', onClose);
-	const [viewMode, setViewMode] = useState<ViewMode>('runs');
+	const [viewMode, setViewMode] = useState<ViewMode>('overview');
+	const cue = useCue({ activityLimit: 25 });
 	useBracketTabCycle({
 		enabled: true,
 		values: VIEW_MODES,
@@ -70,6 +75,16 @@ function AgentRunDashboardBody({
 		mergeRun,
 	} = useAgentRun({ runs: { limit: RUN_LIMIT }, campaigns: { limit: CAMPAIGN_LIMIT } });
 
+	// Keep the baseline stable across tab switches and refreshes. Store only a timestamp.
+	const [visit] = useState(() => ({
+		previous: Number(safeStorageGet(VISIT_KEY)),
+		opened: Date.now(),
+	}));
+	useEffect(() => {
+		if (viewMode !== 'overview' || loading || error || cue.loading || cue.error) return;
+		if (Number(safeStorageGet(VISIT_KEY)) < visit.opened)
+			safeStorageSet(VISIT_KEY, String(visit.opened));
+	}, [visit, viewMode, loading, error, cue.loading, cue.error]);
 	const normalizedSearch = search.trim().toLowerCase();
 	const providerOptions = useMemo(() => {
 		const providers = new Set<string>(KNOWN_AGENT_RUN_PROVIDERS);
@@ -107,6 +122,7 @@ function AgentRunDashboardBody({
 
 	const refreshAll = useCallback(async () => {
 		await Promise.all([
+			cue.refresh(),
 			refreshRuns({ limit: RUN_LIMIT }),
 			refreshCampaigns({ limit: CAMPAIGN_LIMIT }),
 			selectedRun ? showRun(selectedRun.id) : Promise.resolve(null),
@@ -114,6 +130,7 @@ function AgentRunDashboardBody({
 			selectedCampaign ? showCampaign(selectedCampaign.id) : Promise.resolve(null),
 		]);
 	}, [
+		cue.refresh,
 		loadRunEvents,
 		refreshCampaigns,
 		refreshRuns,
@@ -159,7 +176,7 @@ function AgentRunDashboardBody({
 	);
 
 	return createPortal(
-		<div className="fixed inset-0 z-[542] flex items-center justify-center bg-black/60 p-2 sm:p-4">
+		<div className="modal-overlay fixed inset-0 z-[542] flex items-center justify-center bg-black/60 p-2 sm:p-4">
 			<div
 				className="flex h-full min-w-0 w-full max-w-[1500px] flex-col overflow-y-auto [overflow-wrap:anywhere] sm:h-[86vh] sm:w-[96vw] rounded-2xl border shadow-2xl"
 				style={{
@@ -172,24 +189,26 @@ function AgentRunDashboardBody({
 					className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-5 sm:py-4"
 					style={{ borderColor: theme.colors.border }}
 				>
-					<div className="min-w-0 flex-auto sm:flex-1">
+					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-2">
 							<ListChecks className="h-5 w-5" style={{ color: theme.colors.accent }} />
 							<h2 className="text-base font-semibold sm:text-lg">AgentRun Dashboard</h2>
 						</div>
 						<p className="mt-1 hidden text-sm md:block" style={{ color: theme.colors.textDim }}>
-							Neutral ledger for agent work, campaigns, reviews, files, and Pianola-linked tasks.
+							Live work and queues across agents. Open Runs for individual attempts and background
+							tasks.
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
 						<button
 							type="button"
 							onClick={refreshAll}
+							aria-label="Refresh"
 							className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm"
 							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
 						>
 							<RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-							Refresh
+							<span className="hidden sm:inline">Refresh</span>
 						</button>
 						<button
 							type="button"
@@ -209,6 +228,13 @@ function AgentRunDashboardBody({
 					<div className="flex flex-wrap items-center gap-2">
 						<ToolbarButton
 							theme={theme}
+							active={viewMode === 'overview'}
+							onClick={() => setViewMode('overview')}
+						>
+							Overview
+						</ToolbarButton>
+						<ToolbarButton
+							theme={theme}
 							active={viewMode === 'runs'}
 							onClick={() => setViewMode('runs')}
 						>
@@ -221,116 +247,137 @@ function AgentRunDashboardBody({
 						>
 							Campaigns ({filteredCampaigns.length})
 						</ToolbarButton>
-						<div
-							className="ml-auto flex w-full min-w-0 sm:w-[260px] items-center gap-2 rounded-md border px-2 py-1"
-							style={{ borderColor: theme.colors.border }}
-						>
-							<Search className="h-4 w-4" style={{ color: theme.colors.textDim }} />
-							<input
-								aria-label="Search AgentRun records"
-								value={search}
-								onChange={(event) => setSearch(event.target.value)}
-								placeholder="Search prompt, agent, repo, branch"
-								className="w-full min-w-0 bg-transparent text-sm outline-none"
-								style={{ color: theme.colors.textMain }}
-							/>
-						</div>
-					</div>
-					<div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-						<select
-							aria-label="Run status filter"
-							value={statusFilter}
-							onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
-							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
-						>
-							<option value="all">all statuses</option>
-							{AGENT_RUN_STATUSES.map((status) => (
-								<option key={status} value={status}>
-									status: {status}
-								</option>
-							))}
-						</select>
-						<select
-							aria-label="Provider filter"
-							value={providerFilter}
-							onChange={(event) => setProviderFilter(event.target.value)}
-							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
-							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
-						>
-							{providerOptions.map((provider) => (
-								<option key={provider} value={provider}>
-									{provider === 'all' ? 'all providers' : provider}
-								</option>
-							))}
-						</select>
-						<select
-							aria-label="Campaign filter"
-							value={campaignFilter}
-							onChange={(event) => setCampaignFilter(event.target.value)}
-							className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
-							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
-						>
-							<option value="all">all campaigns</option>
-							{campaigns.map((campaign) => (
-								<option key={campaign.id} value={campaign.id}>
-									{campaign.title} - {campaign.id}
-								</option>
-							))}
-						</select>
-						{error && (
-							<span
-								role="alert"
-								className="rounded-md border px-2 py-1"
-								style={{
-									borderColor: theme.colors.error ?? '#ef4444',
-									color: theme.colors.error ?? '#ef4444',
-								}}
+						{viewMode !== 'overview' && (
+							<div
+								className="ml-auto flex w-full min-w-0 sm:w-[260px] items-center gap-2 rounded-md border px-2 py-1"
+								style={{ borderColor: theme.colors.border }}
 							>
-								{error}
-							</span>
+								<Search className="h-4 w-4" style={{ color: theme.colors.textDim }} />
+								<input
+									aria-label="Search AgentRun records"
+									value={search}
+									onChange={(event) => setSearch(event.target.value)}
+									placeholder="Search prompt, agent, repo, branch"
+									className="w-full min-w-0 bg-transparent text-sm outline-none"
+									style={{ color: theme.colors.textMain }}
+								/>
+							</div>
 						)}
 					</div>
+					{viewMode !== 'overview' && (
+						<div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+							<select
+								aria-label="Run status filter"
+								value={statusFilter}
+								onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+								className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								<option value="all">all statuses</option>
+								{AGENT_RUN_STATUSES.map((status) => (
+									<option key={status} value={status}>
+										status: {status}
+									</option>
+								))}
+							</select>
+							<select
+								aria-label="Provider filter"
+								value={providerFilter}
+								onChange={(event) => setProviderFilter(event.target.value)}
+								className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								{providerOptions.map((provider) => (
+									<option key={provider} value={provider}>
+										{provider === 'all' ? 'all providers' : provider}
+									</option>
+								))}
+							</select>
+							<select
+								aria-label="Campaign filter"
+								value={campaignFilter}
+								onChange={(event) => setCampaignFilter(event.target.value)}
+								className="min-w-0 max-w-full rounded-md border bg-transparent px-2 py-1"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								<option value="all">all campaigns</option>
+								{campaigns.map((campaign) => (
+									<option key={campaign.id} value={campaign.id}>
+										{campaign.title} - {campaign.id}
+									</option>
+								))}
+							</select>
+						</div>
+					)}
+					{error && (
+						<span
+							role="alert"
+							className="rounded-md border px-2 py-1"
+							style={{
+								borderColor: theme.colors.error ?? '#ef4444',
+								color: theme.colors.error ?? '#ef4444',
+							}}
+						>
+							{error}
+						</span>
+					)}
 				</div>
 
-				<main className="grid min-h-48 shrink-0 grid-cols-1 md:flex-1 md:grid-cols-[minmax(240px,32%)_minmax(0,1fr)]">
-					<aside
-						className="min-h-0 min-w-0 max-h-[28vh] overflow-y-auto border-b md:max-h-none md:border-b-0 md:border-r"
-						style={{ borderColor: theme.colors.border }}
-					>
-						<RunList theme={theme} runs={filteredRuns} onSelectRun={(id) => void selectRun(id)} />
-						<CampaignList
-							theme={theme}
-							campaigns={filteredCampaigns}
-							onSelectCampaign={(id) => void selectCampaign(id)}
-						/>
-					</aside>
+				{viewMode === 'overview' ? (
+					<RunOverview
+						theme={theme}
+						cue={cue}
+						previousVisit={visit.previous}
+						runs={runs}
+						onNavigateToSession={
+							onNavigateToSession
+								? (id, tab) => {
+										onClose();
+										onNavigateToSession(id, tab);
+									}
+								: undefined
+						}
+					/>
+				) : (
+					<main className="grid min-h-48 shrink-0 grid-cols-1 md:flex-1 md:grid-cols-[minmax(240px,32%)_minmax(0,1fr)]">
+						<aside
+							className="min-h-0 min-w-0 max-h-[28vh] overflow-y-auto border-b md:max-h-none md:border-b-0 md:border-r"
+							style={{ borderColor: theme.colors.border }}
+						>
+							<RunList theme={theme} runs={filteredRuns} onSelectRun={(id) => void selectRun(id)} />
+							<CampaignList
+								theme={theme}
+								campaigns={filteredCampaigns}
+								onSelectCampaign={(id) => void selectCampaign(id)}
+							/>
+						</aside>
 
-					<section className="min-h-0 min-w-0 p-3 md:overflow-y-auto md:p-5">
-						{viewMode === 'runs' ? (
-							<RunDetail
-								theme={theme}
-								run={selectedRun}
-								events={selectedRunEvents}
-								onRefreshEvents={() => selectedRun && void loadRunEvents(selectedRun.id)}
-								onNavigateToSession={onNavigateToSession}
-								onCancel={(runId) => void cancelRun(runId)}
-								onRetry={(runId) => void retryRun(runId)}
-								onMerge={(runId) => void mergeRun(runId)}
-								onResolveFinding={(runId, findingIndex, status) =>
-									void resolveFinding(runId, findingIndex, status)
-								}
-							/>
-						) : (
-							<CampaignDetail
-								theme={theme}
-								campaign={selectedCampaign}
-								onSelectTaskRun={selectTaskRun}
-								missingRunMessage={missingRunMessage}
-							/>
-						)}
-					</section>
-				</main>
+						<section className="min-h-0 min-w-0 p-3 md:overflow-y-auto md:p-5">
+							{viewMode === 'runs' ? (
+								<RunDetail
+									theme={theme}
+									run={selectedRun}
+									events={selectedRunEvents}
+									onRefreshEvents={() => selectedRun && void loadRunEvents(selectedRun.id)}
+									onNavigateToSession={onNavigateToSession}
+									onCancel={(runId) => void cancelRun(runId)}
+									onRetry={(runId) => void retryRun(runId)}
+									onMerge={(runId) => void mergeRun(runId)}
+									onResolveFinding={(runId, findingIndex, status) =>
+										void resolveFinding(runId, findingIndex, status)
+									}
+								/>
+							) : (
+								<CampaignDetail
+									theme={theme}
+									campaign={selectedCampaign}
+									onSelectTaskRun={selectTaskRun}
+									missingRunMessage={missingRunMessage}
+								/>
+							)}
+						</section>
+					</main>
+				)}
 			</div>
 		</div>,
 		document.body

@@ -124,8 +124,11 @@ function pausedLimitError(
 	session: Session,
 	batch: BatchRunState | undefined
 ): AgentError | undefined {
-	if (isLimitPausedSession(session)) return session.agentError;
-	return limitPausedAutoRunError(batch);
+	// Match the dispatch priority in resume(), including the batch reset time.
+	return (
+		limitPausedAutoRunError(batch) ??
+		(isLimitPausedSession(session) ? session.agentError : undefined)
+	);
 }
 
 /**
@@ -254,6 +257,10 @@ function findCapturedPrompt(
 	if (!tab) return null;
 	for (let i = tab.logs.length - 1; i >= 0; i--) {
 		const log = tab.logs[i];
+		// Earlier attempts may still have a recovery action. Only use evidence
+		// from this pause. Older logs may lack the structured error field.
+		if (log.agentError && log.agentError.timestamp !== session.agentError?.timestamp) continue;
+		if (log.recoveryAction && log.recoveryAction.tabId !== tab.id) continue;
 		const prompt = log.recoveryAction?.lastUserPrompt;
 		if (prompt) return { tabId: tab.id, text: prompt, logId: log.id };
 	}
@@ -303,10 +310,13 @@ function enqueueCapturedPrompt(
  * `resumeAttemptCount` BEFORE attempting so backoff/telemetry observe it.
  */
 function resume(session: Session, resumeAutoRunAfterError: (sessionId: string) => void): void {
-	patchAgentError(session.id, (err) => ({
-		...err,
-		resumeAttemptCount: (err.resumeAttemptCount ?? 0) + 1,
-	}));
+	const batch = useBatchStore.getState().batchRunStates[session.id];
+	if (!limitPausedAutoRunError(batch)) {
+		patchAgentError(session.id, (err) => ({
+			...err,
+			resumeAttemptCount: (err.resumeAttemptCount ?? 0) + 1,
+		}));
+	}
 
 	// After an app restart this batch state is gone: batchStore is in-memory and
 	// is intentionally NOT reconstructed on cold start. So a session that paused
@@ -316,8 +326,9 @@ function resume(session: Session, resumeAutoRunAfterError: (sessionId: string) =
 	// `--resume`. The orchestration LOOP does not resume; the agent session and
 	// its queued work do. (Within a single app run, the loop state is still live
 	// and this takes the Auto Run branch.)
-	const batch = useBatchStore.getState().batchRunStates[session.id];
-	const isAutoRunPaused = !!batch && batch.errorPaused === true;
+	// A chat limit cannot authorize resuming a document paused for another reason.
+	const isAutoRunPaused =
+		batch?.errorPaused === true && (!batch.error || isLimitError(batch.error));
 
 	if (isAutoRunPaused) {
 		// Spec- or goal-driven: one entry point unblocks both (it resolves the
@@ -345,7 +356,7 @@ function resume(session: Session, resumeAutoRunAfterError: (sessionId: string) =
 }
 
 /**
- * Fire one green "Resumed" toast for a resumed session. Uses the pre-resume
+ * Report dispatch only. Some providers use the retry itself as a quota probe. Uses the pre-resume
  * session snapshot so the tab id (cleared by the resume) is still available for
  * click-to-jump. The session's own display name is preferred for the agent name
  * (falling back to the provider display name) so a user with several agents can
@@ -354,9 +365,9 @@ function resume(session: Session, resumeAutoRunAfterError: (sessionId: string) =
 function fireResumedToast(session: Session): void {
 	const agentName = session.name?.trim() || getAgentDisplayName(session.toolType);
 	notifyToast({
-		color: 'green',
-		title: 'Resumed',
-		message: `${agentName} resumed - credits available`,
+		color: 'theme',
+		title: 'Resume requested',
+		message: `${agentName} · automatic retry after a limit`,
 		project: session.name,
 		clickAction: { kind: 'jump-session', sessionId: session.id, tabId: session.agentErrorTabId },
 	});
@@ -474,7 +485,7 @@ export async function runAutoResumeTick(
 	// past its time-based cutoff and fire one toast. Probing is cheap, so
 	// everything inside the window keeps retrying on the normal interval - the
 	// cutoff is the ONLY thing that ends retries, never an attempt count.
-	const retryable: Session[] = [];
+	const retryable: typeof candidates = [];
 	for (const { session, error } of candidates) {
 		const anchor = resolveGiveUpAnchor(giveUp, session, error, now);
 		if (now >= anchor + Math.max(1, giveUpDays) * MS_PER_DAY) {
@@ -485,16 +496,16 @@ export async function runAutoResumeTick(
 			}
 			continue; // leave it paused; stop auto-retrying this one
 		}
-		retryable.push(session);
+		retryable.push({ session, error });
 	}
 	if (retryable.length === 0) return;
 
 	// Re-sample Claude usage once per tick if any retryable candidate is Claude.
-	if (retryable.some((s) => s.toolType === 'claude-code')) {
+	if (retryable.some(({ session }) => session.toolType === 'claude-code')) {
 		await refreshClaudeUsageForTick();
 	}
 
-	for (const session of retryable) {
+	for (const { session, error } of retryable) {
 		// Don't start a second probe/resume for a session already mid-resume.
 		if (inFlight.has(session.id)) continue;
 		inFlight.add(session.id);
@@ -509,9 +520,19 @@ export async function runAutoResumeTick(
 				// The user may have resumed or aborted while the probe was pending.
 				const current = useSessionStore.getState().sessions.find((s) => s.id === session.id);
 				const currentBatch = useBatchStore.getState().batchRunStates[session.id];
-				if (!current || !pausedLimitError(current, currentBatch)) return;
-				resume(session, resumeAutoRunAfterError);
-				fireResumedToast(session);
+				if (!current) return;
+				const liveError = pausedLimitError(current, currentBatch);
+				if (
+					!liveError ||
+					liveError.timestamp !== error.timestamp ||
+					liveError.type !== error.type ||
+					!!limitPausedAutoRunError(batchStates[session.id]) !==
+						!!limitPausedAutoRunError(currentBatch) ||
+					!isEligibleToProbe(current, options.now ?? Date.now(), liveError)
+				)
+					return;
+				resume(current, resumeAutoRunAfterError);
+				fireResumedToast(current);
 			} catch (err) {
 				logger.warn('Auto-resume probe/resume failed', LOG_CONTEXT, {
 					sessionId: session.id,
@@ -562,12 +583,21 @@ export function useAutoResumeCoordinator(deps: UseAutoResumeCoordinatorDeps): vo
 
 		// Prompt first tick after mount so a day-later restart probes quickly
 		// rather than waiting a full interval.
-		const kickoff = setTimeout(tick, INITIAL_TICK_DELAY_MS);
-		const timer = setInterval(tick, periodMs);
+		const start = Date.now();
+		useBatchStore.setState({ nextLimitCheckAt: start + INITIAL_TICK_DELAY_MS });
+		const kickoff = setTimeout(() => {
+			useBatchStore.setState({ nextLimitCheckAt: start + periodMs });
+			tick();
+		}, INITIAL_TICK_DELAY_MS);
+		const timer = setInterval(() => {
+			useBatchStore.setState({ nextLimitCheckAt: Date.now() + periodMs });
+			tick();
+		}, periodMs);
 
 		return () => {
 			clearTimeout(kickoff);
 			clearInterval(timer);
+			useBatchStore.setState({ nextLimitCheckAt: undefined });
 		};
 	}, [enabled, intervalHours]);
 }

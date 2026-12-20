@@ -126,6 +126,16 @@ export const UI_SURFACES: UiSurface[] = [
 		click: 'the gear icon in the Left Bar footer',
 	},
 	{
+		id: 'agent-run-dashboard',
+		label: 'AgentRun Dashboard',
+		aliases: ['runs', 'run-monitor'],
+		modal: 'agentRunDashboard',
+		description: 'Track chat, Auto Run and Cue work, queues and interruptions.',
+		shortcutId: 'agentRunDashboard',
+		commandPalette: 'AgentRun Dashboard',
+		click: 'the activity icon beside notifications',
+	},
+	{
 		id: 'usage-dashboard',
 		label: 'Usage Dashboard',
 		aliases: ['usage', 'stats', 'dashboard'],
