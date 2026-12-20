@@ -521,6 +521,7 @@ export const DESTINATION_MODALS: ReadonlySet<ModalId> = new Set<ModalId>([
 	// Full-window overlays
 	'settings',
 	'usageDashboard',
+	'agentRunDashboard',
 	'directorNotes',
 	'symphony',
 	'cueModal',

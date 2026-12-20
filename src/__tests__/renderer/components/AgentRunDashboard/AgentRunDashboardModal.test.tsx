@@ -11,7 +11,11 @@ import type { Mock } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { AgentRun, AgentRunEvent } from '../../../../shared/agent-run';
 import type { Campaign } from '../../../../shared/campaign';
-import type { Theme } from '../../../../renderer/types';
+import { createMockSession } from '../../../helpers/mockSession';
+import { createMockAITab } from '../../../helpers/mockTab';
+import { useSessionStore } from '../../../../renderer/stores/sessionStore';
+import { useBatchStore } from '../../../../renderer/stores/batchStore';
+import type { BatchRunState, Theme } from '../../../../renderer/types';
 import { AgentRunDashboardModal } from '../../../../renderer/components/AgentRunDashboard/AgentRunDashboardModal';
 
 vi.mock('../../../../renderer/hooks/ui/useModalLayer', () => ({
@@ -178,7 +182,39 @@ function agentRunApi(): AgentRunApiMock {
 	return window.maestro.agentRun as unknown as AgentRunApiMock;
 }
 
-function renderModal(onNavigateToSession = vi.fn()): Mock {
+vi.mock('../../../../renderer/hooks/useCue', () => ({
+	useCue: () => ({
+		activeRuns: [
+			{
+				runId: 'cue-1',
+				sessionId: 's',
+				sessionName: 'Alpha',
+				subscriptionName: 'Check build',
+				status: 'running',
+			},
+		],
+		activityLog: [],
+		sessions: [
+			{
+				sessionId: 's',
+				sessionName: 'Alpha',
+				ownershipWarning: 'Owner missing',
+				failingSubscriptions: [
+					{
+						subscriptionName: 'Build',
+						consecutiveFailures: 3,
+						lastStatus: 'timeout',
+						lastFailedAt: '2026-12-20T12:00:00Z',
+					},
+				],
+			},
+		],
+		queueStatus: { s: 2 },
+		refresh: vi.fn(),
+	}),
+}));
+
+function renderModal(onNavigateToSession = vi.fn(), overview = false): Mock {
 	render(
 		<AgentRunDashboardModal
 			isOpen={true}
@@ -187,6 +223,7 @@ function renderModal(onNavigateToSession = vi.fn()): Mock {
 			onNavigateToSession={onNavigateToSession}
 		/>
 	);
+	if (!overview) fireEvent.click(screen.getByRole('button', { name: /^Runs / }));
 	return onNavigateToSession as Mock;
 }
 
@@ -218,6 +255,170 @@ beforeEach(() => {
 });
 
 describe('AgentRunDashboardModal', () => {
+	it('keeps a paused document, busy chat and Cue queue separate and jumps to the right tab', async () => {
+		const session = createMockSession({
+			id: 's',
+			name: 'Alpha',
+			aiTabs: [createMockAITab({ id: 'tab', state: 'busy', name: 'Design' })],
+		});
+		const batch = {
+			isRunning: true,
+			errorPaused: true,
+			documents: ['Review.md'],
+			currentDocumentIndex: 0,
+			currentDocTasksCompleted: 2,
+			currentDocTasksTotal: 5,
+			errorTaskDescription: 'Check mobile layout',
+			error: { type: 'rate_limited', resumeAttemptCount: 2 },
+		} as BatchRunState;
+		useSessionStore.setState({ sessions: [session] });
+		useBatchStore.setState({ batchRunStates: { s: batch } });
+		try {
+			const navigate = renderModal(vi.fn(), true);
+			expect(await screen.findByText('Paused (1)')).toBeInTheDocument();
+			expect(
+				screen.getByText(/Review.md · 2\/5 tasks done · Check mobile layout/)
+			).toBeInTheDocument();
+			expect(screen.getByText(/Reset unknown.*Attempts 2/)).toBeInTheDocument();
+			expect(screen.getByText('Running (2)')).toBeInTheDocument();
+			expect(screen.getByText('Waiting (2)')).toBeInTheDocument();
+			expect(screen.getByText('2 events')).toBeInTheDocument();
+			expect(screen.getByText('Check build')).toBeInTheDocument();
+			fireEvent.click(within(screen.getByText('Design').closest('article')!).getByRole('button'));
+			expect(navigate).toHaveBeenCalledWith('s', 'tab');
+		} finally {
+			useSessionStore.setState({ sessions: [] });
+			useBatchStore.setState({ batchRunStates: {} });
+		}
+	});
+
+	it('shows the interrupted prompt only for the matching limit pause', async () => {
+		const error = {
+			type: 'rate_limited' as const,
+			message: 'Limit',
+			timestamp: 20,
+			agentId: 'codex',
+			recoverable: true,
+		};
+		const tab = createMockAITab({
+			id: 'chat',
+			name: 'Review',
+			logs: [10, 20].map((timestamp) => ({
+				id: String(timestamp),
+				timestamp,
+				source: 'system' as const,
+				text: 'Limit',
+				agentError: { ...error, timestamp },
+				recoveryAction: {
+					tabId: 'chat',
+					lastUserPrompt: timestamp === 20 ? 'Current task' : 'Old task',
+				},
+			})),
+		});
+		useSessionStore.setState({
+			sessions: [
+				createMockSession({
+					aiTabs: [tab],
+					agentErrorPaused: true,
+					agentError: error,
+					agentErrorTabId: 'chat',
+				}),
+			],
+		});
+		try {
+			renderModal(vi.fn(), true);
+			expect(await screen.findByText('Review · Current task')).toBeInTheDocument();
+			expect(screen.queryByText(/Old task/)).not.toBeInTheDocument();
+		} finally {
+			useSessionStore.setState({ sessions: [] });
+		}
+	});
+
+	it('separates restored pause evidence from a live runner and Cue alerts', async () => {
+		useSessionStore.setState({
+			sessions: [
+				createMockSession({
+					id: 's',
+					autoRunInterruption: {
+						at: 123,
+						document: 'Test.md',
+						reason: 'rate_limited',
+						completed: 3,
+						total: 6,
+						task: 'Review results',
+					},
+				}),
+			],
+		});
+		try {
+			renderModal(vi.fn(), true);
+			expect(await screen.findByText('Review after interruption (1)')).toBeInTheDocument();
+			expect(screen.getByText('Test.md · 3/6 tasks done · Review results')).toBeInTheDocument();
+			expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument();
+			expect(screen.getByText('Owner missing')).toBeInTheDocument();
+			expect(screen.getByText(/3 consecutive failures/)).toBeInTheDocument();
+		} finally {
+			useSessionStore.setState({ sessions: [] });
+		}
+	});
+
+	it('counts recent results since the previous successful visit on this device', async () => {
+		const key = 'maestro.agentRun.overview.lastViewed';
+		window.localStorage.setItem(key, '200');
+		agentRunApi().list.mockResolvedValue({
+			success: true,
+			runs: [
+				{ ...baseRun, id: 'before', updatedAt: 100, metadata: { activityKind: 'reply' } },
+				{
+					...baseRun,
+					id: 'after',
+					updatedAt: 300,
+					status: 'failed',
+					metadata: { activityKind: 'reply' },
+				},
+			],
+		});
+		try {
+			renderModal(vi.fn(), true);
+			expect(
+				await screen.findByText(/1 recent chat \/ Cue results · 1 failed or timed out/)
+			).toBeInTheDocument();
+			expect(Number(window.localStorage.getItem(key))).toBeGreaterThan(200);
+		} finally {
+			window.localStorage.removeItem(key);
+		}
+	});
+	it('groups retries by message and tab and keeps auxiliary work out of recent replies', async () => {
+		const reply = { ...baseRun, metadata: { activityKind: 'reply', messageId: 'm' }, tabId: 'tab' };
+		agentRunApi().list.mockResolvedValue({
+			success: true,
+			runs: [
+				{ ...reply, id: 'old', createdAt: 1, status: 'failed', prompt: 'Old attempt' },
+				{ ...reply, id: 'new', createdAt: 2, status: 'completed', prompt: 'Recovered' },
+				{
+					...reply,
+					id: 'other',
+					tabId: 'other',
+					createdAt: 3,
+					status: 'failed',
+					prompt: 'Other tab',
+				},
+				{
+					...reply,
+					id: 'summary',
+					metadata: { activityKind: 'synopsis' },
+					prompt: 'Internal summary',
+				},
+			],
+		});
+		renderModal(vi.fn(), true);
+		expect(await screen.findByText('Recovered')).toBeInTheDocument();
+		expect(screen.getByText('Other tab')).toBeInTheDocument();
+		expect(screen.queryByText('Old attempt')).not.toBeInTheDocument();
+		expect(screen.queryByText('Internal summary')).not.toBeInTheDocument();
+		expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument();
+	});
+
 	it('shows empty run and campaign states when the service has no records', async () => {
 		agentRunApi().list.mockResolvedValue({ success: true, runs: [] });
 		agentRunApi().campaigns.list.mockResolvedValue({ success: true, campaigns: [] });

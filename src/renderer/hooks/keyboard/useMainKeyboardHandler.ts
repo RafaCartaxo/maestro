@@ -1040,6 +1040,10 @@ export function useMainKeyboardHandler(): UseMainKeyboardHandlerReturn {
 				e.preventDefault();
 				ctx.setProcessMonitorOpen(true);
 				trackShortcut('processMonitor');
+			} else if (ctx.isShortcut(e, 'agentRunDashboard')) {
+				e.preventDefault();
+				getModalActions().setAgentRunDashboardOpen(true);
+				trackShortcut('agentRunDashboard');
 			} else if (ctx.isShortcut(e, 'usageDashboard') && ctx.encoreFeatures?.usageStats) {
 				e.preventDefault();
 				ctx.setUsageDashboardOpen(true);

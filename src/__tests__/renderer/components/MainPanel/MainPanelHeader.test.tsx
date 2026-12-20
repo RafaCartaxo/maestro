@@ -516,6 +516,13 @@ describe('MainPanelHeader', () => {
 			expect(screen.queryByLabelText('Quick Actions')).not.toBeInTheDocument();
 		});
 
+		it.each([390, 1200])('opens the run overview directly at %i px', (width) => {
+			setViewportWidth(width);
+			render(<MainPanelHeader {...defaultProps} />);
+			fireEvent.click(screen.getByRole('button', { name: /AgentRun Dashboard/ }));
+			expect(mockOpenModal).toHaveBeenCalledWith('agentRunDashboard');
+		});
+
 		it('opens the command palette when the Quick Actions button is clicked', () => {
 			setViewportWidth(390);
 			const openModalSpy = vi

@@ -60,6 +60,9 @@ export function openUiSurface(surfaceId: string, tabId?: string): OpenUiSurfaceR
 			if (tab) actions.openCueModalWithTab(tab.id as NonNullable<CueModalData['initialTab']>);
 			else actions.setCueModalOpen(true);
 			return { ok: true };
+		case 'agent-run-dashboard':
+			actions.setAgentRunDashboardOpen(true);
+			return { ok: true };
 		case 'usage-dashboard':
 			// The dashboard reads its initial tab from the UI store on mount, so
 			// setting it first is the deep-link - no prop threading required.

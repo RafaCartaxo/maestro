@@ -1340,6 +1340,7 @@ describe('modalStore', () => {
 			// missing here can be opened FROM but never switched TO.
 			expect([...DESTINATION_SHORTCUT_IDS].sort()).toEqual(
 				[
+					'agentRunDashboard',
 					'agentSessions',
 					'directorNotes',
 					'openCue',

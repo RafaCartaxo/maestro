@@ -42,3 +42,10 @@ describe('openUiSurface - updates', () => {
 		expect(selectModalOpen('updateCheck')(useModalStore.getState())).toBe(true);
 	});
 });
+
+it.each(['agent-run-dashboard', 'runs'])('opens the live run overview via %s', (name) => {
+	useModalStore.getState().closeModal('agentRunDashboard');
+	expect(openUiSurface(name)).toEqual({ ok: true });
+	expect(selectModalOpen('agentRunDashboard')(useModalStore.getState())).toBe(true);
+	useModalStore.getState().closeModal('agentRunDashboard');
+});

@@ -981,6 +981,26 @@ describe('useDebouncedPersistence', () => {
 				limitPausedAt: 1000,
 			});
 
+			it('persists an Auto Run interruption without making it a chat error or queued command', () => {
+				const autoRunInterruption = {
+					at: 123,
+					reason: 'rate_limited' as const,
+					document: 'Work.md',
+					task: 'Verify',
+					completed: 1,
+					total: 4,
+				};
+				seedSessions([makeSession({ autoRunInterruption, executionQueue: [] })]);
+				const { result } = renderPersistence(makeInitialLoadRef(true));
+				act(() => {
+					result.current.flushNow(useSessionStore.getState().sessions);
+				});
+				const [saved] = vi.mocked(window.maestro.sessions.setAll).mock.calls[0][0] as Session[];
+				expect(saved.autoRunInterruption).toEqual(autoRunInterruption);
+				expect(saved.agentErrorPaused).toBeUndefined();
+				expect(saved.executionQueue).toEqual([]);
+			});
+
 			it('persists session-level limit-pause state and keeps state error', () => {
 				const error = makeLimitError();
 				const tab = makeTab({ id: 'paused', agentError: error as any });

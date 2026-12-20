@@ -52,6 +52,8 @@ export interface BatchStoreState {
 
 	// --- Batch run state ---
 	batchRunStates: BatchState;
+	/** Local coordinator clock, independent of provider reset times. */
+	nextLimitCheckAt?: number;
 	customPrompts: Record<string, string>;
 }
 

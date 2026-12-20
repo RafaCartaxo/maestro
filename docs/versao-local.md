@@ -38,9 +38,25 @@ Antes de reiniciar, confira os arquivos produzidos e a primeira tarefa aberta. U
 
 Os prompts padrão de execução por documento e por objetivo pedem autorização específica para commit e publicação. Essa orientação não bloqueia comandos de Git. Confira também prompts personalizados e a opção de criar PR automaticamente em worktrees.
 
-## Responsividade no checkout
+## Central de acompanhamento no checkout
 
-Estas mudanças ainda não estão no RPM local 1.0.6-1. Para conferir, abra o Maestro compilado a partir deste checkout.
+Na compilação deste checkout, abra **AgentRun Dashboard** pelo ícone de atividade ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. O RPM 1.0.6-2 ainda usa a central anterior.
+
+- **Paused** reúne pausas por erro do chat e do Auto Run. O selo no cabeçalho soma essas pausas e as interrupções do Auto Run que precisam de revisão. A configuração de retomada automática não garante que o processo será retomado. O horário de renovação aparece somente se informado.
+- **Running** mostra abas de conversa em execução, Auto Run e eventos ativos do Cue. **Waiting** soma itens da fila do chat e eventos do Cue. Um agente pode executar e aguardar trabalhos diferentes ao mesmo tempo.
+- **Recent chat and Cue results** mostra até 20 resultados entre os 200 registros recentes do AgentRun e os 25 eventos consultados do Cue. Tentativas com a mesma aba e mensagem aparecem juntas, com o último resultado. Uma falha passada não entra na contagem de pausas.
+- **Open agent** abre o agente e, quando identificada, a aba correspondente. **Runs** e **Campaigns** mantêm a investigação detalhada.
+
+### Recuperação e acompanhamento
+
+- **Review after interruption** mostra a última pausa por erro salva na sessão quando o Auto Run já não está ativo. Consulte o documento, a tarefa, a contagem ou a iteração e verifique os arquivos produzidos. Esse registro não executa comandos. Ele é limpo ao resolver a pausa, finalizar a execução ou iniciar outra. Uma interrupção abrupta antes do salvamento pode não deixar registro.
+- A hora da próxima verificação do limite vem do temporizador do cliente. Ela pode anteceder a renovação da cota. Nesse caso, o agente aguarda outra verificação. Um erro com nova tentativa já agendada pelo Auto Run exibe o horário da tentativa. Uma execução espelhada depende do cliente que a iniciou.
+- **Cue alerts** mostra conflitos de responsável e sequências de falhas sinalizadas pelo Cue. Uma falha isolada no histórico não demonstra que a pipeline está bloqueada.
+- O resumo desde a consulta anterior usa a hora de abertura salva no navegador ou no aplicativo, apenas quando a leitura termina sem erros. Conta os resultados recentes disponíveis de chat e Cue. Não é uma auditoria completa nem sincroniza o horário entre dispositivos.
+
+A retomada após reinício ainda exige revisão humana. O marcador não restaura o controlador original do Auto Run e não reconstrói execuções anteriores à instalação.
+
+## Responsividade no RPM 1.0.6-2
 
 - **Conversa e busca.** Abra as duas barras laterais. Com menos de 36 rem de largura no painel da conversa, o horário passa para cima da mensagem. Na busca, o campo e os controles podem ocupar linhas diferentes. Confira Enter e Shift+Enter com vários resultados.
 - **Compositor.** Confira uma sugestão de comando extensa e uma pergunta lateral com erro. O texto longo deve permanecer acessível por rolagem e os botões de confirmação devem continuar visíveis.

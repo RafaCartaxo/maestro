@@ -3102,6 +3102,7 @@ describe('useBatchProcessor hook', () => {
 	describe('error pause handling', () => {
 		it('should pause processing until resumeAfterError is called', async () => {
 			const sessions = [createMockSession()];
+			useSessionStore.setState({ sessions, activeSessionId: sessions[0].id });
 			const groups = [createMockGroup()];
 
 			const contentInitial = '- [ ] Task 1\n- [ ] Task 2';
@@ -3179,9 +3180,15 @@ describe('useBatchProcessor hook', () => {
 			);
 			expect(mockOnSpawnAgent).toHaveBeenCalledTimes(1);
 
+			expect(useSessionStore.getState().sessions[0].autoRunInterruption).toMatchObject({
+				document: 'tasks',
+				task: 'Task 1',
+				reason: 'auth',
+			});
 			act(() => {
 				result.current.resumeAfterError('test-session-id');
 			});
+			expect(useSessionStore.getState().sessions[0].autoRunInterruption).toBeUndefined();
 
 			await startPromise;
 			expect(mockOnSpawnAgent).toHaveBeenCalledTimes(2);
