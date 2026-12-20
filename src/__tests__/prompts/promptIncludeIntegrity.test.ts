@@ -71,6 +71,13 @@ describe('progressive-disclosure budget', () => {
 });
 
 describe('stall avoidance', () => {
+	test.each(['maestro-system-prompt.md', 'autorun-default.md', 'autorun-goal.md'])(
+		'%s shares the same work completion and evidence guidance',
+		(file) => {
+			expect(read(file).match(/{{INCLUDE:_work-report}}/g)).toHaveLength(1);
+		}
+	);
+
 	test('the main system prompt does the work before it asks', () => {
 		expect(read('maestro-system-prompt.md')).toMatch(/Finish first, ask last/);
 	});

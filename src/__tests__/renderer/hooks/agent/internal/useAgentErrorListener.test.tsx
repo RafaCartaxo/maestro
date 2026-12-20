@@ -375,6 +375,30 @@ describe('useAgentErrorListener', () => {
 		expect(deps.activeHiddenToolRef.current.has('sess-1:tab-1')).toBe(false);
 	});
 
+	it('keeps the local Codex deadline on a paused turn without a replay snapshot', () => {
+		const tab = createMockAITab({ id: 'clock-tab' });
+		const session = createMockSession({
+			id: 'clock',
+			toolType: 'codex',
+			aiTabs: [tab],
+			activeTabId: tab.id,
+		});
+		useSessionStore.setState({ sessions: [session] } as any);
+		const target = new Date(Date.now() + 3600000);
+		target.setSeconds(0, 0);
+		const time = target.getHours() + ':' + String(target.getMinutes()).padStart(2, '0');
+		renderHook(() => useAgentErrorListener(makeDeps()));
+		handler!('clock-ai-clock-tab', {
+			...baseError,
+			agentId: 'codex',
+			type: 'rate_limited',
+			message: 'Usage limit reached. Try again at ' + time + '.',
+		});
+		expect(useSessionStore.getState().sessions[0].agentError?.limitResetAt).toBe(
+			target.getTime() + 5000
+		);
+	});
+
 	it('seeds auto-resume metadata and stashes the last prompt on a limit error', async () => {
 		const getLimitResetAt = vi.fn().mockResolvedValue(1700000123456);
 		(window as any).maestro.agents = { getLimitResetAt };

@@ -124,6 +124,30 @@ describe('useAgentExecution', () => {
 		Object.assign(window.maestro, originalMaestro);
 	});
 
+	it('reports a refusal even if the batch process exits with zero', async () => {
+		const session = createMockSession({ toolType: 'codex' });
+		const { result } = renderHook(() =>
+			useAgentExecution({
+				activeSessionId: session.id,
+				sessionsRef: { current: [session] },
+				setSessions: vi.fn(),
+				processQueuedItemRef: { current: null },
+				setFlashNotification: vi.fn(),
+				setSuccessFlashNotification: vi.fn(),
+			})
+		);
+		const pending = result.current.spawnAgentForSession(session.id, 'Check results');
+		await waitFor(() => expect(mockProcess.spawn).toHaveBeenCalledTimes(1));
+		const id = mockProcess.spawn.mock.calls[0][0].sessionId;
+		act(() => {
+			onDataHandler?.(
+				id,
+				'Não posso auxiliar com esta solicitação relacionada a sistemas de votação ou infraestrutura eleitoral.'
+			);
+			onExitHandler?.(id, 0);
+		});
+		expect(await pending).toMatchObject({ success: false, errorKind: 'refused' });
+	});
 	it('spawns a batch agent and returns aggregated results', async () => {
 		// The tab is idle: a batch (Auto Run) spawn runs under its own `-batch-`
 		// process id and never marks a tab busy, so on exit there is no parallel

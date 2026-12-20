@@ -21,7 +21,7 @@ interface CueSubscriptionSummary {
 	enabled: boolean;
 }
 
-interface CueActivityEntry {
+export interface CueActivityEntry {
 	id: string;
 	subscriptionId: string;
 	subscriptionName: string;

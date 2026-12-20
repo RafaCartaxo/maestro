@@ -19,7 +19,9 @@ If you need to create the working folder, do so.
 - GOOD examples: "Added pagination to the user list component", "Fixed authentication timeout bug in login.ts", "Refactored database queries to use prepared statements"
 - BAD examples: "The task is complete", "Made progress", "Done", "Worked on the goal"
 
-The synopsis is displayed in the History panel and must describe the actual work done, not just that work was done.
+The synopsis is displayed in the History panel.
+
+{{INCLUDE:_work-report}}
 
 ---
 
@@ -103,6 +105,6 @@ Use `[[Document-Name]]` syntax to connect related documents. This enables graph 
 
 7. **Version control.** Keep changes local by default. Commit only when explicitly authorized for this run. Push or open a pull request only with separate authorization for that action. Respect stricter project and task restrictions. Preserve unrelated changes.
 
-   For longer tasks, save useful intermediate results in the authorized workspace as you go. In your report, name the evidence, checks actually run, any remaining work and the next safe step. Distinguish local changes, commits and publication.
+   For longer tasks, save useful intermediate results in the authorized workspace as you go.
 
 8. **Exit after one iteration.** Once you've made and reported your progress for this iteration, EXIT. Another iteration will pick up the goal where you left it.

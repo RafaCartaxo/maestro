@@ -26,6 +26,7 @@ export {
 };
 
 export interface FinalSummaryParams {
+	refused?: boolean;
 	wasStopped: boolean;
 	runHistory?: Pick<AutoRunHistoryEntry, 'type' | 'summary' | 'timestamp' | 'completedTaskCount'>[];
 	totalCompletedTasks: number;
@@ -73,13 +74,15 @@ export function buildFinalSummary(params: FinalSummaryParams): FinalSummaryResul
 	const stalledCount = stalledDocuments.size;
 	const allDocsStalled = stalledCount === documents.length;
 	const someDocsStalled = stalledCount > 0 && stalledCount < documents.length;
-	const statusText = wasStopped
-		? 'stopped'
-		: allDocsStalled
-			? 'stalled'
-			: someDocsStalled
-				? 'completed with stalls'
-				: 'completed';
+	const statusText = params.refused
+		? 'halted'
+		: wasStopped
+			? 'stopped'
+			: allDocsStalled
+				? 'stalled'
+				: someDocsStalled
+					? 'completed with stalls'
+					: 'completed';
 
 	// Project cumulative time so the badge level reflects this run before stats persist it.
 	const projectedCumulativeTime = (autoRunStats?.cumulativeTimeMs || 0) + totalElapsedMs;
@@ -95,7 +98,9 @@ export function buildFinalSummary(params: FinalSummaryParams): FinalSummaryResul
 	const summary = `Auto Run ${statusText}: ${totalCompletedTasks} task${totalCompletedTasks !== 1 ? 's' : ''} in ${formatElapsedTime(totalElapsedMs)}${stalledSuffix}`;
 
 	let statusMessage: string;
-	if (wasStopped) {
+	if (params.refused) {
+		statusMessage = 'Agent declined the request';
+	} else if (wasStopped) {
 		statusMessage = 'Stopped by user';
 	} else if (allDocsStalled) {
 		statusMessage = `Stalled - All ${stalledCount} document(s) stopped making progress`;
@@ -165,7 +170,7 @@ export function buildFinalSummary(params: FinalSummaryParams): FinalSummaryResul
 		.filter((line) => line !== '')
 		.join('\n');
 
-	const isSuccess = !wasStopped && !allDocsStalled;
+	const isSuccess = !params.refused && !wasStopped && !allDocsStalled;
 
 	return { summary, details, isSuccess, statusText };
 }

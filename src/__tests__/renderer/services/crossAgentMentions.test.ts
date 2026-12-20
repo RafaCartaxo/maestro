@@ -127,6 +127,26 @@ describe('planCrossAgentMentions', () => {
 });
 
 describe('dispatchCrossAgentMentions', () => {
+	it('delivers a replayed message once while allowing another tab or a new message', () => {
+		const source = sourceSession();
+		seed([source, targetSession('session-backend', 'Backend')]);
+		const message = '@Backend review';
+		const plan = planCrossAgentMentions(message, SOURCE_ID)!;
+		dispatchCrossAgentMentions(plan, message, source, SOURCE_TAB, undefined, 'original');
+		dispatchCrossAgentMentionsForMessage(
+			message,
+			source,
+			SOURCE_TAB,
+			undefined,
+			message,
+			'original'
+		);
+		expect(sendCrossAgentRequest).toHaveBeenCalledTimes(1);
+		dispatchCrossAgentMentions(plan, message, source, 'another-tab', undefined, 'original');
+		dispatchCrossAgentMentions(plan, message, source, SOURCE_TAB, undefined, 'new');
+		expect(sendCrossAgentRequest).toHaveBeenCalledTimes(3);
+	});
+
 	it('consults every resolved target once, with the source tab transcript', () => {
 		const logs: LogEntry[] = [{ id: 'l1', timestamp: 1, source: 'user', text: 'earlier question' }];
 		const source = sourceSession({ aiTabs: [createMockAITab({ id: SOURCE_TAB, logs })] });

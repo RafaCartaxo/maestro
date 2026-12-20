@@ -668,7 +668,7 @@ export function useBatchRunner({
 			// tasks in the current document, no remaining documents, no further loop
 			// iterations. Mirrors the CLI batch processor so desktop Auto Run honors
 			// the same agent-driven early-exit contract. (#231)
-			let haltRequest: { document: string; reason: string } | null = null;
+			let haltRequest: { document: string; reason: string; refused?: boolean } | null = null;
 
 			// Track the line of the currently-active HITL gate (null when none).
 			// Used to (a) dedupe the sticky toast on Resume-without-tick -
@@ -705,6 +705,7 @@ export function useBatchRunner({
 							sessionCwd: session.cwd,
 							sessionId,
 							isFinal: true,
+							refused: haltRequest?.refused,
 							exitReason,
 						})
 					);
@@ -1311,6 +1312,15 @@ export function useBatchRunner({
 									});
 							}
 
+							if (errorKind === 'refused') {
+								haltRequest = {
+									document: docEntry.filename,
+									reason: 'Agent declined the request.',
+									refused: true,
+								};
+								break;
+							}
+
 							// Check if we've hit the stalling threshold for this document
 							if (stall.stalled) {
 								const stallReason =
@@ -1673,6 +1683,7 @@ export function useBatchRunner({
 				worktreeActive &&
 				worktree?.createPROnCompletion &&
 				!wasStopped &&
+				!haltRequest?.refused &&
 				totalCompletedTasks > 0 &&
 				worktreePath
 			) {
@@ -1763,6 +1774,7 @@ export function useBatchRunner({
 				details: finalDetails,
 				isSuccess,
 			} = buildFinalSummary({
+				refused: haltRequest?.refused,
 				wasStopped,
 				runHistory,
 				totalCompletedTasks: finalTotals.totalCompletedTasks,

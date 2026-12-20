@@ -147,6 +147,8 @@ export type CrossAgentSendRequest = Omit<CrossAgentRequest, 'requestId' | 'creat
  * failure a single final chunk carries `error` with `done: true`.
  */
 export interface CrossAgentResponseChunk {
+	/** Original message owning the consult, including responses before send resolves. */
+	messageId?: string;
 	/** Correlates back to the originating {@link CrossAgentRequest}. */
 	requestId: string;
 	/** The source agent (session) the response is being routed into. */

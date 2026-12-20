@@ -65,6 +65,7 @@ describe('RetryStatusCard', () => {
 		// Retry count stat reflects the dispatched-so-far count.
 		expect(screen.getByText('2')).toBeInTheDocument();
 		expect(screen.getByText(/in 1m 30s/)).toBeInTheDocument();
+		expect(screen.getByText(/Scheduled for/i)).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: /Try now/ })).toBeEnabled();
 		expect(screen.getByRole('button', { name: /Stop/ })).toBeInTheDocument();
 	});

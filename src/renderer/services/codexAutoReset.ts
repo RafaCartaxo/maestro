@@ -48,7 +48,7 @@ import { logger } from '../utils/logger';
 const LOG_CONTEXT = '[CodexAutoReset]';
 
 /**
- * Outages already acted on, keyed by `${sessionId}:${error.timestamp}`.
+ * Outages already acted on, keyed by the retry outage id or the standalone error timestamp.
  *
  * Module scope on purpose: the listener that calls this is re-registered
  * whenever its effect re-runs, and a ref rebuilt alongside it would forget that
@@ -63,7 +63,7 @@ const MAX_TRACKED_OUTAGES = 200;
 function markHandled(key: string): void {
 	handledOutages.add(key);
 	if (handledOutages.size > MAX_TRACKED_OUTAGES) {
-		// Ids are timestamped and never reused, so the oldest entry has nothing
+		// Ids are never reused, so the oldest entry has nothing
 		// left to guard.
 		const oldest = handledOutages.values().next().value;
 		if (oldest !== undefined) handledOutages.delete(oldest);
@@ -104,12 +104,13 @@ function declineReason(session: Session, error: AgentError): string | null {
  */
 export async function maybeAutoResetCodexUsage(
 	session: Session,
-	error: AgentError
+	error: AgentError,
+	outageId?: string
 ): Promise<boolean> {
 	const declined = declineReason(session, error);
 	if (declined) return false;
 
-	const outageKey = `${session.id}:${error.timestamp}`;
+	const outageKey = `${session.id}:${outageId ?? error.timestamp}`;
 	if (handledOutages.has(outageKey)) return false;
 	// Claim before any await: two errors arriving in the same tick for one
 	// outage must not both get through.

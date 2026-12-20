@@ -38,6 +38,7 @@ export interface TaskStartEvent extends JsonlEvent {
 }
 
 export interface TaskCompleteEvent extends JsonlEvent {
+	completedTaskCount?: number;
 	type: 'task_complete';
 	document: string;
 	taskIndex: number;
@@ -66,6 +67,7 @@ export interface LoopCompleteEvent extends JsonlEvent {
 }
 
 export interface CompleteEvent extends JsonlEvent {
+	blockers?: string[];
 	type: 'complete';
 	success: boolean;
 	totalTasksCompleted: number;

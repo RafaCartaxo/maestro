@@ -83,7 +83,7 @@ export async function resetAutoRunTasks(
 	}));
 }
 
-interface AutoRunStatusState {
+export interface AutoRunStatusState {
 	documents?: { filename: string }[];
 	errorTaskDescription?: string;
 	isRunning: boolean;

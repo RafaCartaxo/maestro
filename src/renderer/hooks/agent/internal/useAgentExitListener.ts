@@ -48,7 +48,8 @@ import {
 import { thinkingLogsRecorded } from './helpers/thinkingLogs';
 import { drainTurnUsage, turnUsageStatsFields } from '../../../../shared/turnUsageLedger';
 import { getAutorunSynopsisPrompt } from './helpers/autorunSynopsisPrompt';
-import { releaseMentionHandoff } from '../../../services/crossAgentHandoff';
+import { isStandaloneRefusal } from '../../../../shared/agentRefusal';
+import { isAnswerEntry, releaseMentionHandoff } from '../../../services/crossAgentHandoff';
 import { useOwnedSessionGate, useOwnedSideEffectGate } from './useOwnedSessionGate';
 import type { LogEntry, QueuedItem, Session, SessionState, UsageStats } from '../../../types';
 import type { UseAgentListenersDeps, ToolProgressState } from './types';
@@ -239,7 +240,10 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 				clearRetryIfSettled(actualSessionId, tabIdFromSession);
 			}
 
+			let outcome: 'answered' | 'refused' | 'empty' | 'failed' = 'empty';
 			let toastData: {
+				turnModel?: string;
+				toolEvents: number;
 				title: string;
 				summary: string;
 				groupName: string;
@@ -305,10 +309,18 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 							currentSession.orphanedThinkingTabs?.find((tab) => tab.id === tabIdFromSession)
 						: getActiveTab(currentSession);
 					const logs = completedTab?.logs || [];
-					const lastUserLog = logs.filter((log) => log.source === 'user').pop();
-					const lastAiLog = logs
-						.filter((log) => log.source === 'stdout' || log.source === 'ai')
-						.pop();
+					let userIndex = logs.length - 1;
+					let response: string | undefined;
+					let toolEvents = 0;
+					for (; userIndex >= 0; userIndex--) {
+						const entry = logs[userIndex];
+						if (entry.source === 'user') break;
+						if (entry.source === 'tool') toolEvents++;
+						if (!response && isAnswerEntry(entry)) response = entry.text.trim();
+					}
+					const lastUserLog = logs[userIndex];
+					if (code !== 0) outcome = 'failed';
+					else if (response) outcome = isStandaloneRefusal(response) ? 'refused' : 'answered';
 					const completedTabData =
 						currentSession.aiTabs?.find((tab) => tab.id === tabIdFromSession) ||
 						currentSession.orphanedThinkingTabs?.find((tab) => tab.id === tabIdFromSession);
@@ -340,8 +352,8 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 					}
 
 					let summary = '';
-					if (lastAiLog?.text) {
-						const text = lastAiLog.text.trim();
+					if (response) {
+						const text = response;
 						if (text.length > 10) {
 							const sentences = text.match(/[^.!?\n]+[.!?]+/g) || [];
 							const fillerPattern =
@@ -355,7 +367,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						}
 					}
 					if (!summary) {
-						summary = 'Completed successfully';
+						summary = response || 'No visible answer for this turn.';
 					}
 
 					const agentSessionId = completedTab?.agentSessionId || currentSession.agentSessionId;
@@ -377,7 +389,9 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						tabName,
 						usageStats: currentSession.usageStats,
 						prompt: lastUserLog?.text,
-						response: lastAiLog?.text,
+						response,
+						turnModel: completedTab?.turnModel,
+						toolEvents,
 						sessionSizeKB,
 						sessionId: actualSessionId,
 						tabId: completedTab?.id,
@@ -389,7 +403,7 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						),
 					};
 
-					if (shouldRunSynopsisOnExit(currentSession, completedTab)) {
+					if (outcome !== 'refused' && shouldRunSynopsisOnExit(currentSession, completedTab)) {
 						synopsisDidWork = turnDidMeaningfulWork(
 							logs,
 							!!currentSession.pendingAICommandForSynopsis,
@@ -886,7 +900,9 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 			// run instead of forwarding the failed one.
 			if (isFromAi && ownsSideEffects && tabIdFromSession && !isRetryPending(tabIdFromSession)) {
 				deps.batchedUpdater.flushNow();
-				releaseMentionHandoff(actualSessionId, tabIdFromSession, { failed: code !== 0 });
+				releaseMentionHandoff(actualSessionId, tabIdFromSession, {
+					failed: code !== 0 || outcome === 'refused',
+				});
 			}
 
 			if (queuedItemToProcess && ownsSideEffects) {
@@ -922,6 +938,12 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 				// Retry attempts have failed, so they must not announce a successful completion.
 				setTimeout(() => {
 					window.maestro.logger.log('info', 'Agent process completed', 'App', {
+						outcome,
+						exitCode: code,
+						tabId: toastData!.tabId,
+						agentType: toastData!.agentType,
+						turnModel: toastData!.turnModel,
+						toolEvents: toastData!.toolEvents,
 						agentSessionId: toastData!.agentSessionId,
 						group: toastData!.groupName,
 						project: toastData!.projectName,
@@ -948,8 +970,15 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 					notifyToast({
 						historyOnly,
 						origin: 'USER',
-						type: 'success',
-						title: toastData!.title,
+						type: outcome === 'answered' ? 'success' : outcome === 'failed' ? 'error' : 'warning',
+						title:
+							outcome === 'refused'
+								? 'Request declined'
+								: outcome === 'empty'
+									? 'No visible answer'
+									: outcome === 'failed'
+										? 'Agent process failed'
+										: toastData!.title,
 						message: toastData!.summary,
 						group: toastData!.groupName,
 						project: toastData!.projectName,

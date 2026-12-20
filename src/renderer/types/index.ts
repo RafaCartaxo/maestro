@@ -482,6 +482,8 @@ export interface MentionHandoff {
 }
 
 export interface QueuedItem {
+	/** Last quota deadline for this queued turn. Informational, never authorizes dispatch. */
+	quotaRetryAt?: number;
 	id: string; // Unique item ID
 	timestamp: number; // When it was queued (for ordering)
 	tabId: string; // Target tab for this item

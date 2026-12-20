@@ -166,6 +166,17 @@ describe('settleConsultInQueue', () => {
 			REPLY_TEMPLATE
 		);
 
+	it('matches out-of-order replies by message even for the same target and tab', () => {
+		const first = { ...hold([BACKEND]), activityMessageId: 'first' };
+		const second = { ...hold([BACKEND]), activityMessageId: 'second' };
+		const queue = [first, second];
+		expect(settle(queue, BACKEND.targetSessionId)).toBe(queue);
+		const next = settle(queue, BACKEND.targetSessionId, { messageId: 'second' });
+		expect(next[0]).toBe(first);
+		expect(next[1].awaitingConsult).toBeUndefined();
+		expect(settle(next, BACKEND.targetSessionId, { messageId: 'second' })).toBe(next);
+	});
+
 	it('keeps holding while another consult is still pending', () => {
 		const next = settle([hold([BACKEND, API])], BACKEND.targetSessionId);
 

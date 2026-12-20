@@ -42,6 +42,7 @@ import {
 	detectHaltMarker,
 	findHaltMarker,
 	findPendingHitlGate,
+	scanMaestroMarkers,
 	type HaltMarker,
 } from '../../shared/autorunMarkers';
 import { countMarkdownTasks } from '../../shared/markdownTaskScan';
@@ -159,7 +160,19 @@ export async function* runPlaybook(
 		let preExistingHalt: { document: string; halt: HaltMarker } | null = null;
 		const missingDocuments: string[] = [];
 		for (const doc of playbook.documents) {
-			const { taskCount, content, missingPath } = readDocAndCountTasks(folderPath, doc.filename);
+			const { taskCount, content, missingPath, unreadablePath } = readDocAndCountTasks(
+				folderPath,
+				doc.filename
+			);
+			if (unreadablePath) {
+				yield {
+					type: 'error',
+					timestamp: Date.now(),
+					message: `Cannot read ${unreadablePath}`,
+					code: 'DOCUMENT_UNREADABLE',
+				};
+				return;
+			}
 			if (missingPath) missingDocuments.push(missingPath);
 			if (debug) {
 				yield {
@@ -225,10 +238,10 @@ export async function* runPlaybook(
 		}
 
 		if (dryRun) {
-			// Dry run - show detailed breakdown of what would be executed
+			let wouldProcess = 0;
 			for (let docIndex = 0; docIndex < playbook.documents.length; docIndex++) {
 				const docEntry = playbook.documents[docIndex];
-				const { tasks } = readDocAndGetTasks(folderPath, docEntry.filename);
+				const { tasks, content } = readDocAndGetTasks(folderPath, docEntry.filename);
 
 				if (tasks.length === 0) {
 					continue;
@@ -244,8 +257,19 @@ export async function* runPlaybook(
 					dryRun: true,
 				};
 
-				// Emit each task that would be processed
-				for (let taskIndex = 0; taskIndex < tasks.length; taskIndex++) {
+				const gate = scanMaestroMarkers(content).find(
+					(marker) => marker.kind === 'hitl' && marker.status === 'live'
+				);
+				const limit = gate
+					? countMarkdownTasks(
+							content
+								.split(/\r\n?|\n/)
+								.slice(0, gate.line)
+								.join('\n')
+						).unchecked
+					: tasks.length;
+				wouldProcess += limit;
+				for (let taskIndex = 0; taskIndex < limit; taskIndex++) {
 					yield {
 						type: 'task_preview',
 						timestamp: Date.now(),
@@ -255,6 +279,18 @@ export async function* runPlaybook(
 					};
 				}
 
+				if (gate) {
+					yield {
+						type: 'document_gated',
+						timestamp: Date.now(),
+						document: docEntry.filename,
+						reason: gate.reason,
+						artifact: gate.artifact,
+						line: gate.line + 1,
+						dryRun: true,
+					};
+					continue;
+				}
 				// Emit document complete event
 				yield {
 					type: 'document_complete',
@@ -273,7 +309,7 @@ export async function* runPlaybook(
 				totalTasksCompleted: 0,
 				totalElapsedMs: 0,
 				dryRun: true,
-				wouldProcess: initialTotalTasks,
+				wouldProcess,
 			};
 			return;
 		}
@@ -304,7 +340,7 @@ export async function* runPlaybook(
 		let totalOutputTokens = 0;
 
 		// Helper to create final loop entry with exit reason
-		const createFinalLoopEntry = (exitReason: string): void => {
+		const createFinalLoopEntry = (exitReason: string, interrupted = false): void => {
 			// AUTORUN LOG: Exit
 			logger.autorun(`Auto Run exiting: ${exitReason}`, session.name, {
 				reason: exitReason,
@@ -319,7 +355,7 @@ export async function* runPlaybook(
 
 			const loopElapsedMs = Date.now() - loopStartTime;
 			const loopNumber = loopIteration + 1;
-			const loopSummary = `Loop ${loopNumber} (final) completed: ${loopTasksCompleted} task${loopTasksCompleted !== 1 ? 's' : ''} accomplished`;
+			const loopSummary = `Loop ${loopNumber} (final) ${interrupted ? 'halted' : 'completed'}: ${loopTasksCompleted} task${loopTasksCompleted !== 1 ? 's' : ''} accomplished`;
 
 			const loopUsageStats: UsageStats | undefined =
 				loopTotalInputTokens > 0 || loopTotalOutputTokens > 0
@@ -355,7 +391,7 @@ export async function* runPlaybook(
 				fullResponse: loopDetails,
 				projectPath: session.cwd,
 				sessionId: session.id,
-				success: true,
+				success: !interrupted,
 				elapsedTimeMs: loopElapsedMs,
 				usageStats: loopUsageStats,
 			};
@@ -449,27 +485,30 @@ export async function* runPlaybook(
 				fullResponse: details,
 				projectPath: session.cwd,
 				sessionId: session.id,
-				success: true,
+				success: !outcome,
 				elapsedTimeMs: reconciled.totalElapsedMs,
 				usageStats: totalUsageStats,
 			};
 			addHistoryEntry(historyEntry);
 		};
 
+		const blockedDocuments = new Map<string, string>();
+
 		// Main processing loop
 		while (true) {
 			let anyTasksProcessedThisIteration = false;
 
 			// Process each document in order
-			for (let docIndex = 0; docIndex < playbook.documents.length; docIndex++) {
+			documents: for (let docIndex = 0; docIndex < playbook.documents.length; docIndex++) {
 				const docEntry = playbook.documents[docIndex];
 
 				// Read document and count tasks
-				const { taskCount: initialTaskCount, content: docHeadContent } = readDocAndCountTasks(
-					folderPath,
-					docEntry.filename
-				);
-				let remainingTasks = initialTaskCount;
+				const initial = readDocAndCountTasks(folderPath, docEntry.filename);
+				if (initial.missingPath || initial.unreadablePath) {
+					blockedDocuments.set(docEntry.filename, 'Document unavailable before dispatch');
+					continue;
+				}
+				let remainingTasks = initial.taskCount;
 
 				// Skip documents with no tasks
 				if (remainingTasks === 0) {
@@ -492,31 +531,6 @@ export async function* runPlaybook(
 					loopNumber: loopIteration + 1,
 				});
 
-				// A gate asks for a human, and a batch run does not have one. Report it
-				// and move on rather than dispatching a task nobody can finish. The
-				// desktop engine pauses here instead, because there IS someone to wait
-				// for; the marker means the same thing on both, only the response
-				// differs.
-				const gate = findPendingHitlGate(docHeadContent);
-				if (gate) {
-					logger.autorun(`Document gated on a human: ${docEntry.filename}`, session.name, {
-						document: docEntry.filename,
-						reason: gate.reason,
-						line: gate.line + 1,
-						loopNumber: loopIteration + 1,
-					});
-
-					yield {
-						type: 'document_gated',
-						timestamp: Date.now(),
-						document: docEntry.filename,
-						reason: gate.reason,
-						artifact: gate.artifact,
-						line: gate.line + 1,
-					};
-					continue;
-				}
-
 				let docTasksCompleted = 0;
 				let taskIndex = 0;
 				// Consecutive dispatches that moved no checkbox. Reset per document so
@@ -528,6 +542,37 @@ export async function* runPlaybook(
 
 				// Process tasks in this document
 				while (remainingTasks > 0) {
+					const {
+						content: docContent,
+						missingPath,
+						unreadablePath,
+					} = readDocAndCountTasks(folderPath, docEntry.filename);
+					if (missingPath || unreadablePath) {
+						blockedDocuments.set(docEntry.filename, 'Document unavailable before dispatch');
+						continue documents;
+					}
+					// A previous turn can expose or add a gate before the next task.
+					const gate = findPendingHitlGate(docContent);
+					if (gate) {
+						logger.autorun(`Document gated on a human: ${docEntry.filename}`, session.name, {
+							document: docEntry.filename,
+							reason: gate.reason,
+							line: gate.line + 1,
+							loopNumber: loopIteration + 1,
+						});
+
+						yield {
+							type: 'document_gated',
+							timestamp: Date.now(),
+							document: docEntry.filename,
+							reason: gate.reason,
+							artifact: gate.artifact,
+							line: gate.line + 1,
+						};
+						blockedDocuments.set(docEntry.filename, gate.reason);
+						continue documents;
+					}
+
 					// Emit task start
 					yield {
 						type: 'task_start',
@@ -555,11 +600,10 @@ export async function* runPlaybook(
 						documentPath: docFilePath,
 					};
 
-					// Read document content and expand template variables in it. Read
+					// Expand template variables in the document. Read
 					// BEFORE the prompt is built: the selection block depends on where
 					// the document's model hints change, so the content has to exist
 					// first.
-					const { content: docContent } = readDocAndCountTasks(folderPath, docEntry.filename);
 					const expandedDocContent = docContent
 						? substituteTemplateVariables(docContent, templateContext)
 						: '';
@@ -695,11 +739,12 @@ export async function* runPlaybook(
 					const elapsedMs = Date.now() - taskStartTime;
 
 					// Re-read document to get new task count and check for halt marker
-					const { taskCount: newRemainingTasks, content: postContent } = readDocAndCountTasks(
-						folderPath,
-						docEntry.filename
-					);
-					const tasksCompletedThisRun = remainingTasks - newRemainingTasks;
+					const post = readDocAndCountTasks(folderPath, docEntry.filename);
+					const { taskCount: newRemainingTasks, content: postContent } = post;
+					const unavailableAfter = post.missingPath || post.unreadablePath;
+					const before = countMarkdownTasks(expandedDocContent || docContent);
+					const after = countMarkdownTasks(postContent);
+					const tasksCompletedThisRun = Math.max(0, after.checked - before.checked);
 					const haltMarker = detectHaltMarker(postContent);
 
 					// Did anything actually move? Compared by CHECKBOX, never by document
@@ -707,8 +752,8 @@ export async function* runPlaybook(
 					// explanation into the file instead, and a byte comparison would read
 					// that as progress and let the loop run forever.
 					const stall = evaluateStall({
-						before: countMarkdownTasks(expandedDocContent || docContent),
-						after: countMarkdownTasks(postContent),
+						before,
+						after,
 						consecutiveNoChangeCount,
 					});
 					consecutiveNoChangeCount = stall.consecutiveNoChangeCount;
@@ -739,10 +784,16 @@ export async function* runPlaybook(
 					}
 
 					// Generate synopsis
-					let shortSummary = `[${docEntry.filename}] Task completed`;
+					let shortSummary =
+						tasksCompletedThisRun > 0
+							? `[${docEntry.filename}] Task completed`
+							: `[${docEntry.filename}] No new tasks checked off`;
 					let fullSynopsis = shortSummary;
 
-					if (result.success && result.agentSessionId && !skipSynopsis) {
+					if (unavailableAfter) {
+						shortSummary = `[${docEntry.filename}] Document unavailable after dispatch`;
+						fullSynopsis = result.error || shortSummary;
+					} else if (result.success && result.agentSessionId && !skipSynopsis) {
 						// Request synopsis from the agent
 						const synopsisResult = await captureCliRun(
 							{
@@ -802,8 +853,9 @@ export async function* runPlaybook(
 						timestamp: Date.now(),
 						document: docEntry.filename,
 						taskIndex,
-						success: result.success,
+						success: result.success && !unavailableAfter,
 						summary: shortSummary,
+						completedTaskCount: tasksCompletedThisRun,
 						fullResponse: fullSynopsis,
 						elapsedMs,
 						usageStats: result.usageStats,
@@ -821,7 +873,7 @@ export async function* runPlaybook(
 							agentSessionId: result.agentSessionId,
 							projectPath: session.cwd,
 							sessionId: session.id,
-							success: result.success,
+							success: result.success && !unavailableAfter,
 							usageStats: result.usageStats,
 							elapsedTimeMs: elapsedMs,
 							// Stamp the checkbox count so cross-restart reconciliation can
@@ -841,8 +893,10 @@ export async function* runPlaybook(
 					// Halt marker detected - agent has signaled early exit. Stop the
 					// entire playbook now: no further tasks in this document, no
 					// further documents, no further loop iterations.
-					if (haltMarker.halted) {
-						const haltReason = haltMarker.reason || 'Halted by agent';
+					if (result.refused || haltMarker.halted) {
+						const haltReason = result.refused
+							? 'Agent declined the request'
+							: haltMarker.reason || 'Halted by agent';
 
 						logger.autorun(`Auto Run halted by agent`, session.name, {
 							document: docEntry.filename,
@@ -859,7 +913,7 @@ export async function* runPlaybook(
 							reason: haltReason,
 						};
 
-						createFinalLoopEntry(`Halted by agent: ${haltReason}`);
+						createFinalLoopEntry(`Halted by agent: ${haltReason}`, result.refused);
 						unregisterCliActivity(session.id);
 
 						// A halt is still an end-of-run, so it reconciles like one. Emitting
@@ -883,6 +937,10 @@ export async function* runPlaybook(
 						return;
 					}
 
+					if (unavailableAfter) {
+						blockedDocuments.set(docEntry.filename, 'Document unavailable after dispatch');
+						continue documents;
+					}
 					remainingTasks = newRemainingTasks;
 					taskIndex++;
 
@@ -917,6 +975,7 @@ export async function* runPlaybook(
 						hasNextDocument,
 					};
 
+					blockedDocuments.set(docEntry.filename, documentStalled.reason);
 					// Skipped, not completed: emitting document_complete here would tell
 					// every consumer the tasks got done.
 					continue;
@@ -931,8 +990,12 @@ export async function* runPlaybook(
 						loopNumber: loopIteration + 1,
 					});
 
-					const { content: currentContent } = readDocAndCountTasks(folderPath, docEntry.filename);
-					const resetContent = uncheckAllTasks(currentContent);
+					const current = readDocAndCountTasks(folderPath, docEntry.filename);
+					if (current.missingPath || current.unreadablePath) {
+						blockedDocuments.set(docEntry.filename, 'Document unavailable before reset');
+						continue;
+					}
+					const resetContent = uncheckAllTasks(current.content);
 					writeDoc(folderPath, docEntry.filename + '.md', resetContent);
 					if (debug) {
 						const { taskCount: newTaskCount } = readDocAndCountTasks(folderPath, docEntry.filename);
@@ -952,6 +1015,12 @@ export async function* runPlaybook(
 					document: docEntry.filename,
 					tasksCompleted: docTasksCompleted,
 				};
+			}
+
+			// Finish independent documents once. A new loop would retry the same blockers.
+			if (blockedDocuments.size) {
+				createFinalLoopEntry('Unresolved documents', true);
+				break;
 			}
 
 			// Check if we should continue looping
@@ -1135,15 +1204,19 @@ export async function* runPlaybook(
 		// process's in-memory slice.
 		const reconciled = reconcileTotals();
 
-		// Add total Auto Run summary (only if looping was used)
-		createAutoRunSummary(reconciled);
+		const blockers = Array.from(blockedDocuments, ([name, reason]) => `${name}: ${reason}`);
+		createAutoRunSummary(
+			reconciled,
+			blockers.length ? 'stopped: ' + blockers.join(' / ') : undefined
+		);
 
 		// Emit complete event with the reconciled totals so resumed runs report
 		// cumulative stats to JSONL consumers, not just the persisted summary entry.
 		yield {
 			type: 'complete',
 			timestamp: Date.now(),
-			success: true,
+			success: blockedDocuments.size === 0,
+			...(blockers.length ? { blockers } : {}),
 			totalTasksCompleted: reconciled.totalCompletedTasks,
 			totalElapsedMs: reconciled.totalElapsedMs,
 			totalCost: reconciled.totalCost,

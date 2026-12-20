@@ -25,6 +25,7 @@ import {
 	FALLBACK_CONTEXT_WINDOW,
 	getModelContextWindowOverride,
 } from '../../../shared/agentConstants';
+import { isStandaloneRefusal } from '../../../shared/agentRefusal';
 import { isFailedSynopsisResponse } from '../../../shared/synopsis';
 import { stripAnsiCodes } from '../../../shared/stringUtils';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -70,6 +71,7 @@ export interface SpawnAgentOptions {
 export type SpawnAgentRunOverrides = Pick<SpawnAgentOptions, 'modelOverride' | 'effortOverride'>;
 
 export type AgentSpawnErrorKind =
+	| 'refused'
 	| 'watchdog-stalled'
 	| 'watchdog-timeout'
 	| 'process-exit'
@@ -434,17 +436,22 @@ export function useAgentExecution(deps: UseAgentExecutionDeps): UseAgentExecutio
 										);
 									});
 
-								const didExitCleanly = code === 0;
-								const exitErrorKind = didExitCleanly
-									? undefined
-									: code == null
-										? ('process-exit-unknown' as const)
-										: ('process-exit' as const);
-								const exitError = didExitCleanly
-									? undefined
-									: code == null
-										? 'Agent task exited without a status code'
-										: `Agent task exited with code ${code}`;
+								const refused = code === 0 && isStandaloneRefusal(responseText);
+								const didExitCleanly = code === 0 && !refused;
+								const exitErrorKind = refused
+									? ('refused' as const)
+									: didExitCleanly
+										? undefined
+										: code == null
+											? ('process-exit-unknown' as const)
+											: ('process-exit' as const);
+								const exitError = refused
+									? responseText.trim()
+									: didExitCleanly
+										? undefined
+										: code == null
+											? 'Agent task exited without a status code'
+											: `Agent task exited with code ${code}`;
 
 								// Estimate context usage from the last single-turn event (not accumulated totals)
 								const taskContextUsage = lastUsageEvent

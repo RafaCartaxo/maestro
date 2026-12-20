@@ -699,6 +699,7 @@ export function sendCrossAgentRequest(opts: SendCrossAgentRequestOptions): void 
 			// hold, which would otherwise wait on this target forever.
 			const error = err instanceof Error ? err.message : String(err);
 			settleConsultHold({
+				messageId: opts.messageId,
 				sourceSessionId: opts.sourceSessionId,
 				sourceTabId: opts.sourceTabId,
 				targetSessionId: opts.targetSessionId,
@@ -722,6 +723,8 @@ export function useCrossAgentDispatch(
 	spawnSynopsisRef.current = spawnBackgroundSynopsis;
 
 	const applyChunk = useCallback((chunk: CrossAgentResponseChunk): void => {
+		// Late chunks must not recreate a finished consult or repeat its history entry.
+		if (completedRequests.has(chunk.requestId)) return;
 		const map = pendingRequests;
 		let tracked = map.get(chunk.requestId);
 		if (!tracked) {
@@ -729,6 +732,7 @@ export function useCrossAgentDispatch(
 			// mid-flight). Fall back to the chunk's own ids so the response still
 			// lands, on a fresh entry - including the consult tab if the chunk names one.
 			tracked = {
+				messageId: chunk.messageId,
 				sourceSessionId: chunk.sourceSessionId,
 				sourceTabId: chunk.sourceTabId,
 				logEntryId: generateId(),
@@ -814,6 +818,7 @@ export function useCrossAgentDispatch(
 			// chunk's own ids, not `tracked`, so it still lands after a reload lost
 			// the request bookkeeping.
 			settleConsultHold({
+				messageId: chunk.messageId ?? tracked.messageId,
 				sourceSessionId: chunk.sourceSessionId,
 				sourceTabId: chunk.sourceTabId,
 				targetSessionId: chunk.targetSessionId,

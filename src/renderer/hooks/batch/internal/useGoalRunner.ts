@@ -751,6 +751,12 @@ export function useGoalRunner({
 					deadlock: markers.deadlock,
 				});
 
+				if (result.errorKind === 'refused') {
+					exitReason = 'stalled';
+					exitDetail = result.error || 'Agent declined the request.';
+					break;
+				}
+
 				// Checkpoint each iteration in git so every increment of work is a
 				// recoverable commit. Best-effort: a clean tree is a quiet no-op, and a
 				// failed commit (missing git identity, failing hooks) is logged but never

@@ -32,8 +32,12 @@ describe('createLoopSummaryEntry', () => {
 		expect(entry.elapsedTimeMs).toBe(90_000);
 	});
 
-	it('marks the (final) variant in the prefix when isFinal=true', () => {
+	it.each([
+		[false, 'completed'],
+		[true, 'halted'],
+	] as const)('marks the final loop when refused=%s', (refused, status) => {
 		const entry = createLoopSummaryEntry({
+			refused,
 			loopIteration: 2,
 			loopTasksCompleted: 1,
 			loopSpan: { startedAt: FIXED_NOW - 1000, sleptMsAtStart: 0 },
@@ -45,7 +49,8 @@ describe('createLoopSummaryEntry', () => {
 			isFinal: true,
 		});
 
-		expect(entry.summary).toBe('Loop 3 (final) completed: 1 task accomplished');
+		expect(entry.summary).toBe(`Loop 3 (final) ${status}: 1 task accomplished`);
+		expect(entry.success).toBe(!refused);
 		expect(entry.fullResponse).toContain('**Loop 3 (final) Summary**');
 	});
 

@@ -22,7 +22,7 @@ import { useRetryStore, useRetryStatus, retryNow, cancelRetry } from '../stores/
 import { useModalStore } from '../stores/modalStore';
 import { useSessionStore } from '../stores/sessionStore';
 import { getProviderProfileConfig } from '../../shared/providerProfiles';
-import { formatDurationHuman } from '../../shared/formatters';
+import { formatDurationHuman, formatTimestamp } from '../../shared/formatters';
 import { describeQuotaWindow } from '../../shared/quotaLimitDetail';
 import { getConnectingColor } from '../utils/theme';
 import { QuotaLimitEvidence } from './ui/QuotaLimitEvidence';
@@ -256,9 +256,16 @@ export function RetryStatusCard({
 				/>
 				<StatBlock
 					label="Next attempt"
-					value={isFiring ? 'now…' : `in ${formatDurationHuman(remainingMs)}`}
 					color={theme.colors.textMain}
+					value={isFiring ? 'now…' : `in ${formatDurationHuman(remainingMs)}`}
 				/>
+				{!isFiring && remainingMs >= 60000 && (
+					<StatBlock
+						label="Scheduled for"
+						value={formatTimestamp(outage.nextRetryAt, 'datetime')}
+						color={theme.colors.textMain}
+					/>
+				)}
 			</div>
 
 			<div className="flex items-center gap-2">

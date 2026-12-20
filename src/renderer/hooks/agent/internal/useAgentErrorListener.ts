@@ -43,6 +43,8 @@ import {
 } from '../../../../shared/agentInstall';
 import { useOwnedSessionGate, useOwnedSideEffectGate } from './useOwnedSessionGate';
 import {
+	localCodexRetryAt,
+	retryNow,
 	scheduleRetryForError,
 	getRetryEntry,
 	failInFlightRetry,
@@ -230,6 +232,9 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 			const batchState = rawBatchState?.mirrored === true ? undefined : rawBatchState;
 			const batchOwnsError = !!(batchState?.isRunning && !batchState.errorPaused);
 			const canAutoRetry = !isSessionNotFound && !!tabIdFromSession;
+			const previousRetry = canAutoRetry
+				? getRetryEntry(actualSessionId, tabIdFromSession!)
+				: undefined;
 			const willAutoRetryInteractive =
 				canAutoRetry &&
 				!batchOwnsError &&
@@ -257,6 +262,11 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 				willAutoRetry && tabIdFromSession
 					? getRetryEntry(actualSessionId, tabIdFromSession)
 					: undefined;
+			if (activeRetry && activeRetry === previousRetry) return;
+			if (!willAutoRetry && isLimit) {
+				// Auto-Resume also owns batch failures and turns without a replay snapshot.
+				agentError.limitResetAt = localCodexRetryAt(actualSessionId, agentError, Date.now());
+			}
 			const isFirstOutageFailure = activeRetry?.attempt === 0;
 			const retryOutageId = activeRetry?.outageId;
 
@@ -404,38 +414,54 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 				const pausedSession = getSessions().find((s) => s.id === actualSessionId);
 				const isSshBacked = !!pausedSession?.sshRemoteId;
 
-				// Automatic Codex usage reset. Gated hard inside the service (Codex
-				// only, opted in only, real limit only, fresh confirmation only, once
-				// per outage), so calling it for every limit error is safe. Fired
-				// after the synchronous pause above and never awaited: a reset that
-				// succeeds is picked up by the existing retry/auto-resume machinery
-				// on its next probe, and one that fails must not disturb the pause.
-				if (pausedSession) {
-					void maybeAutoResetCodexUsage(pausedSession, agentError).catch(() => {
-						// The service reports its own outcome to the user; a throw here
-						// would only mean the attempt never started.
+				const patchLimitReset = (resetAt: number | undefined) => {
+					updateSessionWith(actualSessionId, (s) => {
+						// Only patch if THIS error is still the active one (a newer
+						// error would carry a different timestamp).
+						if (s.agentError?.timestamp !== agentError.timestamp) return s;
+						const patchedError: AgentError = { ...s.agentError, limitResetAt: resetAt };
+						return {
+							...s,
+							agentError: patchedError,
+							aiTabs: s.aiTabs.map((tab) =>
+								tab.agentError?.timestamp === agentError.timestamp
+									? { ...tab, agentError: patchedError }
+									: tab
+							),
+						};
 					});
+				};
+
+				// A successful opt-in credit redemption reopens the window early.
+				// Never wake a newer retry or a turn cancelled while redemption was pending.
+				if (pausedSession) {
+					void maybeAutoResetCodexUsage(pausedSession, agentError, retryOutageId)
+						.then((reset) => {
+							if (!reset) return;
+							if (!activeRetry && agentError.limitResetAt) patchLimitReset(undefined);
+							if (
+								activeRetry &&
+								getRetryEntry(actualSessionId, activeRetry.tabId) === activeRetry
+							) {
+								retryNow(actualSessionId, activeRetry.tabId);
+							}
+						})
+						.catch(() => {
+							// The service reports its own outcome to the user; a throw here
+							// would only mean the attempt never started.
+						});
 				}
-				if (isLimit && !isSshBacked && window.maestro.agents?.getLimitResetAt) {
+				if (
+					isLimit &&
+					!agentError.limitResetAt &&
+					!isSshBacked &&
+					window.maestro.agents?.getLimitResetAt
+				) {
 					void window.maestro.agents
 						.getLimitResetAt(agentError.agentId)
 						.then((resetAt) => {
 							if (typeof resetAt !== 'number') return;
-							updateSessionWith(actualSessionId, (s) => {
-								// Only patch if THIS error is still the active one (a newer
-								// error would carry a different timestamp).
-								if (s.agentError?.timestamp !== agentError.timestamp) return s;
-								const patchedError: AgentError = { ...s.agentError, limitResetAt: resetAt };
-								return {
-									...s,
-									agentError: patchedError,
-									aiTabs: s.aiTabs.map((tab) =>
-										tab.agentError?.timestamp === agentError.timestamp
-											? { ...tab, agentError: patchedError }
-											: tab
-									),
-								};
-							});
+							patchLimitReset(resetAt);
 						})
 						.catch(() => {
 							// Reset estimate is advisory - swallow so a probe failure never

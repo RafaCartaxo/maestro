@@ -11,7 +11,7 @@
  *    backoff: 30s, 1m, 2m, 4m, 8m, 16m, then 30m repeating forever.
  *
  *  - `'token-exhaustion'` - the account's plan quota is depleted ("usage limit
- *    reached", "quota exceeded", "resets at …"). We POLL until it comes back:
+ *    reached", "quota exceeded", "resets at …"). Local Codex can give an explicit retry clock. Otherwise we poll:
  *    at 15s, then 60s, then once every 15 minutes for as long as the outage
  *    lasts, and exactly on the reset time when the error named one and it lands
  *    sooner than the next probe. A parsed reset is
@@ -457,6 +457,24 @@ function parseZonedResetFromMessage(message: string, now: number): number | unde
 		);
 	if (!match) return undefined;
 
+	return resetClockTime(match, match[4], now);
+}
+
+/** Codex prints a local clock without a zone. Only use it on the host that ran Codex. */
+export function codexRetryAt(error: ClassifiableError, now: number): number | undefined {
+	for (const text of classifiableTexts(error)) {
+		const match =
+			/\btry again at[ \t]+(\d{1,2}):(\d{2})[ \t]*(am|pm)?(?=[ \t]*(?:[.!]|$|["\n]))/i.exec(text);
+		if (!match) continue;
+		const target = resetClockTime(match, Intl.DateTimeFormat().resolvedOptions().timeZone, now);
+		// A second rejection in the advertised minute must not park the turn for a day.
+		if (target !== undefined && target - now < 24 * 60 * 60 * 1000 - 60000)
+			return target + RESET_TIME_BUFFER_MS;
+	}
+	return undefined;
+}
+
+function resetClockTime(match: RegExpExecArray, timeZone: string, now: number): number | undefined {
 	const meridiem = match[3]?.toLowerCase();
 	let hour = Number(match[1]);
 	const minute = match[2] ? Number(match[2]) : 0;
@@ -469,7 +487,6 @@ function parseZonedResetFromMessage(message: string, now: number): number | unde
 		return undefined;
 	}
 
-	const timeZone = match[4];
 	const target = nextZonedOccurrence(hour, minute, timeZone, now);
 	// An unknown zone throws inside Intl; treat it as unparseable rather than
 	// letting a typo'd notice take down the retry scheduler.
@@ -519,7 +536,7 @@ function nextZonedOccurrence(
 		return asUtc - utcMs;
 	};
 
-	const firstOffset = offsetAt(now);
+	const firstOffset = offsetAt(Math.floor(now / 1000) * 1000);
 	if (!Number.isFinite(firstOffset)) return undefined;
 
 	// "Today" as the zone sees it, then the requested wall time on that date.

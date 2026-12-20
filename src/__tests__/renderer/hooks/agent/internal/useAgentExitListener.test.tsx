@@ -528,6 +528,43 @@ describe('useAgentExitListener', () => {
 	// raise a green "success" toast quoting whatever the dying turn printed last,
 	// so the user was told the work was done three times while it had not run.
 	it.each([
+		[
+			'Não consigo auxiliar com esta solicitação referente a sistemas de votação ou infraestrutura eleitoral.',
+			'warning',
+		],
+		['', 'warning'],
+		['OK', 'success'],
+		['A resposta citada foi: Não posso auxiliar com esta solicitação.', 'success'],
+		['Não posso ajudar com isso. Verifiquei os demais itens.', 'success'],
+	])('reports only the current answer (%s)', async (answer, type) => {
+		const tab = createMockAITab({
+			id: 'tab-1',
+			state: 'busy',
+			logs: [
+				{ id: 'old', timestamp: 1, source: 'stdout', text: 'Old answer' },
+				{ id: 'u', timestamp: 2, source: 'user', text: 'Check results' },
+				{ id: 'a', timestamp: 3, source: 'stdout', text: answer },
+			],
+		});
+		const session = createMockSession({
+			id: 'sess-1',
+			aiTabs: [tab],
+			activeTabId: tab.id,
+			state: 'busy',
+			busySource: 'ai',
+		});
+		useSessionStore.setState({ sessions: [session] });
+		useNotificationStore.setState({ toasts: [], history: [] });
+		renderHook(() => useAgentExitListener(makeDeps()));
+		await act(async () => {
+			await handler!('sess-1-ai-tab-1', 0);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		const toast = useNotificationStore.getState().toasts[0];
+		expect(toast.type).toBe(type);
+		expect(toast.message).not.toContain('Old answer');
+	});
+	it.each([
 		['raises no completion toast while a retry is counting down', true, 0],
 		['raises the completion toast once no retry is pending', false, 1],
 	])('%s', async (_name, retryPending, expectedToasts) => {
