@@ -1,0 +1,67 @@
+name: Maestro local packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['integracao/central-106-3']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'RafaCartaxo/maestro'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+            arch: x64
+          - os: macos-15
+            target: mac
+            arch: arm64
+          - os: macos-15
+            target: mac
+            arch: x64
+          - os: ubuntu-22.04
+            target: linux
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build desktop, web and CLI from the checked-in pricing snapshot
+        shell: bash
+        run: |
+          for target in main provenance renderer web-desktop cli maestro-p permission-relay-bridge; do
+            npm run "build:$target"
+          done
+      - if: runner.os != 'Windows'
+        run: .github/scripts/rebuild-and-verify-native.sh ${{ matrix.arch }}
+      - if: runner.os == 'Windows'
+        run: npm run postinstall
+        env:
+          npm_config_build_from_source: 'true'
+      - name: Package without publishing or signing
+        shell: bash
+        run: npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never -c.buildNumber=3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maestro-${{ matrix.target }}-${{ matrix.arch }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.rpm
+            release/*.dmg
+            release/*.zip
+            release/*.exe
