@@ -1290,6 +1290,9 @@ program
 	.requiredOption('--board <path>', 'Local JSON board configuration')
 	.option('--json', 'Print the snapshot as JSON')
 	.option('--serve', 'Serve the read-only dashboard on loopback')
+	.option('--context <group>', 'Read the current handoff for one group')
+	.option('--record <file>', 'Record a delivery on the authoritative board with a version check')
+	.option('--endpoint <file>', 'Reuse a private loopback endpoint with --serve')
 	.action(operations);
 
 program

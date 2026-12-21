@@ -12,7 +12,7 @@ Com um documento configurado, a central recalcula `next` a cada leitura. Uma int
 2. **Confira o que está rodando.** Um Auto Run inativo pode coexistir com trabalho no chat. Se o serviço estiver indisponível, o painel conserva a leitura local e informa que não obteve o estado ao vivo.
 3. **Veja a primeira tarefa aberta.** Expanda o título para ler a descrição e localizar a linha. A quantidade marcada mede itens do documento. O esforço de dois itens pode ser muito diferente.
 4. **Compare o resultado com a evidência.** A presença de um arquivo confirma apenas que ele existe. Confira seu conteúdo e a verificação correspondente. Só considere aceite ou publicação quando houver registro explícito.
-5. **Decida o próximo passo.** Em caso de pausa por erro, confira a mensagem. Se a execução terminou, conserve os resultados parciais, revise o primeiro item aberto e só então inicie outro lote. Se estiver esperando uma decisão, registre a pergunta e o responsável.
+5. **Decida o próximo passo.** Em caso de pausa por erro, confira a mensagem na aba original. Se a execução terminou, conserve os resultados parciais, revise o primeiro item aberto e só então inicie outro lote. Se estiver esperando uma decisão, registre a pergunta e o responsável.
 
 O painel consulta dados a cada minuto quando visível e ao voltar à aba. O botão Atualizar usa um cache de até cinco segundos. A amostra da cota tem horário próprio. Contexto da conversa, cota da conta e custo estimado são medidas diferentes. Não troque de modelo por um percentual isolado.
 
@@ -89,7 +89,93 @@ node dist/cli/maestro-cli.js operations --board .maestro/central.json --json
 node dist/cli/maestro-cli.js operations --board .maestro/central.json --serve
 ```
 
-O servidor escuta somente em 127.0.0.1 e imprime um endereço aleatório. Abra esse endereço com `open-browser <url> --agent <id> --background`. Mantenha a URL privada. Cada inicialização gera um endereço novo. Encerre o processo para encerrar o serviço.
+O servidor escuta somente em 127.0.0.1 e imprime um endereço aleatório. Abra esse endereço com `open-browser <url> --agent <id> --background`. Mantenha a URL privada. Sem arquivo de endereço, cada inicialização gera um endereço novo. Encerre o processo para encerrar o serviço.
+
+## Uma fonte por grupo
+
+Escolha um arquivo individual estável. Conserve nele a entrada completa do exemplo acima. Use caminhos absolutos para documentos e provas. Substitua a entrada correspondente na Central geral pelo vínculo abaixo. O caminho de `source` é relativo ao diretório do painel geral. Um grupo corresponde a um projeto.
+
+```json
+[
+	{
+		"groupId": "id-do-grupo",
+		"source": "projetos/navegacao.json"
+	}
+]
+```
+
+A CLI relê a fonte a cada consulta sem cache. O servidor mantém o cache de cinco segundos. Uma referência não pode apontar para outra referência. Duplicidade, grupo ausente, fonte ilegível ou plano concorrente na referência suspendem a orientação. Confira o grupo e os arquivos indicados e retire a duplicidade. Campos manuais de compatibilidade na referência são ignorados. Painéis manuais independentes continuam válidos e não descobrem vínculos automaticamente. Uma CLI antiga exige os campos manuais completos, por isso migre o leitor primeiro ou mantenha ali um aviso neutro, sem plano nem evidências.
+
+### Início, entrega e retomada
+
+No procedimento de abertura de chat e no playbook, configure a mesma leitura. Troque o grupo e o arquivo pelos do projeto. O campo `context` de cada projeto no JSON completo contém a mesma decisão.
+
+```bash
+node dist/cli/maestro-cli.js operations --board .maestro/central.json --context id-do-grupo --json
+```
+
+Confira `recordId`, `version`, tarefa, tentativa, revisão do checkout, fila, arquivos e efeitos já persistidos. Se o desktop estiver indisponível, a atividade é desconhecida. Uma aba ocupada pode estar em outra tarefa. Em espera de cota, verifique a tentativa na fila antes de qualquer intervenção. Nunca reenvie com base em inatividade. A Central não envia mensagens, inicia testes, aceita ou publica entregas.
+
+O executor autorizado registra a troca de lote ou o resultado no próprio turno, inclusive em chat sem Auto Run. Grave um arquivo privado de entrada com a versão lida e a próxima entrada completa. Exemplo de entrega exclusiva por chat, sem documento.
+
+```json
+{
+	"expected": "substitua-pela-versao-lida",
+	"project": {
+		"groupId": "id-do-grupo",
+		"name": "Painel de QA",
+		"owner": "Editor",
+		"objective": "Conservar o foco",
+		"note": "Teste de teclado concluído",
+		"next": "Solicitar revisão humana",
+		"acceptance": "Foco visível no cartão original",
+		"reviewed": "2026-12-21",
+		"evidence": [],
+		"delivery": {
+			"id": "navegacao-2-t1-resultado",
+			"batch": "navegacao-2",
+			"task": "Restaurar foco",
+			"agent": "Editor",
+			"attempt": 1,
+			"revision": "abc1234",
+			"at": 1797854400000,
+			"stage": "technical",
+			"channel": "chat",
+			"proof": "/projeto/provas/foco.json"
+		}
+	}
+}
+```
+
+```bash
+node dist/cli/maestro-cli.js operations --board .maestro/projetos/navegacao.json --record .maestro/evento.json
+node dist/cli/maestro-cli.js operations --board .maestro/central.json --context id-do-grupo --json
+```
+
+Compare o ID e a versão devolvidos com a releitura. Cada evento tem ID único e hora em milissegundos Unix. O comando bloqueia a fonte durante a escrita, compara a versão da entrada, preserva as entradas anteriores em `previous` e troca o arquivo atomicamente. Uma versão antiga ou ID repetido exige releitura antes de decidir. A versão cobre a entrada, os metadados das evidências e o conteúdo do plano e da prova estruturada até 2 MB. Releia o contexto depois de gravar os resultados e antes de registrar a entrega. Confira separadamente o Git e os efeitos externos. O histórico privado cresce com os eventos. O painel expõe só os IDs anteriores em `records`.
+
+Para um lote com plano, informe `document` e use em `task` o texto integral da primeira caixa aberta, sem o marcador. Atualize o registro ao avançar. Interrupção e decisão humana do documento prevalecem. Com tudo marcado, mantenha a tarefa avaliada. Use `channel` igual a `chat` ou `auto`. Os estados são `planned`, `running`, `quota`, `paused`, `interrupted`, `failed`, `human` e `technical`. Registre impedimentos em `blocker`. Só inclua `acceptedBy` e `publication` quando houver decisões explícitas, cada uma com sua referência. São declarações do executor, sem autenticação externa. Ao trocar de lote, retire as declarações e provas antigas.
+
+O arquivo `proof` resume um resultado do fluxo de QA existente. Use JSON de até 2 MB, sem saída bruta.
+
+```json
+{
+	"groupId": "id-do-grupo",
+	"batch": "navegacao-2",
+	"task": "Restaurar foco",
+	"attempt": 1,
+	"revision": "abc1234",
+	"result": "passed"
+}
+```
+
+A Central compara os cinco campos de identidade. Apenas `passed` indica compatibilidade. `failed` e `skipped` ficam visíveis. Arquivos ausentes, vazios, divergentes ou fora do formato exigem conferência. A compatibilidade não valida o conteúdo do teste nem o aceite. Na página, cada grupo conserva um aviso enquanto o estado não muda. A resolução remove o aviso e uma recorrência volta a anunciá-lo. Essa deduplicação vale durante a vida da página, sem notificações externas.
+
+## Serviço local e recuperação
+
+No Linux com systemd de usuário, execute `npm run build:cli` e depois `scripts/central.sh`. Para abrir em segundo plano use `CENTRAL_AGENT=id-do-agente scripts/central.sh --open`. Para outra Central, defina `CENTRAL_BOARD` e uma unidade `CENTRAL_UNIT` exclusiva. Com uma fonte somente para leitura, use `CENTRAL_ENDPOINT` para guardar o endereço em um arquivo privado do Maestro. O lançador verifica a página e os contextos em `data`. O processo sobrevive ao shell e reinicia em falhas enquanto a sessão do usuário estiver disponível.
+
+O arquivo privado `<painel>.endpoint` guarda a porta e o caminho aleatório para a mesma Central. Não o publique nem registre seu conteúdo em logs. Sem `--endpoint`, a CLI mantém endereços efêmeros. A aba sinaliza falha na próxima consulta e volta a consultar o mesmo endereço quando o serviço retorna. Após encerrar a sessão, execute o lançador novamente. Para substituir uma unidade antiga, aguarde autorização para pará-la e execute o lançador com `--open`. Para porta ocupada ou rotação, confira o processo, pare apenas a unidade correta e mova o arquivo de endereço para um local privado antes da reabertura. Feche a aba antiga após conferir a nova. A CLI recusa endereço de outro painel.
 
 ## Fontes e limites
 
@@ -99,7 +185,7 @@ O servidor escuta somente em 127.0.0.1 e imprime um endereço aleatório. Abra e
 - **Recusas** curtas e isoladas em português ou inglês geram um aviso no chat e interrompem o Auto Run. O log de conclusão do chat registra `outcome`, código de saída, aba, modelo configurado quando disponível e número de eventos de ferramenta observados no turno. Uma resposta classificada como `answered` ainda precisa da conferência das evidências.
 
 - **Plano e evidências** usam o documento e os arquivos declarados. Os exemplos de checkbox em blocos de código são ignorados.
-- **Histórico** mostra até 12 registros por grupo nos últimos 30 dias. As consultas são registros AGENT no mesmo período. Os resumos podem conter dados privados. A central não envia respostas completas ao navegador.
+- **Histórico** mostra até 12 registros por grupo nos últimos 30 dias. As consultas são registros AGENT no mesmo período. A CLI e o navegador mostram tipos de eventos e omitem resumos, mensagens de erro e nomes de abas. O filtro de links e padrões de credenciais é preventivo. Mantenha dados privados fora dos campos de exibição.
 - **Cue** conta os eventos do grupo nos últimos 30 dias entre os 100 mais recentes do ambiente. Não some esses eventos às consultas para estimar entregas.
 - **Cotas** usam as últimas amostras disponíveis, sem expor e-mail ou chave da conta.
 - **Investigação no desktop** pode continuar em Auto Run (Ctrl + Shift + 1), History (Ctrl + Shift + H), Director’s Notes (Ctrl + Shift + O) e Usage Dashboard (Ctrl + Alt + U) nos atalhos padrão do Linux.
