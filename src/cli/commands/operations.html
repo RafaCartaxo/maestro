@@ -234,6 +234,7 @@
 				</div>
 			</header>
 			<div id="fail" role="alert"></div>
+			<div id="alerts" role="alert" class="gold"></div>
 			<nav id="tabs" aria-label="Projetos"></nav>
 			<div class="grid">
 				<div class="stack">
@@ -335,6 +336,37 @@
 					};
 				});
 				const focus = el('focus');
+				const c = p.context;
+				const stages = {
+					planned: 'Planejada',
+					running: 'Em execução',
+					quota: 'Espera de cota',
+					paused: 'Pausa',
+					interrupted: 'Interrompida',
+					failed: 'Falha',
+					technical: 'Conclusão técnica declarada',
+					human: 'Decisão humana',
+				};
+				add(focus, 'div', p.name + ' / ' + c.agent, 'kicker');
+				add(focus, 'h2', c.task);
+				row(focus, c.batch || 'Plano manual', stages[c.stage] || c.stage);
+				row(
+					focus,
+					(c.channel || 'Canal não registrado') + ' · Tentativa ' + (c.attempt ?? '?'),
+					typeof c.at === 'number' ? date(c.at) : c.at
+				);
+				row(focus, 'Revisão', c.revision || 'Não informada');
+				row(focus, c.lastProof || 'Prova', c.proof, c.proof === 'compatível' ? 'good' : 'gold');
+				row(focus, 'Aceite registrado', c.acceptedBy || 'Pendente');
+				row(focus, 'Publicação registrada', c.publication || 'Sem registro');
+				add(
+					focus,
+					'p',
+					c.activity.map((a) => a.agent + ' · ' + a.state).join(' / ') ||
+						(c.offline ? 'Desktop indisponível' : 'Sem atividade ao vivo')
+				);
+				if (c.blocker) add(focus, 'p', stages[c.blocker] || c.blocker, 'gold');
+				add(focus, 'small', c.guard);
 				const recent = p.latestAutoRun;
 				if (recent) {
 					add(focus, 'div', 'Último Auto Run do grupo · ' + date(recent.timestamp), 'dim');
@@ -345,7 +377,7 @@
 						recent.success === false ? 'gold' : 'good'
 					).style.marginBottom = '12px';
 				}
-				add(focus, 'div', p.name + ' / ' + p.owner, 'kicker');
+
 				add(focus, 'h2', p.objective);
 				add(focus, 'p', p.note);
 				const box = add(focus, 'div', null, 'action');
@@ -385,7 +417,7 @@
 						d.dataset.key = p.name + t.line;
 						d.open = opened.has(d.dataset.key);
 						const first = t === tasks.find((x) => !x.done);
-						const label = t.done ? 'Concluída' : first ? 'Primeira aberta' : 'Pendente';
+						const label = t.done ? 'Marcada' : first ? 'Primeira aberta' : 'Pendente';
 						const summary = add(d, 'summary');
 						summary.dataset.key = d.dataset.key;
 						add(summary, 'span', label + '  ·  ', t.done ? 'good' : first ? 'gold' : 'dim');
@@ -673,10 +705,25 @@
 						if (samples.length > 30) samples.pop();
 					}
 					draw();
+					const alerts = el('alerts');
+					const existing = new Map([...alerts.children].map((node) => [node.dataset.group, node]));
+					for (const { groupId, name, context: c } of data.projects) {
+						const issue = [c.blocker, c.offline ? 'Desktop indisponível' : '']
+							.filter(Boolean)
+							.join(' · ');
+						if (!issue) continue;
+						const node = existing.get(groupId) || add(alerts, 'div');
+						node.dataset.group = groupId;
+						const message = [name, c.batch, c.stage, issue].filter(Boolean).join(' · ');
+						if (node.textContent !== message) node.textContent = message;
+						existing.delete(groupId);
+					}
+					for (const node of existing.values()) node.remove();
 					el('fail').textContent = '';
 				} catch {
-					el('fail').textContent =
-						'Falha na consulta. Os dados anteriores podem estar desatualizados.';
+					if (!el('fail').textContent)
+						el('fail').textContent =
+							'Central offline. Dados desatualizados. Reabra pelo lançador se o endereço mudou.';
 				} finally {
 					busy = false;
 				}

@@ -1,7 +1,7 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, lstatSync, writeFileSync, existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { isLinux } from '../../shared/platformDetection';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -28,39 +28,8 @@ import type { DesktopTabEntry } from '../../shared/desktopTabs';
 import type { SessionInfo, UsageStats } from '../../shared/types';
 import { estimateContextUsage } from '../../main/parsers/usage-aggregator';
 import page from './operations.html?raw';
-
-interface ProjectBrief {
-	name: string;
-	groupId: string;
-	owner: string;
-	objective: string;
-	note: string;
-	next: string;
-	reviewed: string;
-	acceptance: string;
-	document?: string;
-	evidence: string[];
-}
-
-function readBoard(path: string): ProjectBrief[] {
-	const projects = JSON.parse(readFileSync(path, 'utf8'));
-	if (
-		!Array.isArray(projects) ||
-		!projects.length ||
-		!projects.every(
-			(p) =>
-				p &&
-				['name', 'groupId', 'owner', 'objective', 'note', 'next', 'reviewed', 'acceptance'].every(
-					(key) => typeof p[key] === 'string' && p[key].trim()
-				) &&
-				(p.document === undefined || typeof p.document === 'string') &&
-				Array.isArray(p.evidence) &&
-				p.evidence.every((file: unknown) => typeof file === 'string')
-		)
-	)
-		throw new Error('Invalid operations board. See docs/central-de-entregas.md.');
-	return projects;
-}
+import { readBoard, inspectProof, recordDelivery } from '../services/operations-board';
+import { redactPrompt } from '../../shared/agent-run/redact';
 
 export function boardTasks(content: string) {
 	const tasks: { done: boolean; text: string; line: number }[] = [];
@@ -210,8 +179,8 @@ function chatActivity(
 	return activity?.filter((tab) => tab.state !== 'idle' || tab.quotaRetryAt || tab.lastReply);
 }
 
-export async function operationsSnapshot(path: string) {
-	const board = readBoard(path);
+export async function operationsSnapshot(path: string, group?: string) {
+	const board = readBoard(path, group);
 	const start = cpuTimes();
 	const temperature = cpuTemperature();
 	const agents = readSessions().filter((a) => board.some((p) => p.groupId === a.groupId));
@@ -330,8 +299,151 @@ export async function operationsSnapshot(path: string) {
 			} else if (tasks?.length) {
 				next = `Todas as ${tasks.length} tarefas estão marcadas. Confira o aceite antes de iniciar outro lote. ${p.acceptance}`;
 			}
+			const team = members.map((a) => {
+				const state = runs.get(a.id);
+				const executions = resources?.executions.filter((execution) => execution.agentId === a.id);
+				const resourceTotals = executions?.length
+					? {
+							rssBytes: executions.reduce((sum, execution) => sum + execution.rssBytes, 0),
+							cpuPercent: executions.every((execution) => execution.cpuPercent !== undefined)
+								? Math.round(
+										100 *
+											executions.reduce((sum, execution) => sum + (execution.cpuPercent ?? 0), 0)
+									) / 100
+								: undefined,
+						}
+					: undefined;
+				return {
+					id: a.id,
+					name: a.name,
+					tabsSampledAt,
+					chat: chatActivity(a, tabs, replies, now),
+					latestCue: cue
+						?.filter((e) => e.sessionId === a.id)
+						.sort((a, b) => b.timestamp - a.timestamp)
+						.map(({ status, timestamp }) => ({ status, timestamp }))[0],
+					nextTurn: firstOpen
+						? resolveTurnSettings(
+								a.toolType,
+								document?.modelHint ?? null,
+								a.customModel,
+								a.customEffort
+							)
+						: undefined,
+					resourceStatus: !resources
+						? 'unavailable'
+						: executions?.length
+							? 'attributed'
+							: 'unattributed',
+					resourceTotals,
+					resources: executions,
+					status:
+						state === undefined
+							? 'Indisponível'
+							: state?.isStopping
+								? 'Encerrando'
+								: state?.errorPaused
+									? 'Pausa por erro'
+									: state?.isRunning
+										? 'Em execução'
+										: 'Inativo',
+					error: state?.errorMessage,
+					task: state?.errorTaskDescription,
+					document: state?.documents?.[state.currentDocumentIndex ?? 0]?.filename,
+					done: state?.completedTasksAcrossAllDocs ?? state?.completedTasks,
+					total: state?.totalTasksAcrossAllDocs ?? state?.totalTasks,
+				};
+			});
+			const d = p.delivery;
+			const proof = d
+				? inspectProof(p.groupId, d)
+				: missingEvidence.length || !evidence.length
+					? 'ausente'
+					: emptyEvidence.length
+						? 'vazia'
+						: 'não verificável';
+			const live = team.flatMap((a) => {
+				const states = (a.chat ?? []).flatMap((t) =>
+					t.quotaRetryAt ? ['cota'] : t.state === 'busy' ? ['chat ativo'] : []
+				);
+				if (a.status !== 'Inativo' && a.status !== 'Indisponível') states.push(a.status);
+				return states.map((state) => ({ agent: a.name, state }));
+			});
+			const offline = !tabs || team.some((a) => a.status === 'Indisponível');
+			const marked = tasks?.some((t) => t.done);
+			const protectedPlan =
+				p.conflict || document?.halt || document?.gate || (document && !tasks?.length);
+			let issue = '';
+			if (protectedPlan) issue = next;
+			else if (d && firstOpen && d.task !== firstOpen.text)
+				issue = 'Conflito entre registro (' + d.task + ') e documento (' + firstOpen.text + ')';
+			else if (d && tasks?.length && !tasks.some((t) => t.text === d.task))
+				issue = 'Tarefa do registro ausente no documento';
+			else if (d?.blocker) issue = d.blocker;
+			else if (d && ['quota', 'paused', 'interrupted', 'failed', 'human'].includes(d.stage))
+				issue = d.stage;
+			else if (live.some((a) => a.state === 'cota')) issue = 'Espera de cota no grupo';
+			else if (live.some((a) => a.state === 'Pausa por erro')) issue = 'Pausa por erro no grupo';
+			else if (d?.stage === 'technical' && firstOpen) issue = 'Conclusão com tarefa aberta';
+			else if (d?.stage === 'technical' || marked || d?.proof) {
+				if (missingEvidence.length) issue = 'Prova ausente';
+				else if (emptyEvidence.length) issue = 'Prova vazia';
+				else if (proof !== 'compatível') issue = 'Prova ' + proof;
+			}
+			if (!protectedPlan) {
+				if (issue && (d || live.length))
+					next =
+						issue + '. Confira a tentativa e os efeitos persistidos antes de retomar. Não reenvie.';
+				else if (live.some((a) => a.state === 'chat ativo' || a.state === 'Em execução'))
+					next =
+						'Há atividade no grupo. Confira o executor e a fila antes de iniciar outra tentativa.';
+				else if (d?.stage === 'running')
+					next =
+						'Tentativa registrada em execução. Confira os efeitos antes de retomar. Não reenvie.';
+				else if (d?.stage === 'technical')
+					next = d.acceptedBy ? p.next : 'Aguarde aceite humano explícito.';
+				else if (marked && !firstOpen && !missingEvidence.length && !emptyEvidence.length)
+					next = 'Prova ' + proof + '. Confira o aceite somente após validar as evidências.';
+			}
+			const context = {
+				groupId: p.groupId,
+				version: p.version,
+				recordId: d?.id,
+				batch: d?.batch ?? (p.document && basename(p.document)),
+				task:
+					firstOpen?.text ??
+					d?.task ??
+					(document
+						? tasks?.length
+							? 'Sem tarefa aberta'
+							: 'Plano indisponível ou sem tarefas'
+						: p.next),
+				line: firstOpen?.line,
+				agent: d?.agent ?? p.owner,
+				attempt: d?.attempt,
+				stage: d?.stage ?? (firstOpen ? 'planned' : 'sem registro'),
+				channel: d?.channel,
+				at: d?.at ?? document?.modified ?? p.reviewed,
+				revision: d?.revision,
+				proof,
+				lastProof: d?.proof
+					? basename(d.proof)
+					: evidence
+							.filter((e) => e.available)
+							.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+							.map((e) => basename(e.file))[0],
+				blocker: issue,
+				offline,
+				activity: live,
+				acceptedBy: d?.acceptedBy,
+				publication: d?.publication,
+				next,
+				guard:
+					'Confira revisão, fila, atividade e efeitos persistidos antes de repetir qualquer ação. A consulta não autoriza reenvio.',
+			};
 			return {
 				...p,
+				context,
 				manualNext: p.next,
 				next,
 				document,
@@ -342,76 +454,82 @@ export async function operationsSnapshot(path: string) {
 				consultations: history.filter((e) => e.type === 'AGENT').length,
 				history: history.slice(0, 12),
 				cue: cue?.length,
-				agents: members.map((a) => {
-					const state = runs.get(a.id);
-					const executions = resources?.executions.filter(
-						(execution) => execution.agentId === a.id
-					);
-					const resourceTotals = executions?.length
-						? {
-								rssBytes: executions.reduce((sum, execution) => sum + execution.rssBytes, 0),
-								cpuPercent: executions.every((execution) => execution.cpuPercent !== undefined)
-									? Math.round(
-											100 *
-												executions.reduce((sum, execution) => sum + (execution.cpuPercent ?? 0), 0)
-										) / 100
-									: undefined,
-							}
-						: undefined;
-					return {
-						id: a.id,
-						name: a.name,
-						tabsSampledAt,
-						chat: chatActivity(a, tabs, replies, now),
-						latestCue: cue
-							?.filter((e) => e.sessionId === a.id)
-							.sort((a, b) => b.timestamp - a.timestamp)
-							.map(({ status, timestamp }) => ({ status, timestamp }))[0],
-						nextTurn: firstOpen
-							? resolveTurnSettings(
-									a.toolType,
-									document?.modelHint ?? null,
-									a.customModel,
-									a.customEffort
-								)
-							: undefined,
-						resourceStatus: !resources
-							? 'unavailable'
-							: executions?.length
-								? 'attributed'
-								: 'unattributed',
-						resourceTotals,
-						resources: executions,
-						status:
-							state === undefined
-								? 'Indisponível'
-								: state?.isStopping
-									? 'Encerrando'
-									: state?.errorPaused
-										? 'Pausa por erro'
-										: state?.isRunning
-											? 'Em execução'
-											: 'Inativo',
-						error: state?.errorMessage,
-						task: state?.errorTaskDescription,
-						document: state?.documents?.[state.currentDocumentIndex ?? 0]?.filename,
-						done: state?.completedTasksAcrossAllDocs ?? state?.completedTasks,
-						total: state?.totalTasksAcrossAllDocs ?? state?.totalTasks,
-					};
-				}),
+				agents: team,
 			};
 		}),
 	};
 }
 
-export async function operations(options: { board: string; serve?: boolean; json?: boolean }) {
+// Keep free-form chat history, tab titles and raw provider errors out of both transports.
+function publicSnapshot(snapshot: Awaited<ReturnType<typeof operationsSnapshot>>) {
+	return {
+		...snapshot,
+		projects: snapshot.projects.map((p) => ({
+			...p,
+			history: p.history.map((h) => ({ ...h, summary: h.type })),
+			latestAutoRun: p.latestAutoRun && {
+				...p.latestAutoRun,
+				summary: 'Registro de execução',
+			},
+			agents: p.agents.map((a) => ({
+				...a,
+				error: undefined,
+				task: undefined,
+				chat: a.chat?.map((t) => ({ ...t, name: undefined })),
+			})),
+		})),
+	};
+}
+
+function output(value: unknown, pretty = false) {
+	return JSON.stringify(
+		value,
+		(_key, v) =>
+			typeof v === 'string'
+				? (redactPrompt(v.replace(/(?:https?|wss?):\/\/[^\s]+/gi, '[link privado]')) ?? '')
+				: v,
+		pretty ? 2 : undefined
+	);
+}
+
+export async function operations(options: {
+	board: string;
+	serve?: boolean;
+	json?: boolean;
+	context?: string;
+	record?: string;
+	endpoint?: string;
+}) {
 	const path = resolveCliPath(options.board);
-	const first = await operationsSnapshot(path);
-	if (!options.serve) {
-		console.log(JSON.stringify(first, null, options.json ? undefined : 2));
+	if (options.record) {
+		if (options.serve || options.context || options.endpoint)
+			throw Error('Use --record separadamente.');
+		console.log(output(recordDelivery(path, resolveCliPath(options.record))));
 		return;
 	}
-	const route = '/' + randomUUID() + '/';
+	if (options.endpoint && !options.serve) throw Error('Use --endpoint com --serve.');
+	if (options.context && options.serve) throw Error('Use --context sem --serve.');
+	const first = await operationsSnapshot(path, options.context);
+	if (!options.serve) {
+		console.log(
+			output(options.context ? first.projects[0].context : publicSnapshot(first), !options.json)
+		);
+		return;
+	}
+	const endpoint = options.endpoint && resolveCliPath(options.endpoint);
+	let route = '/' + randomUUID() + '/';
+	let port = 0;
+	if (endpoint && existsSync(endpoint)) {
+		const stat = lstatSync(endpoint);
+		if (!stat.isFile() || (process.platform !== 'win32' && stat.mode & 0o077))
+			throw Error('Endpoint deve ser arquivo privado.');
+		const saved = JSON.parse(readFileSync(endpoint, 'utf8'));
+		const match = /^http:\/\/127\.0\.0\.1:(\d{1,5})(\/[a-f0-9-]{36}\/)$/.exec(saved.url);
+		if (saved.board !== path || !match || !Number(match[1]) || Number(match[1]) > 65535)
+			throw Error('Endpoint inválido ou de outra Central.');
+		port = Number(match[1]);
+		route = match[2];
+	}
 	let origin = '';
 	let cache = first;
 	let pending: Promise<typeof first> | undefined;
@@ -445,16 +563,22 @@ export async function operations(options: { board: string; serve?: boolean; json
 				});
 				cache = await pending;
 			}
-			res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(cache));
+			res.writeHead(200, { 'Content-Type': 'application/json' }).end(output(publicSnapshot(cache)));
 		} catch {
 			res.writeHead(503).end();
 		}
 	});
-	server.listen(0, '127.0.0.1', () => {
+	server.listen(port, '127.0.0.1', () => {
 		const addr = server.address();
 		if (addr && typeof addr !== 'string') {
 			origin = 'http://127.0.0.1:' + addr.port;
-			console.log(origin + route);
+			if (endpoint) {
+				if (!port)
+					writeFileSync(endpoint, JSON.stringify({ board: path, url: origin + route }), {
+						flag: 'wx',
+						mode: 0o600,
+					});
+			} else console.log(origin + route);
 		}
 	});
 }

@@ -1,8 +1,9 @@
+import { recordDelivery } from '../../../cli/services/operations-board';
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { boardTasks, operationsSnapshot } from '../../../cli/commands/operations';
+import { boardTasks, operations, operationsSnapshot } from '../../../cli/commands/operations';
 
 const { readRuns, connect, queue } = vi.hoisted(() => ({
 	readRuns: vi.fn(),
@@ -69,6 +70,15 @@ describe('operations', () => {
 					},
 				])
 			);
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			try {
+				await operations({ board: file, json: true });
+				const output = log.mock.calls.at(-1)?.[0];
+				expect(JSON.parse(output).projects[0].latestAutoRun.type).toBe('AUTO');
+				expect(output).not.toContain('Previous attempt');
+			} finally {
+				log.mockRestore();
+			}
 			const now = Date.now();
 			const tab = { agentId: 'one', tabId: 'tab', state: 'busy', name: 'Test' };
 			const reply = {
@@ -95,9 +105,15 @@ describe('operations', () => {
 					entries: [{ sessionId: 'one', timestamp: now, status: 'completed', result: 'private' }],
 				},
 			};
+			const commands: string[] = [];
 			const snapshot = async () => {
 				connect.mockImplementationOnce((fn) =>
-					fn({ sendCommand: (_: unknown, type: string) => responses[type] })
+					fn({
+						sendCommand: (request: { type: string }, type: string) => {
+							commands.push(request.type);
+							return responses[type];
+						},
+					})
 				);
 				return (await operationsSnapshot(file)).projects[0].agents[0];
 			};
@@ -127,6 +143,12 @@ describe('operations', () => {
 				},
 			]);
 			expect((await operationsSnapshot(file)).projects[0].agents[0].chat).toBeUndefined();
+			expect([...new Set(commands)]).toEqual([
+				'get_auto_run_state',
+				'list_desktop_sessions',
+				'get_plan_usage',
+				'get_cue_activity',
+			]);
 		} finally {
 			queue.length = 0;
 			rmSync(dir, { recursive: true, force: true });
@@ -201,6 +223,125 @@ describe('operations', () => {
 			expect((await operationsSnapshot(file)).projects[0].next).toContain('Confira o documento');
 			writeFileSync(file, '[]');
 			await expect(operationsSnapshot(file)).rejects.toThrow('Invalid operations board');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('authoritative delivery board', () => {
+	it('resolves the same handoff across chat, retry and rollover without dispatching', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'linked-'));
+		try {
+			const source = join(dir, 'source.json'),
+				board = join(dir, 'general.json'),
+				document = join(dir, 'plan.md'),
+				input = join(dir, 'event.json'),
+				proof = join(dir, 'proof.json');
+			const manual = {
+				groupId: 'fixture',
+				name: 'Demo',
+				owner: 'Author',
+				objective: 'Demo',
+				note: 'Review',
+				next: 'E10',
+				acceptance: 'Review',
+				reviewed: 'Today',
+				evidence: [],
+			};
+			const other = { ...manual, groupId: 'independent' };
+			writeFileSync(document, '- [ ] E22.1');
+			writeFileSync(source, JSON.stringify([{ ...manual, document }]));
+			writeFileSync(board, JSON.stringify([manual, other]));
+			const current = async (path = board) =>
+				(await operationsSnapshot(path, 'fixture')).projects[0];
+			expect((await current()).next).toBe('E10');
+			expect((await current(source)).context.task).toBe('E22.1');
+			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source }, other]));
+			expect((await current()).context).toEqual((await current(source)).context);
+			const delivery = {
+				batch: 'E23',
+				task: 'E23.1',
+				agent: 'Author',
+				attempt: 1,
+				revision: 'rev1',
+				channel: 'chat',
+				at: Date.now(),
+				proof,
+			};
+			const stale = (await current()).version;
+			writeFileSync(
+				input,
+				JSON.stringify({
+					expected: stale,
+					project: { ...manual, delivery: { ...delivery, id: 'stale', stage: 'planned' } },
+				})
+			);
+			writeFileSync(document, '- [x] E22.1');
+			expect(() => recordDelivery(source, input)).toThrow(/versão divergente/);
+			expect((await current()).context).toMatchObject({
+				task: 'Sem tarefa aberta',
+				blocker: 'Prova ausente',
+			});
+			expect((await current()).version).not.toBe(stale);
+			const update = async (stage: string, attempt = 1) => {
+				const expected = (await current()).version;
+				writeFileSync(
+					input,
+					JSON.stringify({
+						expected,
+						project: {
+							...manual,
+							next: 'Review',
+							delivery: { ...delivery, id: stage, stage, attempt },
+						},
+					})
+				);
+				recordDelivery(source, input);
+				expect(() => recordDelivery(source, input)).toThrow(/repetido/);
+				const p = await current();
+				expect(p.context).toEqual((await current(source)).context);
+				expect(p.latestAutoRun).toBeUndefined();
+				return p;
+			};
+			for (const stage of ['interrupted', 'quota', 'paused', 'failed', 'human']) {
+				const p = await update(stage);
+				expect(p.context).toMatchObject({
+					stage,
+					blocker: stage,
+					channel: 'chat',
+					task: 'E23.1',
+					offline: true,
+				});
+				expect(p.next).toContain('Não reenvie');
+			}
+			const resumed = await update('running', 2);
+			expect(resumed.records).toEqual(['interrupted', 'quota', 'paused', 'failed', 'human']);
+			expect(resumed.context.attempt).toBe(2);
+			expect((await update('technical', 2)).context.proof).toBe('ausente');
+			const result = { ...delivery, groupId: 'fixture', attempt: 2, result: 'passed' };
+			for (const [raw, status] of [
+				[' ', 'vazia'],
+				['not json', 'não verificável'],
+				[JSON.stringify({ ...result, result: 'skipped' }), 'teste pulado'],
+				[JSON.stringify({ ...result, revision: 'rev2' }), 'incompatível'],
+				[JSON.stringify({ ...result, groupId: 'other' }), 'incompatível'],
+				[JSON.stringify({ ...result, result: 'failed' }), 'falhou'],
+				[JSON.stringify(result), 'compatível'],
+			]) {
+				writeFileSync(proof, raw);
+				const p = await current();
+				expect(p.context.proof).toBe(status);
+				expect(p.context.acceptedBy).toBeUndefined();
+				expect(p.context.publication).toBeUndefined();
+			}
+			expect((await current()).next).toContain('Aguarde aceite');
+			writeFileSync(source, JSON.stringify([manual, manual]));
+			expect((await current()).conflict).toContain('duplicado');
+			expect((await current()).next).not.toContain('E10');
+			writeFileSync(source, 'invalid');
+			expect((await current()).conflict).toContain('indisponível');
+			expect((await operationsSnapshot(board)).projects[1].next).toBe('E10');
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

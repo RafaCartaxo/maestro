@@ -451,7 +451,7 @@ Linux:   $XDG_CONFIG_HOME/Maestro/ (or ~/.config/Maestro/)
 
 ### Auto Run monitoring
 
-Use `operations --board <file> --json` for a read-only project snapshot or `--serve` for the local dashboard. See [Central de entregas](../central-de-entregas.md) for the configuration, coverage and handoff procedure.
+Use `operations --board <file> --json` for a read-only project snapshot or `--serve` for the local dashboard. Use `--context <group>` for handoff and `--record <file>` only on the authoritative board for explicit delivery updates. See [Central de entregas](../central-de-entregas.md) for the configuration, coverage and handoff procedure.
 
 `auto-run-status -a <agent> --json` returns live progress and pause details. When idle, `recent` lists up to five local AUTO summaries for that agent, newest first. These can span multiple runs. Use `director-notes history --filter auto` for full entries. Desktop task reports distinguish requested settings from provider-confirmed usage.
 
