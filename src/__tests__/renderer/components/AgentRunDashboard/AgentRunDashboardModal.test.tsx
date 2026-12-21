@@ -255,6 +255,37 @@ beforeEach(() => {
 });
 
 describe('AgentRunDashboardModal', () => {
+	it('addresses the exact held item from the overview', async () => {
+		const controlQueue = vi.fn().mockResolvedValue({ success: true });
+		Object.assign(window.maestro.agentRun, { controlQueue });
+		useSessionStore.setState({
+			sessions: [
+				createMockSession({
+					id: 's',
+					executionQueue: [
+						{
+							id: 'q',
+							type: 'message',
+							text: 'Check quota',
+							tabId: 't',
+							timestamp: 100,
+							retrySchedule: { reason: 'token-exhaustion', attempt: 2, at: 500 },
+						},
+					],
+				}),
+			],
+		});
+		try {
+			renderModal(vi.fn(), true);
+			expect(await screen.findByText(/Limit reached.*Retry 3/)).toBeInTheDocument();
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel retry' }));
+			expect(await screen.findByText('Removed from queue')).toBeInTheDocument();
+			expect(controlQueue).toHaveBeenCalledWith('s', 'q', 'remove');
+		} finally {
+			useSessionStore.setState({ sessions: [] });
+			Reflect.deleteProperty(window.maestro.agentRun, 'controlQueue');
+		}
+	});
 	it('keeps a paused document, busy chat and Cue queue separate and jumps to the right tab', async () => {
 		const session = createMockSession({
 			id: 's',

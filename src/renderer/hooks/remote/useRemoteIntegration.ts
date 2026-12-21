@@ -1,3 +1,4 @@
+import { cancelQueuedRetry, getRetryEntry, retryNow } from '../../stores/retryStore';
 import { dispatchToastClickAction } from '../../services/toastClickActions';
 import { jumpToAgent } from '../../services/agentNavigation';
 import { startNotificationHistorySync } from '../../stores/notificationStore';
@@ -1098,7 +1099,8 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 				_inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 			) => {
 				const reply = (result: {
 					success: boolean;
@@ -1169,6 +1171,7 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 						images,
 					});
 
+					if (dispatchCallback) queuedItem.dispatchCallback = true;
 					// Position is deterministic from the snapshot we already read: the item
 					// is appended to the tail, so it lands at length+1 (1-based). Computing
 					// it here (not inside the state updater) keeps the returned position
@@ -1223,6 +1226,9 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 							...(item.commandArgs !== undefined ? { commandArgs: item.commandArgs } : {}),
 							...(item.tabName !== undefined ? { tabName: item.tabName } : {}),
 							...(item.paused !== undefined ? { paused: item.paused } : {}),
+							...(item.quotaRetryAt ? { quotaRetryAt: item.quotaRetryAt } : {}),
+							...(item.retrySchedule ? { retrySchedule: item.retrySchedule } : {}),
+							...(item.dispatchCallback ? { dispatchCallback: true } : {}),
 						})),
 					}));
 					window.maestro.process.sendRemoteListQueueResponse(responseChannel, {
@@ -1243,13 +1249,37 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 		// Handle remote "remove queue item" from the CLI (`queue remove`). Drops the
 		// item by id from the authoritative queue, exactly like the UI trash action.
 		const unsubscribeRemoveQueueItem = window.maestro.process.onRemoteRemoveQueueItem(
-			(sessionId: string, itemId: string, responseChannel: string) => {
+			(sessionId: string, itemId: string, responseChannel: string, action?: 'retry') => {
 				try {
 					// Determine the outcome from the current store snapshot, then mutate.
 					// Keeps the returned `removed` independent of update timing.
 					const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId);
-					const removed = !!session?.executionQueue?.some((i) => i.id === itemId);
-					if (removed) {
+					const item = session?.executionQueue?.find((i) => i.id === itemId);
+					if (action === 'retry') {
+						const entry = item && getRetryEntry(sessionId, item.tabId);
+						const ready = entry?.status === 'scheduled' && entry.heldItemId === itemId;
+						const restored =
+							!entry &&
+							!!item?.retrySchedule &&
+							!item.paused &&
+							!item.waitingForConnection &&
+							session?.state === 'idle';
+						if (restored)
+							updateSessionWith(sessionId, (s) => ({
+								...s,
+								executionQueue: s.executionQueue.map((q) =>
+									q.id === itemId ? { ...q, retrySchedule: undefined, quotaRetryAt: undefined } : q
+								),
+							}));
+						if (ready) retryNow(sessionId, entry.tabId);
+						window.maestro.process.sendRemoteRemoveQueueItemResponse(responseChannel, {
+							success: ready || restored,
+							removed: ready || restored,
+						});
+						return;
+					}
+					const removed = !!item;
+					if (removed && !cancelQueuedRetry(sessionId, itemId)) {
 						updateSessionWith(sessionId, (s) => ({
 							...s,
 							executionQueue: s.executionQueue.filter((i) => i.id !== itemId),

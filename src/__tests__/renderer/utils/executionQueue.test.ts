@@ -32,6 +32,32 @@ function tabItem(id: string, tabId: string): QueuedItem {
 }
 
 describe('executionQueue helpers', () => {
+	it('does not drain a restored retry or bypass it before its deadline', () => {
+		const queue: QueuedItem[] = [
+			{ ...item('held'), quotaRetryAt: Date.now() + 60000 },
+			item('later'),
+		];
+		expect(takeNextRunnableQueueItem(queue)).toEqual({ item: null, remaining: queue });
+		queue[0].quotaRetryAt = Date.now() - 1;
+		expect(nextRunnableQueueItem(queue)?.id).toBe('held');
+	});
+	it('combines only consecutive callbacks for one tab at dispatch', () => {
+		const a = { ...item('qa'), dispatchCallback: true };
+		const b = { ...item('automation'), dispatchCallback: true };
+		for (const boundary of [
+			item('user'),
+			{ ...b, paused: true },
+			{ ...b, tabId: 'other' },
+			{ ...b, quotaRetryAt: 123 },
+		]) {
+			const queue = [a, b, boundary, a];
+			const result = takeNextRunnableQueueItem(queue);
+			expect(result.item?.text).toBe('qa\n\nautomation');
+			expect(nextRunnableQueueItem(queue)).toEqual(result.item);
+			expect(result.remaining).toEqual([boundary, a]);
+			expect(queue).toHaveLength(4);
+		}
+	});
 	it('isRunnableQueueItem treats user and connection holds as non-runnable', () => {
 		expect(isRunnableQueueItem(item('a'))).toBe(true);
 		expect(isRunnableQueueItem(item('b', true))).toBe(false);

@@ -615,7 +615,8 @@ export type EnqueueCommandCallback = (
 	inputMode?: 'ai' | 'terminal',
 	tabId?: string,
 	images?: string[],
-	background?: boolean
+	background?: boolean,
+	dispatchCallback?: boolean
 ) => Promise<EnqueueCommandResult>;
 /**
  * A single queued item, mirrored from the renderer's executionQueue for CLI

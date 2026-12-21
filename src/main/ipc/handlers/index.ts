@@ -407,6 +407,7 @@ export function registerAllHandlers(deps: HandlerDependencies): void {
 	registerContextTimelineHandlers();
 	// Register AgentRun control-plane handlers (neutral run/campaign ledger)
 	registerAgentRunHandlers({
+		getMainWindow: deps.getMainWindow,
 		getProcessManager: deps.getProcessManager,
 		settingsStore: deps.settingsStore,
 	});

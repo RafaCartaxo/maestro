@@ -10,6 +10,7 @@
  * Reads from: sessionStore (setSessions, setActiveSessionId)
  */
 
+import { cancelQueuedRetry } from '../../stores/retryStore';
 import { useCallback } from 'react';
 import type { QueuedItem, QueuedItemEditPatch } from '../../types';
 import { aiTabFocusFields } from '../../utils/tabHelpers';
@@ -61,6 +62,7 @@ export function useQueueHandlers({
 	const { setSessions, setActiveSessionId } = useSessionStore.getState();
 
 	const handleRemoveQueueItem = useCallback((sessionId: string, itemId: string) => {
+		if (cancelQueuedRetry(sessionId, itemId)) return;
 		setSessions((prev) =>
 			prev.map((s) => {
 				if (s.id !== sessionId) return s;

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AgentRun } from '../../../shared/agent-run';
 import { isLimitError, type AgentError } from '../../../shared/types';
 import type { Theme } from '../../types';
@@ -19,6 +20,8 @@ interface WorkRow {
 	status: string;
 	time?: number;
 	count?: number;
+	queueItemId?: string;
+	canRetry?: boolean;
 }
 
 export function RunOverview({
@@ -34,6 +37,31 @@ export function RunOverview({
 	previousVisit: number;
 	onNavigateToSession?: (sessionId: string, tabId?: string) => void;
 }) {
+	const [pending, setPending] = useState<string>();
+	const [notice, setNotice] = useState('');
+	async function control(row: WorkRow, action: 'retry' | 'remove') {
+		if (!row.sessionId || !row.queueItemId || pending) return;
+		setPending(row.key);
+		setNotice('');
+		try {
+			const result = await window.maestro.agentRun.controlQueue(
+				row.sessionId,
+				row.queueItemId,
+				action
+			);
+			setNotice(
+				result.success
+					? action === 'retry'
+						? 'Retry requested'
+						: 'Removed from queue'
+					: (result.error ?? 'Queue changed. Check the agent.')
+			);
+		} catch {
+			setNotice('Could not verify the action. Check the desktop queue.');
+		} finally {
+			setPending(undefined);
+		}
+	}
 	const sessions = useSessionStore((s) => s.sessions);
 	const batches = useBatchStore((s) => s.batchRunStates);
 	const autoResume = useSettingsStore((s) => s.autoResumeOnLimit);
@@ -179,14 +207,26 @@ export function RunOverview({
 				sessionId,
 				agent,
 				tabId: item.tabId,
-				origin: 'Chat',
+				origin: item.dispatchCallback ? 'Dispatch callback' : 'Chat',
+				queueItemId: item.retrySchedule || item.dispatchCallback ? item.id : undefined,
+				canRetry: !!item.retrySchedule,
 				time: item.timestamp,
 				detail: summarize(item.text ?? item.command, item.tabName ?? 'Queued item'),
-				status: item.paused
-					? 'On hold'
-					: item.waitingForConnection
-						? 'Waiting for connection'
-						: 'Queued',
+				status: item.retrySchedule
+					? [
+							item.retrySchedule.reason === 'token-exhaustion'
+								? 'Limit reached'
+								: 'Provider unavailable',
+							'Retry ' +
+								(item.retrySchedule.attempt + 1) +
+								' · ' +
+								formatTime(item.retrySchedule.at),
+						].join(' · ')
+					: item.paused
+						? 'On hold'
+						: item.waitingForConnection
+							? 'Waiting for connection'
+							: 'Queued',
 			});
 		}
 	}
@@ -278,6 +318,7 @@ export function RunOverview({
 	const { colors } = theme;
 	return (
 		<main className="min-h-48 flex-1 overflow-y-auto p-3 sm:p-5">
+			{notice && <p role="status">{notice}</p>}
 			{previousVisit > 0 && updates.length > 0 && (
 				<p className="mb-3 text-xs" style={{ color: colors.textDim }}>
 					Since {formatTime(previousVisit)} on this device · {updates.length} recent chat / Cue
@@ -348,6 +389,28 @@ export function RunOverview({
 											{row.status}
 											{row.time ? ' · ' + formatTime(row.time) : ''}
 										</p>
+										{row.queueItemId && (
+											<div className="mt-2 flex flex-wrap gap-2">
+												{row.canRetry && (
+													<button
+														type="button"
+														disabled={!!pending}
+														className="rounded border px-3 py-2"
+														onClick={() => void control(row, 'retry')}
+													>
+														Try now
+													</button>
+												)}
+												<button
+													type="button"
+													disabled={!!pending}
+													className="rounded border px-3 py-2"
+													onClick={() => void control(row, 'remove')}
+												>
+													{row.canRetry ? 'Cancel retry' : 'Mark reviewed'}
+												</button>
+											</div>
+										)}
 									</article>
 								))}
 							</div>

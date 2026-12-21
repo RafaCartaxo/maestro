@@ -43,7 +43,7 @@ import {
 } from '../../../../shared/agentInstall';
 import { useOwnedSessionGate, useOwnedSideEffectGate } from './useOwnedSessionGate';
 import {
-	localCodexRetryAt,
+	providerQuotaRetryAt,
 	retryNow,
 	scheduleRetryForError,
 	getRetryEntry,
@@ -265,7 +265,7 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 			if (activeRetry && activeRetry === previousRetry) return;
 			if (!willAutoRetry && isLimit) {
 				// Auto-Resume also owns batch failures and turns without a replay snapshot.
-				agentError.limitResetAt = localCodexRetryAt(actualSessionId, agentError, Date.now());
+				agentError.limitResetAt = providerQuotaRetryAt(actualSessionId, agentError, Date.now());
 			}
 			const isFirstOutageFailure = activeRetry?.attempt === 0;
 			const retryOutageId = activeRetry?.outageId;

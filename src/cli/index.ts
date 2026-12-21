@@ -18,7 +18,7 @@ import { send } from './commands/send';
 import { dispatch } from './commands/dispatch';
 import { shellRead, shellStop, DEFAULT_SHELL_WAIT_SECONDS } from './commands/shell';
 import { ask } from './commands/ask';
-import { queueList, queueRemove } from './commands/queue';
+import { queueList, queueRemove, queueRetry } from './commands/queue';
 import {
 	snoozeDismiss,
 	snoozeHistory,
@@ -665,6 +665,11 @@ queue
 	.description('Remove a queued item by its id (from dispatch --queue output or queue list)')
 	.option('-a, --agent <id>', 'Agent whose queue the item belongs to (required)')
 	.action(queueRemove);
+queue
+	.command('retry <item-id>')
+	.description('Try a scheduled resend now, only if this exact item is held')
+	.requiredOption('-a, --agent <id>', 'Agent whose queue holds the retry')
+	.action(queueRetry);
 
 // Window commands - the CLI half of the Left Bar's "Move to Window" menus (on an
 // agent and on a group) and the matching Cmd+K commands. Answered by the primary

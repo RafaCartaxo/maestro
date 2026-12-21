@@ -1,3 +1,4 @@
+import { cancelQueuedRetry } from './stores/retryStore';
 import React, {
 	useState,
 	useEffect,
@@ -1787,6 +1788,7 @@ function MaestroConsoleInner() {
 	useCapabilitiesPriming();
 
 	const handleRemoveQueuedItem = useCallback((itemId: string) => {
+		if (cancelQueuedRetry(activeSessionIdRef.current, itemId)) return;
 		updateSessionWith(activeSessionIdRef.current, (s) => ({
 			...s,
 			executionQueue: s.executionQueue.filter((item) => item.id !== itemId),

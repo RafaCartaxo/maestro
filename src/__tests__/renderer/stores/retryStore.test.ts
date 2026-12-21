@@ -17,6 +17,7 @@ import {
 	noteDispatch,
 	retryNow,
 	cancelRetry,
+	cancelQueuedRetry,
 	clearRetryIfSettled,
 	noteRetryProgress,
 	failInFlightRetry,
@@ -1569,6 +1570,38 @@ describe('provider change during an outage', () => {
 // Token exhaustion spins until the quota comes back
 // ============================================================================
 
+describe('Claude quota clock', () => {
+	it('stops only the selected held message and never replays it', async () => {
+		setupSession('s1', 't1');
+		seedSnapshot('s1', 't1');
+		scheduleRetryForError('s1', 't1', quota());
+		expect(cancelQueuedRetry('s1', 'other')).toBe(false);
+		expect(cancelQueuedRetry('s1', 'item-1')).toBe(true);
+		expect(hasPendingRetry('s1', 't1')).toBe(false);
+		expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(3600000);
+		expect(processQueuedItem).not.toHaveBeenCalled();
+	});
+	it('waits for the Recife reset before sending once', async () => {
+		const start = Date.parse('2026-12-21T15:44:09Z');
+		const deadline = Date.parse('2026-12-21T17:00:05Z');
+		vi.setSystemTime(start);
+		setupSession('s1', 't1');
+		seedSnapshot('s1', 't1');
+		const error = {
+			...quota(),
+			message: "You've hit your 5-hour limit · resets 2pm (America/Recife)",
+		};
+		scheduleRetryForError('s1', 't1', error);
+		scheduleRetryForError('s1', 't1', error);
+		expect(getRetryEntry('s1', 't1')?.nextRetryAt).toBe(deadline);
+		await vi.advanceTimersByTimeAsync(deadline - start - 1);
+		expect(processQueuedItem).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(processQueuedItem).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('local Codex quota clock', () => {
 	const error = new CodexOutputParser().detectErrorFromLine(
 		JSON.stringify({
@@ -1617,9 +1650,10 @@ describe('local Codex quota clock', () => {
 });
 
 describe('token-exhaustion outage - spin, not sleep', () => {
-	/** The real Claude notice, with an authoritative reset five hours out. */
+	/** Providers without an authoritative clock still poll. */
 	function quotaWithReset(resetInMs: number) {
 		return err({
+			agentId: 'gemini-cli',
 			message: "You've hit your session limit · resets 8pm (America/Chicago)",
 			parsedJson: {
 				error: 'rate_limit',

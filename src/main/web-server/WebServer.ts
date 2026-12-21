@@ -711,7 +711,15 @@ export class WebServer {
 		command: string,
 		tabId?: string
 	): ReturnType<CallbackRegistry['enqueueCommand']> {
-		return this.callbackRegistry.enqueueCommand(sessionId, command, 'ai', tabId, undefined, true);
+		return this.callbackRegistry.enqueueCommand(
+			sessionId,
+			command,
+			'ai',
+			tabId,
+			undefined,
+			true,
+			command.startsWith('[Maestro dispatch callback]\nYour dispatch to ') || undefined
+		);
 	}
 
 	setListQueueCallback(callback: ListQueueCallback): void {

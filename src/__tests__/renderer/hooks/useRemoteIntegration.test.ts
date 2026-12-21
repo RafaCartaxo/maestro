@@ -148,14 +148,15 @@ describe('useRemoteIntegration', () => {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 		  ) => void)
 		| undefined;
 	let onRemoteListQueueHandler:
 		| ((sessionId: string | undefined, responseChannel: string) => void)
 		| undefined;
 	let onRemoteRemoveQueueItemHandler:
-		| ((sessionId: string, itemId: string, responseChannel: string) => void)
+		| ((sessionId: string, itemId: string, responseChannel: string, action?: 'retry') => void)
 		| undefined;
 	let onRemoteSetSettingHandler:
 		| ((key: string, value: unknown, responseChannel: string) => void | Promise<void>)
@@ -1757,6 +1758,21 @@ describe('useRemoteIntegration', () => {
 					],
 				})
 			);
+		});
+
+		it('refuses a stale retry without removing an ordinary prompt', () => {
+			const session = createMockSession({
+				id: 's',
+				executionQueue: [{ id: 'q', type: 'message', tabId: 't', text: 'later', timestamp: 1 }],
+			});
+			useSessionStore.setState({ sessions: [session] });
+			renderHook(() => useRemoteIntegration(createDeps({ sessions: [session] })));
+			act(() => onRemoteRemoveQueueItemHandler?.('s', 'q', 'response', 'retry'));
+			expect(mockProcess.sendRemoteRemoveQueueItemResponse).toHaveBeenCalledWith('response', {
+				success: false,
+				removed: false,
+			});
+			expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(1);
 		});
 
 		it('removes a queued item by id and acks removed:true', () => {

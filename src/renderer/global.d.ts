@@ -856,7 +856,8 @@ interface MaestroAPI {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 			) => void
 		) => () => void;
 		sendRemoteEnqueueCommandResponse: (
@@ -882,7 +883,12 @@ interface MaestroAPI {
 			result: { success: boolean; queues: unknown[]; error?: string }
 		) => void;
 		onRemoteRemoveQueueItem: (
-			callback: (sessionId: string, itemId: string, responseChannel: string) => void
+			callback: (
+				sessionId: string,
+				itemId: string,
+				responseChannel: string,
+				action?: 'retry'
+			) => void
 		) => () => void;
 		sendRemoteRemoveQueueItemResponse: (
 			responseChannel: string,
