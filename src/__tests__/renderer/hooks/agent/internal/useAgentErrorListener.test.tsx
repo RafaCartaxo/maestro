@@ -488,6 +488,7 @@ describe('useAgentErrorListener', () => {
 		const markers = updated.aiTabs[0].logs.filter((l) => l.retryOutageId);
 		expect(markers).toHaveLength(1);
 		expect(markers[0].source).toBe('system');
+		expect(markers[0].recoveryAction).toBeUndefined();
 		expect(markers[0].retryOutageId).toBe(entry?.outageId);
 		expect(updated.aiTabs[0].logs.some((l) => l.source === 'error')).toBe(false);
 

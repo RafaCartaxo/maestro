@@ -348,8 +348,8 @@ export function useAgentErrorListener(deps: UseAgentErrorListenerDeps): void {
 					// RetryStatusCard (driven by retryStore) showing attempt count,
 					// elapsed time, next-retry countdown, and Try now / Stop controls, and
 					// the early return below keeps the session out of the paused/error
-					// state so this stash stays dormant.
-					const stashLimitPrompt = isLimit && !!lastUserPrompt && !!targetTab;
+					// state. Only one recovery path may own the prompt.
+					const stashLimitPrompt = isLimit && !willAutoRetry && !!lastUserPrompt && !!targetTab;
 					const errorLogEntry: LogEntry = {
 						id: generateId(),
 						timestamp: agentError.timestamp,

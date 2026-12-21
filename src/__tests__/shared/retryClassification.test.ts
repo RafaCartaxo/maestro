@@ -292,6 +292,10 @@ describe('tokenExhaustionResetAt', () => {
 		// 2026-08-22T17:22:00Z = 12:22pm America/Chicago (CDT, UTC-5).
 		const noon = Date.UTC(2026, 7, 22, 17, 22);
 
+		it('does not roll the current reset minute forward a day', () => {
+			const e = err({ message: 'Limit reached · resets 2pm (America/Recife)' });
+			expect(tokenExhaustionResetAt(e, Date.parse('2026-12-21T17:00:10Z'))).toBeUndefined();
+		});
 		it('resolves a same-day reset that is still ahead', () => {
 			const e = err({
 				message: "You've hit your session limit · resets 2:40pm (America/Chicago)",

@@ -1308,7 +1308,18 @@ export function cancelRetry(sessionId: string, tabId: string): void {
 	if (failedTabError) {
 		updateSessionWith(sessionId, (s) => ({
 			...s,
-			agentError: failedTabError,
+			agentError: { ...failedTabError, autoRetryStopped: true },
+			aiTabs: s.aiTabs.map((tab) =>
+				tab.id === tabId
+					? {
+							...tab,
+							agentError: { ...failedTabError, autoRetryStopped: true },
+							logs: tab.logs.map((log) =>
+								log.retryOutageId === entry.outageId ? { ...log, recoveryAction: undefined } : log
+							),
+						}
+					: tab
+			),
 			agentErrorTabId: tabId,
 			agentErrorPaused: true,
 			state: 'error',

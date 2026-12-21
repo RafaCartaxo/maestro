@@ -813,6 +813,8 @@ export interface AgentError {
 	 * undefined when the reset time is unknown (probe on the fixed interval instead).
 	 */
 	limitResetAt?: number;
+	/** A user stopped this specific retry. A later outage gets a fresh error. */
+	autoRetryStopped?: boolean;
 
 	/**
 	 * Number of resume attempts made for this paused agent so far. Used for

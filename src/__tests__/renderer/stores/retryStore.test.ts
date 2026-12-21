@@ -1503,6 +1503,8 @@ describe('queue durability across an outage', () => {
 		const session = useSessionStore.getState().sessions[0];
 		expect(session.state).toBe('error');
 		expect(session.agentErrorTabId).toBe('t1');
+		expect(session.agentError?.autoRetryStopped).toBe(true);
+		expect(session.aiTabs[0].agentError?.autoRetryStopped).toBe(true);
 		expect(sessionQueue()).toEqual(['item-2']);
 	});
 });

@@ -77,6 +77,7 @@ export function RunOverview({
 	const byId = new Map(sessions.map((s) => [s.id, s]));
 	function reason(error?: AgentError, mirrored = false) {
 		if (!error) return 'Paused';
+		if (error.autoRetryStopped) return 'Retry cancelled · Manual resume only';
 		if (!isLimitError(error)) return summarize(error.message, error.type);
 		return [
 			'Limit reached',

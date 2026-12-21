@@ -516,6 +516,45 @@ describe('runAutoResumeTick', () => {
 		expect(countAtResume).toBe(3);
 	});
 
+	it.each(['claude-code', 'codex'] as const)(
+		'respects a stopped %s retry after restore',
+		async (agentId) => {
+			const session = makeLimitPausedSession({
+				toolType: agentId,
+				agentError: makeLimitError({ agentId, autoRetryStopped: true }),
+			});
+			setSessions([JSON.parse(JSON.stringify(session))]);
+			await runAutoResumeTick(new Set(), vi.fn());
+			await flush();
+			expect(useSessionStore.getState().sessions[0].agentErrorPaused).toBe(true);
+			expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+		}
+	);
+	it('does not revive a captured prompt from an older desktop retry card', async () => {
+		claudeSnapshotMap = { '/home/.claude': makeSnapshot(10, 10) };
+		setSessions([
+			makeLimitPausedSession({
+				aiTabs: [
+					createMockAITab({
+						id: 'tab-1',
+						logs: [
+							{
+								id: 'old',
+								timestamp: 1000,
+								source: 'system',
+								text: 'Limit',
+								retryOutageId: 'old-outage',
+								recoveryAction: { lastUserPrompt: 'Do not replay', tabId: 'tab-1' },
+							},
+						],
+					}),
+				],
+			}),
+		]);
+		await runAutoResumeTick(new Set(), vi.fn());
+		await flush();
+		expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+	});
 	it('never queues a captured prompt from an earlier structured error', async () => {
 		const error = makeLimitError();
 		setSessions([
