@@ -273,7 +273,13 @@ export function createBrowserTabRemoteApi() {
 		 */
 		sendRemoteNewAITabWithPromptResponse: (
 			responseChannel: string,
-			result: { success: boolean; tabId?: string; queued?: boolean; error?: string }
+			result: {
+				success: boolean;
+				messageId?: string;
+				tabId?: string;
+				queued?: boolean;
+				error?: string;
+			}
 		): void => {
 			ipcRenderer.send(responseChannel, result);
 		},

@@ -21,6 +21,7 @@ import {
 	visibleAiTabs,
 } from '../../utils/tabHelpers';
 import { logger } from '../../utils/logger';
+import { generateId } from '../../utils/ids';
 import { buildQueuedMessageItem } from '../../services/queuedPrompt';
 import { runCrossAgentAsk } from '../../services/crossAgentAsk';
 import { runRemoteSideQuestion } from '../../services/sideQuestion';
@@ -694,6 +695,7 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 				const ack = (result: {
 					success: boolean;
 					tabId?: string;
+					messageId?: string;
 					queued?: boolean;
 					error?: string;
 				}) => window.maestro.process.sendRemoteNewAITabWithPromptResponse(responseChannel, result);
@@ -742,16 +744,17 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 					ack({ success: false, error: 'Could not create a new AI tab' });
 					return;
 				}
+				const messageId = generateId();
 				// Pass the new tab id explicitly so the renderer writes into the tab
 				// we just created - without it, useRemoteHandlers would fall back to
 				// activeTabId, which is correct here but would race in any future
 				// caller that doesn't atomically setActiveSessionId.
 				window.dispatchEvent(
 					new CustomEvent('maestro:remoteCommand', {
-						detail: { sessionId, command: prompt, inputMode: 'ai', tabId: createdTabId },
+						detail: { sessionId, command: prompt, inputMode: 'ai', tabId: createdTabId, messageId },
 					})
 				);
-				ack({ success: true, tabId: createdTabId });
+				ack({ success: true, tabId: createdTabId, messageId });
 			}
 		);
 
@@ -1147,15 +1150,24 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 						(item) => item.tabId === resolvedTabId
 					);
 					if (targetTab.state !== 'busy' && !lineForTab) {
+						const messageId = generateId();
 						if (!background) {
 							setActiveSessionId(sessionId);
 						}
 						window.dispatchEvent(
 							new CustomEvent('maestro:remoteCommand', {
-								detail: { sessionId, command, inputMode: 'ai', tabId: resolvedTabId, images },
+								detail: {
+									sessionId,
+									command,
+									inputMode: 'ai',
+									tabId: resolvedTabId,
+									images,
+									messageId,
+									...(dispatchCallback && { dispatchCallback: true }),
+								},
 							})
 						);
-						reply({ success: true, tabId: resolvedTabId, queued: false });
+						reply({ success: true, tabId: resolvedTabId, queued: false, itemId: messageId });
 						return;
 					}
 
@@ -1171,7 +1183,14 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 						images,
 					});
 
-					if (dispatchCallback) queuedItem.dispatchCallback = true;
+					if (dispatchCallback) {
+						// Only the standard template supports combining adjacent callbacks.
+						queuedItem.dispatchCallback = command.startsWith(
+							'[Maestro dispatch callback]\nYour dispatch to '
+						)
+							? true
+							: 'custom';
+					}
 					// Position is deterministic from the snapshot we already read: the item
 					// is appended to the tail, so it lands at length+1 (1-based). Computing
 					// it here (not inside the state updater) keeps the returned position

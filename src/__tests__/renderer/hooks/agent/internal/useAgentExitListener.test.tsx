@@ -421,7 +421,7 @@ describe('useAgentExitListener', () => {
 		const deps = makeDeps();
 		deps.spawnBackgroundSynopsisRef.current = spawn as any;
 		// runExitSynopsis bails before spawning unless a history-entry sink exists.
-		deps.addHistoryEntryRef.current = vi.fn() as any;
+		deps.addHistoryEntryRef.current = vi.fn().mockResolvedValue(undefined);
 		// The active run exposes its per-run model override via getBatchStateRef.
 		const batchState: BatchRunState = {
 			...DEFAULT_BATCH_STATE,
@@ -431,6 +431,145 @@ describe('useAgentExitListener', () => {
 		deps.getBatchStateRef.current = (() => batchState) as any;
 		return { deps, spawn };
 	}
+
+	it('debounces two eligible turns into one entry for the latest message', async () => {
+		const { deps, spawn } = setupSynopsisRun({});
+		deps.getBatchStateRef.current = null;
+		useSettingsStore.setState({ synopsisDebounceSeconds: 30 });
+		const [session] = useSessionStore.getState().sessions;
+		const tab = session.aiTabs[0];
+		vi.useFakeTimers();
+		try {
+			renderHook(() => useAgentExitListener(deps));
+			await act(async () => {
+				await handler!('sess-1-ai-tab-1', 0);
+			});
+			useSessionStore.setState({
+				sessions: [
+					{
+						...session,
+						aiTabs: [
+							{
+								...tab,
+								logs: [
+									...tab.logs,
+									{ ...tab.logs[0], id: 'next', timestamp: 3 },
+									{ ...tab.logs[1], id: 'next-tool', timestamp: 4 },
+								],
+							},
+						],
+					},
+				],
+			});
+			await act(async () => {
+				await handler!('sess-1-ai-tab-1', 0);
+			});
+			expect(spawn).not.toHaveBeenCalled();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(30000);
+			});
+			expect(spawn).toHaveBeenCalledTimes(1);
+			expect(deps.addHistoryEntryRef.current).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ messageId: 'next' })
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		'work',
+		'disabled',
+		'idle',
+		'callback',
+		'consult',
+		'delegated',
+		'inferred',
+		'foreign',
+		'ambiguous',
+		'marked',
+		'direct',
+		'sibling',
+		'self',
+	])('routes interactive history for %s', async (mode) => {
+		const { deps, spawn } = setupSynopsisRun({});
+		deps.getBatchStateRef.current = null;
+		const [session] = useSessionStore.getState().sessions;
+		const tab = session.aiTabs[0];
+		const user = {
+			...tab.logs[0],
+			activityMessageId: 'logical',
+			queuedItemId: 'attempt',
+			dispatchCallback: mode === 'callback',
+			delegated: !['work', 'direct'].includes(mode),
+		};
+		const target = {
+			...session,
+			groupId: 'g',
+			aiTabs: [
+				{
+					...tab,
+					saveToHistory: mode !== 'disabled',
+					consultOrigin:
+						mode === 'consult' ? { sourceSessionId: 'caller', sourceTabId: 'source' } : undefined,
+					logs: mode === 'idle' ? [user] : [user, tab.logs[1]],
+				},
+			],
+		};
+		const caller = createMockSession({
+			id: 'caller',
+			groupId: mode === 'foreign' ? 'other' : 'g',
+			deliveryLinks: [
+				{
+					groupId: 'g',
+					tabId: mode === 'self' ? tab.id : 'source',
+					messageId: 'parent',
+					at: 1,
+					sentAt: 2,
+					targetId: session.id,
+					targetTabId: tab.id,
+					targetMessageId: ['work', 'marked'].includes(mode) ? 'other' : 'logical',
+					originInferred: mode === 'inferred',
+					queued: mode !== 'direct',
+					eventId: 'e',
+				},
+			],
+		});
+		useSessionStore.setState({
+			sessions: ['sibling', 'self'].includes(mode)
+				? [{ ...target, deliveryLinks: caller.deliveryLinks }]
+				: [target, caller, ...(mode === 'ambiguous' ? [{ ...caller, id: 'second' }] : [])],
+		});
+		renderHook(() => useAgentExitListener(deps));
+		await act(async () => {
+			await handler!('sess-1-ai-tab-1', 0);
+		});
+		expect(spawn).toHaveBeenCalledTimes(mode === 'work' ? 1 : 0);
+		if (mode === 'work')
+			expect(deps.addHistoryEntryRef.current).toHaveBeenCalledWith(
+				expect.objectContaining({
+					type: 'USER',
+					messageId: 'logical',
+					tabId: 'tab-1',
+					synopsisUnavailable: true,
+				})
+			);
+		else if (mode === 'delegated' || mode === 'direct' || mode === 'sibling') {
+			expect(deps.addHistoryEntryRef.current).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					type: 'AGENT',
+					sessionId: session.id,
+					tabId: tab.id,
+					messageId: 'logical',
+					delegationGroupId: 'g',
+					summary: 'Delegated work received',
+				})
+			);
+			const [entry] = vi.mocked(deps.addHistoryEntryRef.current!).mock.calls[0];
+			expect(entry).not.toHaveProperty('success');
+			expect(entry).not.toHaveProperty('fullResponse');
+		} else expect(deps.addHistoryEntryRef.current).not.toHaveBeenCalled();
+	});
 
 	it('spawns the exit-path synopsis under the run model override, not the session model', async () => {
 		const { deps, spawn } = setupSynopsisRun({

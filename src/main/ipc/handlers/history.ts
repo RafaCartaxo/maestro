@@ -787,7 +787,7 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 				// payload claims - a browser must not be able to file its work under
 				// another account. Only the desktop's own calls may name a user
 				// outright. A turn nobody signed in for stays bare.
-				const entry = ((): HistoryEntry => {
+				const attributed = ((): HistoryEntry => {
 					const acting = getActingUser();
 					if (!acting && incoming.userName) return incoming;
 					const actor = acting ?? resolveTurnActor(incoming.sessionId ?? '', incoming.tabId);
@@ -798,15 +798,28 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 						userDisplayName: actor.displayName,
 					};
 				})();
-				const sessionId = entry.sessionId || ORPHANED_SESSION_ID;
+				const sessionId = attributed.sessionId || ORPHANED_SESSION_ID;
 				const maxEntries = deps.getMaxEntries?.();
-				await historyManager.addEntry(sessionId, entry.projectPath, entry, maxEntries);
+				const updated = await historyManager.addEntry(
+					sessionId,
+					attributed.projectPath,
+					attributed,
+					maxEntries
+				);
+				if (updated === 'duplicate') return true;
+				const entry = updated || attributed;
 				logger.info(`Added history entry: ${entry.type}`, LOG_CONTEXT, {
 					summary: entry.summary,
 				});
 
-				// Shared history: write to remote .maestro/history/ (only for SSH sessions with syncHistory enabled)
-				if (sharedContext?.sshRemoteId && sharedContext?.remoteCwd) {
+				// Shared files only append. Keep the placeholder local so peers receive
+				// just the final summary, once, under the original ID.
+				if (
+					!entry.delegationGroupId &&
+					!entry.synopsisUnavailable &&
+					sharedContext?.sshRemoteId &&
+					sharedContext?.remoteCwd
+				) {
 					const sshRemote = deps.getSshRemoteById?.(sharedContext.sshRemoteId);
 					if (sshRemote) {
 						writeEntryRemote(sharedContext.remoteCwd, entry, sshRemote).catch((err) =>
@@ -826,9 +839,17 @@ export function registerHistoryHandlers(deps: HistoryHandlerDependencies): void 
 					targetSession &&
 					(targetSession as { sessionSshRemoteConfig?: { shareHistoryToProjectDir?: boolean } })
 						.sessionSshRemoteConfig;
-				if (sshCfg?.shareHistoryToProjectDir && entry.projectPath) {
+				if (
+					!entry.delegationGroupId &&
+					!entry.synopsisUnavailable &&
+					sshCfg?.shareHistoryToProjectDir &&
+					entry.projectPath
+				) {
 					writeEntryLocal(entry.projectPath, entry, maxEntries);
 				}
+
+				// Enrichment keeps the original row. The panel reloads after the write.
+				if (updated) return true;
 
 				// Broadcast to renderer for real-time Director's Notes streaming
 				deps.safeSend('history:entryAdded', entry, sessionId);

@@ -663,6 +663,9 @@ export function scheduleRetryForError(
 			reason: strategy,
 		});
 
+	if (heldSnapshot && strategy === 'token-exhaustion')
+		rememberDeliveryEvent(sessionId, heldSnapshot.item.id, nextRetryAt);
+
 	// Re-point the agent and the wait is over: see startProviderWatch.
 	startProviderWatch(key, sessionId);
 
@@ -1233,6 +1236,49 @@ export function replayAfterAuth(
 	}
 }
 
+// Observe the existing queue only. A historical deadline never arms a timer.
+function rememberDeliveryEvent(sessionId: string, itemId: string, quotaUntil?: number) {
+	const state = useSessionStore.getState();
+	const session = selectSessionById(sessionId)(state);
+	const item = session?.executionQueue?.find((q) => q.id === itemId);
+	if (!session?.groupId || !item?.tabId) return;
+	const { groupId } = session;
+	const { tabId } = item;
+	const messageId = item.activityMessageId ?? item.id;
+	const linked = state.sessions.some(
+		(a) =>
+			a.groupId === groupId &&
+			a.deliveryLinks?.some(
+				(d) =>
+					d.groupId === groupId &&
+					d.targetId === sessionId &&
+					d.targetTabId === tabId &&
+					d.targetMessageId === messageId
+			)
+	);
+	if (!linked) return;
+	const events = session.deliveryEvents ?? [];
+	if (
+		events.some(
+			(e) =>
+				e.groupId === groupId &&
+				e.tabId === tabId &&
+				e.messageId === messageId &&
+				e.quotaUntil === quotaUntil
+		)
+	)
+		return;
+	const event = {
+		groupId,
+		tabId,
+		messageId,
+		at: Date.now(),
+		kind: quotaUntil === undefined ? ('cancelled' as const) : ('quota' as const),
+		quotaUntil,
+	};
+	updateSessionWith(sessionId, (s) => ({ ...s, deliveryEvents: [...events, event] }));
+}
+
 // Queue removal must also stop the timer that owns this exact message.
 export function cancelQueuedRetry(sessionId: string, itemId: string): boolean {
 	const entry = Object.values(useRetryStore.getState().retries).find(
@@ -1261,7 +1307,10 @@ export function cancelQueuedRetry(sessionId: string, itemId: string): boolean {
 			return true;
 		}
 	}
-	if (!entry) return false;
+	if (!entry) {
+		rememberDeliveryEvent(sessionId, itemId);
+		return false;
+	}
 	cancelRetry(sessionId, entry.tabId);
 	return true;
 }
@@ -1292,6 +1341,7 @@ export function cancelRetry(sessionId: string, tabId: string): void {
 	// the next drain. It stays in the transcript, where the user can resend it
 	// on purpose.
 	if (entry.heldItemId) {
+		rememberDeliveryEvent(sessionId, entry.heldItemId);
 		if (snapshots.get(key)?.item.id === entry.heldItemId) snapshots.delete(key);
 		releaseHeldItemFromQueue(sessionId, entry.heldItemId);
 	}

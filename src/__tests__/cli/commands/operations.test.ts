@@ -5,20 +5,23 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { boardTasks, operations, operationsSnapshot } from '../../../cli/commands/operations';
 
-const { readRuns, connect, queue } = vi.hoisted(() => ({
+const { readRuns, connect, queue, links } = vi.hoisted(() => ({
 	readRuns: vi.fn(),
+	links: [] as import('../../../shared/deliveryFlow').DeliveryLink[],
 	connect: vi.fn().mockRejectedValue(new Error('offline')),
 	queue: [] as { id: string; tabId: string; quotaRetryAt: number }[],
 }));
-vi.mock('../../../cli/services/agent-run-store', () => ({ readLiveAgentRuns: readRuns }));
+vi.mock('../../../cli/services/agent-run-store', () => ({ readAgentRuns: readRuns }));
 vi.mock('../../../cli/services/maestro-client', () => ({
 	withMaestroClient: connect,
 }));
 vi.mock('../../../cli/services/storage', () => ({
+	readGroups: () => [{ id: 'group', name: 'Group' }],
 	readSessions: () => [
 		{
 			id: 'one',
 			executionQueue: queue,
+			deliveryLinks: links,
 			groupId: 'group',
 			name: 'Editor',
 			toolType: 'codex',
@@ -44,6 +47,62 @@ vi.mock('../../../cli/services/storage', () => ({
 }));
 
 describe('operations', () => {
+	it('derives a read-only group without a board and never accepts a record there', async () => {
+		readRuns.mockReturnValueOnce([]);
+		const { projects } = await operationsSnapshot('', 'group');
+		expect(projects).toHaveLength(1);
+		expect(projects[0].context).toMatchObject({
+			groupId: 'group',
+			offline: true,
+			requests: [],
+			ledgerAvailable: true,
+		});
+		await expect(operations({ record: 'no-file' })).rejects.toThrow('--board');
+		await expect(operationsSnapshot('', 'missing')).rejects.toThrow('Nenhum grupo');
+	});
+	it('reads closed tabs from session references without treating a technical result as acceptance', async () => {
+		links.push({
+			groupId: 'group',
+			tabId: 'closed',
+			messageId: 'origin',
+			eventId: 'event',
+			targetId: 'one',
+			targetTabId: 'other',
+			targetMessageId: 'answer',
+			at: 1,
+			sentAt: 2,
+			queued: true,
+		});
+		try {
+			readRuns.mockReturnValueOnce([
+				{
+					id: 'r',
+					sessionId: 'one-ai-other',
+					tabId: 'other',
+					metadata: { activityKind: 'reply', messageId: 'answer', campaignId: 'project' },
+					status: 'completed',
+					createdAt: 3,
+					updatedAt: 4,
+					artifacts: [{ path: 'private' }],
+					checks: [],
+				},
+			]);
+			const { projects } = await operationsSnapshot('', 'group');
+			const c = projects[0].context;
+			expect(c.requests).toMatchObject([
+				{
+					origin: { messageId: 'origin' },
+					tasks: [{ attempts: 1, status: 'completed', campaignId: 'project', artifacts: 1 }],
+					humanDecision: 'unknown',
+					delivery: 'unconfirmed',
+				},
+			]);
+			expect(c.acceptedBy).toBeUndefined();
+			expect(JSON.stringify(c)).not.toContain('private');
+		} finally {
+			links.length = 0;
+		}
+	});
 	it('uses Auto Run checkbox semantics and preserves source line numbers', () => {
 		expect(boardTasks('- [x] done\n~~~\n- [ ] ignored\n~~~\n* [ ] next')).toEqual([
 			{ line: 1, done: true, text: 'done' },

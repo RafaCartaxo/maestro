@@ -1292,7 +1292,7 @@ program
 program
 	.command('operations')
 	.description('Read a cross-project delivery board from local documents and Maestro')
-	.requiredOption('--board <path>', 'Local JSON board configuration')
+	.option('--board <path>', 'Local JSON board configuration (defaults to observed groups)')
 	.option('--json', 'Print the snapshot as JSON')
 	.option('--serve', 'Serve the read-only dashboard on loopback')
 	.option('--context <group>', 'Read the current handoff for one group')
@@ -1764,6 +1764,7 @@ directorNotes
 	.option('-d, --days <n>', 'Lookback period in days (default: from app settings)')
 	.option('-f, --format <type>', 'Output format: json, markdown, text (default: text)')
 	.option('--filter <type>', 'Filter by entry type: auto, user, cue, agent')
+	.option('--group-cue', 'Collapse Cue runs per agent and pipeline trigger')
 	.option('-l, --limit <n>', 'Maximum entries to show (default: 100)')
 	.option(
 		'-s, --search <text>',

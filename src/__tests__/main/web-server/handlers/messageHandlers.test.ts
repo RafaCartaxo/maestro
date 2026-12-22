@@ -586,6 +586,10 @@ describe('WebSocketMessageHandler', () => {
 		});
 
 		it('marks a delivered CLI dispatch in the calling agent transcript', async () => {
+			vi.mocked(callbacks.executeCommand!).mockImplementationOnce(async (...args) => {
+				args[7]?.('target-tab', 'delivered');
+				return true;
+			});
 			handler.handleMessage(client, {
 				type: 'send_command',
 				sessionId: 'session-1',
@@ -594,6 +598,7 @@ describe('WebSocketMessageHandler', () => {
 				tabId: 'target-tab',
 				fromSessionId: 'caller-1',
 				fromTabId: 'caller-tab',
+				fromMessageId: 'original',
 			});
 
 			await vi.waitFor(() => {
@@ -601,8 +606,10 @@ describe('WebSocketMessageHandler', () => {
 					kind: 'dispatch',
 					fromSessionId: 'caller-1',
 					fromTabId: 'caller-tab',
+					fromMessageId: 'original',
 					targetSessionId: 'session-1',
 					targetTabId: 'target-tab',
+					targetMessageId: 'delivered',
 					prompt: 'Take care of the advisory bug',
 				});
 			});
@@ -2958,6 +2965,11 @@ describe('WebSocketMessageHandler', () => {
 
 	describe('New AI Tab With Prompt (Web → Desktop)', () => {
 		it('marks a CLI dispatch into a fresh tab with the new tab id', async () => {
+			vi.mocked(callbacks.newAITabWithPrompt!).mockResolvedValueOnce({
+				success: true,
+				tabId: 'tab-mock-123',
+				messageId: 'fresh',
+			});
 			handler.handleMessage(client, {
 				type: 'new_ai_tab_with_prompt',
 				sessionId: 'session-1',
@@ -2973,6 +2985,7 @@ describe('WebSocketMessageHandler', () => {
 					fromTabId: 'caller-tab',
 					targetSessionId: 'session-1',
 					targetTabId: 'tab-mock-123',
+					targetMessageId: 'fresh',
 					prompt: 'Build it',
 					newTab: true,
 				});
@@ -3300,6 +3313,7 @@ describe('WebSocketMessageHandler', () => {
 					targetSessionId: 'session-1',
 					targetTabId: 'tab-mock-123',
 					prompt: 'Later please',
+					targetMessageId: 'item-1',
 					queued: true,
 				});
 			});

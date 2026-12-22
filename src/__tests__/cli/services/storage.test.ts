@@ -466,9 +466,11 @@ describe('storage service', () => {
 				['history', 'maestro-history.json'].includes(path.basename(String(file)))
 			);
 			vi.mocked(fs.readFileSync).mockReturnValue(
-				JSON.stringify({ entries: [mockHistoryEntry({ id: 'legacy' })] })
+				JSON.stringify({
+					entries: [mockHistoryEntry({ id: 'legacy', type: 'AUTO', sourceAgentName: 'caller' })],
+				})
 			);
-			expect(readHistory()).toMatchObject([{ id: 'legacy' }]);
+			expect(readHistory()).toMatchObject([{ id: 'legacy', type: 'AGENT' }]);
 		});
 
 		it('should return all entries when no filters provided', () => {

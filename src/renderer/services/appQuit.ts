@@ -8,6 +8,7 @@
  */
 
 import { saveAutoRunsForRestart } from './autoRunRestartResume';
+import { notifyToast } from '../stores/notificationStore';
 import { logger } from '../utils/logger';
 
 export interface QuitAppOptions {
@@ -18,12 +19,19 @@ export interface QuitAppOptions {
 	resumeAutoRuns?: boolean;
 }
 
-/**
- * Quit the app, saving running Auto Runs first unless told not to. The user
- * already chose to quit, so a failed save is logged and the quit still goes
- * ahead.
- */
-export async function quitApp({ resumeAutoRuns = true }: QuitAppOptions = {}): Promise<void> {
+// The app's persistence hook owns the baseline and the in-flight IPC.
+let flushSessions: ((signal: AbortSignal) => Promise<void>) | undefined;
+
+export function registerQuitSessionFlush(flush: NonNullable<typeof flushSessions>): () => void {
+	flushSessions = flush;
+	return () => {
+		if (flushSessions === flush) flushSessions = undefined;
+	};
+}
+
+async function saveBeforeQuit(resumeAutoRuns: boolean, signal: AbortSignal): Promise<void> {
+	await flushSessions?.(signal);
+	signal.throwIfAborted();
 	if (resumeAutoRuns) {
 		try {
 			await saveAutoRunsForRestart('quit');
@@ -32,6 +40,39 @@ export async function quitApp({ resumeAutoRuns = true }: QuitAppOptions = {}): P
 				error: String(error),
 			});
 		}
+	}
+	// Session changes can also arrive while saving the resume points.
+	if (resumeAutoRuns && !signal.aborted) await flushSessions?.(signal);
+}
+
+export async function quitApp({ resumeAutoRuns = true }: QuitAppOptions = {}): Promise<void> {
+	// Main still guards an unresponsive renderer. Once we acknowledge the
+	// request, bound the save separately so a hung IPC cannot trap the user.
+	window.maestro.app.quitConfirmationPending?.();
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			saveBeforeQuit(resumeAutoRuns, controller.signal),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => {
+					controller.abort();
+					reject(new Error('Timed out saving sessions before quit'));
+				}, 10000);
+			}),
+		]);
+	} catch (error) {
+		window.maestro.app.cancelQuit();
+		logger.error('[Quit] Could not persist sessions', undefined, { error: String(error) });
+		notifyToast({
+			type: 'error',
+			title: 'Quit cancelled',
+			message: 'Could not save your sessions. Check available disk space and try quitting again.',
+			dismissible: true,
+		});
+		return;
+	} finally {
+		clearTimeout(timer);
 	}
 	window.maestro.app.confirmQuit();
 }

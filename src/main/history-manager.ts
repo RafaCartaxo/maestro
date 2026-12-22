@@ -33,6 +33,7 @@ import {
 	resolveHistoryEntryLimit,
 	parseHistoryJsonl,
 	serializeHistoryEntryLine,
+	enrichUserHistoryEntry,
 	trimHistoryEntriesToLimit,
 	HistoryFileData,
 	MigrationMarker,
@@ -48,7 +49,7 @@ import {
  * How many appends a session may take before we re-check its file against the
  * entry cap.
  *
- * Rotation is the only remaining read-modify-write on the add path, so it must
+ * Only rotation rewrites the file on the add path. Rotation must
  * be rare: checking on every append would reintroduce exactly the whole-file
  * rewrite that JSONL exists to remove. Overshoot is bounded by this number
  * (a file may briefly hold up to `limit + ROTATION_CHECK_APPENDS` entries),
@@ -489,13 +490,12 @@ export class HistoryManager {
 		projectPath: string,
 		entry: HistoryEntry,
 		maxEntries?: number
-	): Promise<void> {
+	): Promise<HistoryEntry | 'duplicate' | void> {
 		const filePath = this.getSessionFilePath(sessionId);
 		const limit = this.resolveMaxEntries(maxEntries);
 
-		// Serialize per session so an append can't interleave with a rotation
-		// (the one remaining read-modify-write on this path).
-		await this.writeQueue.enqueue(sessionId, async () => {
+		// Serialize appends with rotation and late synopsis enrichment.
+		return this.writeQueue.enqueue(sessionId, async () => {
 			// A session still on the legacy format must be converted before its
 			// first append, or the appended line would be tacked onto a JSON
 			// object and make the file unreadable.
@@ -505,12 +505,46 @@ export class HistoryManager {
 			// must carry its own - `getEntriesByProjectPath` filters on it.
 			const record: HistoryEntry = entry.projectPath ? entry : { ...entry, projectPath };
 
+			// Compare and enrich inside the same session queue as appends and edits.
+			// Legacy rows lack a reliable identity and must remain independent.
+			if (
+				(record.type === 'USER' || (record.type === 'AGENT' && record.delegationGroupId)) &&
+				record.messageId &&
+				record.tabId &&
+				record.sessionId === sessionId
+			) {
+				const entries = await this.readEntriesInFileOrder(sessionId);
+				const prior = entries.find(
+					(row) =>
+						row.type === record.type &&
+						row.delegationGroupId === record.delegationGroupId &&
+						row.sessionId === sessionId &&
+						row.tabId === record.tabId &&
+						row.messageId === record.messageId
+				);
+				if (prior) {
+					if (record.type === 'AGENT' || !prior.synopsisUnavailable || record.synopsisUnavailable)
+						return 'duplicate';
+					const enriched = enrichUserHistoryEntry(prior, record);
+					// Never replace a snapshot here: CLI appends do not share this queue.
+					// A single O_APPEND write also avoids appendFile splitting large UTF-8
+					// summaries around a concurrent writer. A revision consumes no slot.
+					const line = Buffer.from(JSON.stringify({ userSynopsis: enriched }) + '\n');
+					const file = await fsp.open(filePath, 'a');
+					try {
+						const { bytesWritten } = await file.write(line);
+						if (bytesWritten !== line.length) throw new Error('Incomplete history synopsis write');
+					} finally {
+						await file.close();
+					}
+					return enriched;
+				}
+			}
+
 			try {
 				// O_APPEND: the kernel seeks to EOF as part of the write, so two
 				// processes (app + maestro-cli) appending at once cannot overwrite
-				// each other's bytes. There is no read step here, which is what
-				// removes the cross-process lost-update race the old
-				// read-modify-write had.
+				// each other's bytes. New records never replace the file.
 				await fsp.appendFile(filePath, serializeHistoryEntryLine(record), 'utf-8');
 				logger.debug(`Added history entry for session ${sessionId}`, LOG_CONTEXT);
 			} catch (error) {

@@ -365,8 +365,89 @@
 					c.activity.map((a) => a.agent + ' · ' + a.state).join(' / ') ||
 						(c.offline ? 'Desktop indisponível' : 'Sem atividade ao vivo')
 				);
+				for (const q of c.queued || [])
+					row(focus, q.agent, 'Na fila do grupo · ' + q.count, 'gold');
 				if (c.blocker) add(focus, 'p', stages[c.blocker] || c.blocker, 'gold');
 				add(focus, 'small', c.guard);
+				if (!c.ledgerAvailable) add(focus, 'p', 'Registro de tentativas indisponível', 'gold');
+				if (c.requests?.length) {
+					const identities = {
+						confirmed: 'Vínculo confirmado',
+						inferred: 'Vínculo incerto (inferido)',
+						unknown: 'Sem vínculo identificado',
+					};
+					const states = {
+						unknown: 'Resultado desconhecido',
+						queued: 'Na fila',
+						quota: 'Espera de cota',
+						completed: 'Resposta encerrada',
+						cancelled: 'Cancelada',
+						failed: 'Falhou',
+						running: 'Em execução',
+						waiting: 'Em espera',
+						needs_review: 'Em revisão',
+						fixing: 'Em correção',
+						merged: 'Integrada',
+						discarded: 'Descartada',
+					};
+					add(focus, 'h3', 'Pedidos recentes do grupo');
+					add(focus, 'small', 'Atividade das abas. Uma resposta encerrada não comprova entrega.');
+					for (const request of c.requests) {
+						const detail = add(focus, 'details', '', 'item');
+						detail.dataset.key =
+							p.groupId + '/' + request.origin.tabId + '/' + request.origin.messageId;
+						detail.open = opened.has(detail.dataset.key);
+						add(
+							detail,
+							'summary',
+							date(request.at) +
+								' · ' +
+								request.origin.agent +
+								' · ' +
+								(request.tasks.length
+									? request.tasks.length + ' delegações'
+									: states[request.origin.status])
+						);
+						add(detail, 'p', request.next);
+						add(detail, 'small', 'Entrega não confirmada. Consulte o plano e a decisão humana.');
+
+						for (const task of [request.origin, ...request.tasks]) {
+							row(
+								detail,
+								task.agent,
+								task.tabRetryStopped
+									? 'Retomada cancelada na aba'
+									: states[task.status] || 'Indisponível',
+								task.status === 'failed' || task.checksFailed ? 'gold' : ''
+							);
+							add(
+								detail,
+								'small',
+								'Aba ' +
+									task.tabId +
+									' · Mensagem ' +
+									(task.messageId || '?') +
+									' · ' +
+									(identities[task.identity] || identities.unknown) +
+									(task.queuedAt ? ' · Entrada na fila ' + date(task.queuedAt) : '') +
+									(task.queueWaitMs != null
+										? ' · Espera inicial ' + Math.floor(task.queueWaitMs / 60000) + ' min'
+										: '') +
+									(task.lastQuotaUntil
+										? ' · Último prazo de cota ' + date(task.lastQuotaUntil)
+										: '') +
+									' · Tentativas ' +
+									task.attempts +
+									' · Artefatos ' +
+									task.artifacts +
+									' · Verificações aprovadas ' +
+									task.checksPassed +
+									' · Falhas ' +
+									task.checksFailed
+							);
+						}
+					}
+				}
 				const recent = p.latestAutoRun;
 				if (recent) {
 					add(focus, 'div', 'Último Auto Run do grupo · ' + date(recent.timestamp), 'dim');
@@ -395,7 +476,8 @@
 				gate.open = opened.has(gate.dataset.key);
 				add(gate, 'summary', 'Critério de aceite');
 				add(gate, 'p', p.acceptance);
-				add(focus, 'small', 'Orientação manual · Revisada em ' + p.reviewed);
+				if (p.version !== 'observed')
+					add(focus, 'small', 'Orientação manual · Revisada em ' + p.reviewed);
 				const plan = el('plan'),
 					tasks = p.document?.tasks;
 				plan.hidden = !p.document;

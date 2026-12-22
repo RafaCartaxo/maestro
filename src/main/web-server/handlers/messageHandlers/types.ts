@@ -45,6 +45,8 @@ import type {
 	ReadTerminalTabPayload,
 	ReadTerminalTabResult,
 	ConsultAgentParams,
+	ExecuteCommandCallback,
+	NewAITabWithPromptCallback,
 	ConsultAgentResult,
 	RenameTabResult,
 	SnoozeCommandCallback,
@@ -141,15 +143,7 @@ export interface MessageHandlerCallbacks {
 	 * does not carry it.
 	 */
 	getAutoRunState?: (sessionId: string) => AutoRunState | undefined;
-	executeCommand: (
-		sessionId: string,
-		command: string,
-		inputMode?: 'ai' | 'terminal',
-		tabId?: string,
-		force?: boolean,
-		images?: string[],
-		background?: boolean
-	) => Promise<boolean>;
+	executeCommand: ExecuteCommandCallback;
 	switchMode: (
 		sessionId: string,
 		mode: 'ai' | 'terminal',
@@ -225,11 +219,7 @@ export interface MessageHandlerCallbacks {
 		sessionId: string,
 		payload: ReadTerminalTabPayload
 	) => Promise<ReadTerminalTabResult>;
-	newAITabWithPrompt: (
-		sessionId: string,
-		prompt: string,
-		background?: boolean
-	) => Promise<{ success: boolean; tabId?: string; queued?: boolean; error?: string }>;
+	newAITabWithPrompt: NewAITabWithPromptCallback;
 	/** Consult another agent and return its answer (`maestro-cli ask`). */
 	consultAgent: (params: ConsultAgentParams) => Promise<ConsultAgentResult>;
 	/** Mark a delivered CLI dispatch in the calling agent's transcript. Fire-and-forget. */

@@ -10,6 +10,7 @@ import {
 	readAgentConfig,
 	readSettings,
 } from '../services/storage';
+import { withCueHistory } from '../services/cueHistory';
 import { formatAgentDetail, formatError } from '../output/formatter';
 import { getClaudeTokenMode } from '../../shared/claudeTokenMode';
 import { resolveAgentAccountDir } from '../../shared/agentAccountDir';
@@ -64,7 +65,7 @@ export function showAgent(agentId: string, options: ShowAgentOptions): void {
 
 		// Get history entries for this agent
 		const sender = options.sender === 'unattributed' ? UNATTRIBUTED_HISTORY_SENDER : options.sender;
-		const history = readHistory(undefined, agent.id).filter(
+		const history = withCueHistory(readHistory(undefined, agent.id), [agent]).filter(
 			(entry) => !sender || historySenderKey(entry) === sender
 		);
 
@@ -161,6 +162,15 @@ export function showAgent(agentId: string, options: ShowAgentOptions): void {
 				type: entry.type,
 				timestamp: entry.timestamp,
 				summary: entry.summary,
+				playbookId: entry.playbookId,
+				autoRunId: entry.autoRunId,
+				cueGroup: entry.cueGroup,
+				cueTriggerName: entry.cueTriggerName,
+				cueEventType: entry.cueEventType,
+				messageId: entry.messageId,
+				tabId: entry.tabId,
+				synopsisUnavailable: entry.synopsisUnavailable,
+
 				success: entry.success,
 				elapsedTimeMs: entry.elapsedTimeMs,
 				cost: entry.usageStats?.totalCostUsd,

@@ -1,3 +1,9 @@
+import { quitApp } from '../../../../renderer/services/appQuit';
+import * as restart from '../../../../renderer/services/autoRunRestartResume';
+import { recordAgentDelegation } from '../../../../renderer/services/agentDelegation';
+import { deliveryFlow, deliveryContinuity } from '../../../../shared/deliveryFlow';
+import type { AgentRun } from '../../../../shared/agent-run';
+import { cancelQueuedRetry } from '../../../../renderer/stores/retryStore';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import {
@@ -149,6 +155,126 @@ describe('useDebouncedPersistence', () => {
 		vi.useRealTimers();
 	});
 
+	describe('normal quit', () => {
+		it('joins an existing write and drains edits and removals made during subsequent writes', async () => {
+			const first = makeSession({ id: 'one' });
+			const second = makeSession({ id: 'two' });
+			let finish!: (ok: boolean) => void;
+			vi.mocked(window.maestro.sessions.setAll).mockImplementationOnce(
+				() =>
+					new Promise<boolean>((resolve) => {
+						finish = resolve;
+					})
+			);
+			const { result } = renderPersistence(makeInitialLoadRef(true));
+			act(() => {
+				seedSessions([first, second]);
+				result.current.flushNow();
+				seedSessions([{ ...first, name: 'new' }, second]);
+			});
+			vi.mocked(window.maestro.sessions.setMany).mockImplementationOnce(async () => {
+				seedSessions([{ ...first, name: 'latest' }]);
+				return true;
+			});
+			await act(async () => {
+				const quitting = quitApp({ resumeAutoRuns: false });
+				expect(window.maestro.app.confirmQuit).not.toHaveBeenCalled();
+				expect(window.maestro.sessions.setMany).not.toHaveBeenCalled();
+				finish(true);
+				await quitting;
+			});
+			expect(window.maestro.sessions.setMany).toHaveBeenLastCalledWith(
+				[expect.objectContaining({ id: 'one', name: 'latest' })],
+				['two']
+			);
+			expect(window.maestro.app.confirmQuit).toHaveBeenCalledOnce();
+			expect(result.current.isPending).toBe(false);
+		});
+
+		it('persists edits arriving while Auto Run resume points are saved', async () => {
+			const save = vi.spyOn(restart, 'saveAutoRunsForRestart').mockImplementationOnce(async () => {
+				seedSessions([makeSession({ id: 'one', name: 'during resume' })]);
+				return 1;
+			});
+			try {
+				renderPersistence(makeInitialLoadRef(true));
+				await act(async () => {
+					seedSessions([makeSession({ id: 'one' })]);
+					await quitApp();
+				});
+				expect(save).toHaveBeenCalledWith('quit');
+				expect(window.maestro.sessions.setMany).toHaveBeenCalledWith(
+					[expect.objectContaining({ name: 'during resume' })],
+					[]
+				);
+				expect(window.maestro.app.confirmQuit).toHaveBeenCalledOnce();
+			} finally {
+				save.mockRestore();
+			}
+		});
+
+		it('cancels a failed quit and keeps the dirty session for a new attempt', async () => {
+			const { result } = renderPersistence(makeInitialLoadRef(true));
+			vi.mocked(window.maestro.sessions.setAll)
+				.mockResolvedValueOnce(false)
+				.mockResolvedValueOnce(true);
+			await act(async () => {
+				seedSessions([makeSession()]);
+				await quitApp({ resumeAutoRuns: false });
+			});
+			expect(window.maestro.app.cancelQuit).toHaveBeenCalledOnce();
+			expect(window.maestro.app.confirmQuit).not.toHaveBeenCalled();
+			expect(result.current.isPending).toBe(true);
+			await act(async () => quitApp({ resumeAutoRuns: false }));
+			expect(window.maestro.sessions.setAll).toHaveBeenCalledTimes(2);
+			expect(window.maestro.app.confirmQuit).toHaveBeenCalledOnce();
+		});
+
+		it('cancels a stuck save without confirming when the late reply arrives', async () => {
+			let finish!: (ok: boolean) => void;
+			vi.mocked(window.maestro.sessions.setAll).mockImplementationOnce(
+				() =>
+					new Promise<boolean>((resolve) => {
+						finish = resolve;
+					})
+			);
+			renderPersistence(makeInitialLoadRef(true));
+			await act(async () => {
+				seedSessions([makeSession()]);
+				const quitting = quitApp();
+				await vi.advanceTimersByTimeAsync(10000);
+				await quitting;
+				finish(true);
+			});
+			expect(window.maestro.app.cancelQuit).toHaveBeenCalledOnce();
+			expect(window.maestro.app.confirmQuit).not.toHaveBeenCalled();
+			await act(async () => quitApp({ resumeAutoRuns: false }));
+			expect(window.maestro.app.confirmQuit).toHaveBeenCalledOnce();
+		});
+
+		it('refuses to discard dirty sessions after an unsuccessful read', async () => {
+			useSessionStore.setState({ sessionsReadOk: false });
+			renderPersistence(makeInitialLoadRef(true));
+			await act(async () => {
+				seedSessions([makeSession()]);
+				await quitApp();
+			});
+			expect(window.maestro.sessions.setAll).not.toHaveBeenCalled();
+			expect(window.maestro.sessions.setMany).not.toHaveBeenCalled();
+			expect(window.maestro.app.cancelQuit).toHaveBeenCalledOnce();
+			expect(window.maestro.app.confirmQuit).not.toHaveBeenCalled();
+		});
+
+		it('never writes the placeholder tree during hydration', async () => {
+			useSessionStore.setState({ sessionsReadOk: false });
+			renderPersistence(makeInitialLoadRef(false));
+			await act(async () => quitApp({ resumeAutoRuns: false }));
+			expect(window.maestro.sessions.setAll).not.toHaveBeenCalled();
+			expect(window.maestro.sessions.setMany).not.toHaveBeenCalled();
+			expect(window.maestro.app.confirmQuit).toHaveBeenCalledOnce();
+		});
+	});
+
 	// -----------------------------------------------------------------------
 	// Regression: never write a session tree that was never read
 	// -----------------------------------------------------------------------
@@ -229,6 +355,114 @@ describe('useDebouncedPersistence', () => {
 	// prepareSessionForPersistence (tested indirectly through hook flush)
 	// -----------------------------------------------------------------------
 	describe('prepareSessionForPersistence (via hook flush)', () => {
+		it('retains two children of one request across closure, flush and reload, without replaying work', () => {
+			const lead = makeSession({
+				id: 'lead',
+				groupId: 'g',
+				aiTabs: [
+					makeTab({
+						id: 'source',
+						logs: [
+							{ id: 'm', source: 'user', timestamp: 1, text: 'secret' },
+							{ id: 'later', source: 'user', timestamp: 2, text: 'unrelated' },
+						],
+					}),
+				],
+			});
+			const target = makeSession({ id: 'qa', groupId: 'g', aiTabs: [makeTab({ id: 'dest' })] });
+			seedSessions([lead, target]);
+			const { result } = renderPersistence(makeInitialLoadRef(true));
+			const notice = {
+				kind: 'dispatch' as const,
+				fromSessionId: 'lead',
+				fromTabId: 'source',
+				fromMessageId: 'm',
+				targetSessionId: 'qa',
+				targetTabId: 'dest',
+				prompt: 'private task',
+				targetMessageId: 'job',
+				queued: true,
+			};
+			act(() => {
+				recordAgentDelegation(notice);
+				recordAgentDelegation(notice);
+				recordAgentDelegation({ ...notice, targetMessageId: 'second', queued: false });
+			});
+			const [caller, receiver] = useSessionStore.getState().sessions;
+			expect(caller.deliveryLinks).toHaveLength(2);
+			expect(JSON.stringify(caller.deliveryLinks)).not.toMatch(/secret|private|unrelated/);
+			const start = caller.deliveryLinks![0].sentAt;
+			const first = start + 32 * 60000;
+			const item = {
+				id: 'job',
+				tabId: 'dest',
+				type: 'message' as const,
+				timestamp: start,
+				text: 'private task',
+				quotaRetryAt: first + 20000,
+			};
+			const runs: AgentRun[] = Array.from({ length: 13 }, (_, i) => ({
+				id: 'try-' + i,
+				createdAt: first + i,
+				updatedAt: first + i + 1,
+				sessionId: 'qa-ai-dest',
+				tabId: 'dest',
+				provider: 'codex',
+				status: 'failed',
+				artifacts: [],
+				reviews: [],
+				checks: [],
+				touchedFiles: [],
+				metadata: { activityKind: 'reply', messageId: 'job' },
+			}));
+			runs.push(runs[0], {
+				...runs[0],
+				id: 'other',
+				status: 'completed',
+				metadata: { activityKind: 'reply', messageId: 'unrelated' },
+			});
+			const closed = [
+				{ ...caller, aiTabs: [] },
+				{ ...receiver, aiTabs: [], executionQueue: [item] },
+			];
+			act(() => result.current.flushNow(closed));
+			const restored: Session[] = JSON.parse(
+				JSON.stringify(vi.mocked(window.maestro.sessions.setAll).mock.calls[0][0])
+			);
+			const flow = deliveryFlow(restored, runs, first + 100);
+			expect(flow).toHaveLength(1);
+			expect(flow[0]).toMatchObject({
+				origin: { messageId: 'm' },
+				delivery: 'unconfirmed',
+				humanDecision: 'unknown',
+				tasks: [
+					{
+						messageId: 'job',
+						attempts: 13,
+						status: 'quota',
+						queuedAt: start,
+						queueWaitMs: 32 * 60000,
+					},
+					{ messageId: 'second', attempts: 0, status: 'unknown' },
+				],
+			});
+			expect(flow[0].next).toContain('Não reenviar');
+			expect(deliveryContinuity(restored, 'lead', 'fresh', () => runs)).toContain('"attempts":13');
+			expect(restored[1].executionQueue).toEqual([item]);
+			expect(
+				deliveryFlow([restored[0], { ...restored[1], groupId: 'other' }], runs, first)
+			).toEqual([]);
+			seedSessions(restored);
+			act(() => {
+				cancelQueuedRetry('qa', 'job');
+			});
+			const stopped = useSessionStore
+				.getState()
+				.sessions.map((s) => ({ ...s, executionQueue: [] }));
+			expect(
+				deliveryFlow(JSON.parse(JSON.stringify(stopped)), runs, first)[0].tasks[0].status
+			).toBe('cancelled');
+		});
 		describe('wizard tab filtering', () => {
 			it('should filter out tabs with active wizard state', () => {
 				const regularTab = makeTab({ id: 'regular' });

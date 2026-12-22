@@ -46,6 +46,7 @@ describe('executionQueue helpers', () => {
 		const b = { ...item('automation'), dispatchCallback: true };
 		for (const boundary of [
 			item('user'),
+			{ ...b, dispatchCallback: 'custom' as const },
 			{ ...b, paused: true },
 			{ ...b, tabId: 'other' },
 			{ ...b, quotaRetryAt: 123 },

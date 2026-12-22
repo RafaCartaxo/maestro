@@ -112,6 +112,7 @@ export function handleEnqueueCommand(
 				noteDispatchDelegation(ctx, message, {
 					targetSessionId: sessionId,
 					targetTabId: result.tabId ?? requestedTabId,
+					...(result.itemId && { targetMessageId: result.itemId }),
 					prompt: command ?? '',
 					queued: result.queued === true,
 				});

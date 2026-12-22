@@ -469,24 +469,19 @@ export class CallbackRegistry {
 		return this.callbacks.writeToSession?.(sessionId, data) ?? false;
 	}
 
-	async executeCommand(
-		sessionId: string,
-		command: string,
-		inputMode?: 'ai' | 'terminal',
-		tabId?: string,
-		force?: boolean,
-		images?: string[],
-		background?: boolean
-	): Promise<boolean> {
-		if (!this.callbacks.executeCommand) return false;
-		return this.callbacks.executeCommand(
-			sessionId,
-			command,
-			inputMode,
-			tabId,
-			force,
-			images,
-			background
+	async executeCommand(...args: Parameters<ExecuteCommandCallback>): Promise<boolean> {
+		const [sessionId, command, mode, tabId, force, images, background, ...receipt] = args;
+		return (
+			this.callbacks.executeCommand?.(
+				sessionId,
+				command,
+				mode,
+				tabId,
+				force,
+				images,
+				background,
+				...receipt
+			) ?? false
 		);
 	}
 
@@ -715,7 +710,7 @@ export class CallbackRegistry {
 		sessionId: string,
 		prompt: string,
 		background?: boolean
-	): Promise<{ success: boolean; tabId?: string }> {
+	): ReturnType<NewAITabWithPromptCallback> {
 		if (!this.callbacks.newAITabWithPrompt) return { success: false };
 		return this.callbacks.newAITabWithPrompt(sessionId, prompt, background);
 	}

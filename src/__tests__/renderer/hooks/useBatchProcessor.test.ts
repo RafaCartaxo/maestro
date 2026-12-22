@@ -2260,6 +2260,7 @@ describe('useBatchProcessor hook', () => {
 			expect(mockOnAddHistoryEntry).toHaveBeenCalledWith(
 				expect.objectContaining({
 					type: 'AUTO',
+					autoRunId: 'auto-run-id',
 					sessionId: 'test-session-id',
 				})
 			);

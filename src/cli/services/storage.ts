@@ -289,7 +289,7 @@ export function readHistory(projectPath?: string, sessionId?: string): HistoryEn
 
 	// Fall back to legacy format
 	const data = readStoreFile<HistoryStore>('maestro-history.json');
-	let entries = data?.entries || [];
+	let entries = normalizeHistoryEntries(data?.entries || []);
 
 	if (projectPath) {
 		entries = entries.filter((e) => e.projectPath === projectPath);

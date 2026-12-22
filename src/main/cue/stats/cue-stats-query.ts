@@ -27,14 +27,19 @@ import {
 	getCueEventsForHistory,
 	getCueEventsForStats,
 } from '../cue-db';
-import type { CueEventRecord, CueStatsEventRecord } from '../cue-db';
+import type { CueStatsEventRecord } from '../cue-db';
 import { ORPHANED_RUN_MESSAGE } from '../cue-recovery-service';
 import { getTimeRangeStart } from '../../stats/utils';
 import { addLocalDays, parseLocalYmd, toLocalYmd } from '../../../shared/localDay';
 import { computePercentiles } from '../../../shared/percentiles';
 import { getAgentDisplayName } from '../../../shared/agentMetadata';
-import { buildCueRunSummary, parseSubscriptionName } from '../../../shared/cue/cue-summary';
-import type { CueEventType } from '../../../shared/cue/contracts';
+import {
+	foldCueGroups,
+	cueEventToHistoryEntry,
+	cueHistoryGroupLabel,
+	type CueHistoryQuery,
+} from '../../../shared/cue/history';
+export type { CueHistoryQuery } from '../../../shared/cue/history';
 import type { CueHistoryGroup, HistoryEntry } from '../../../shared/types';
 import {
 	getAgentTypesForSessions,
@@ -729,26 +734,6 @@ export async function getCueStatsSourceTotals(
 }
 
 /**
- * Agent metadata that lives on the Session, not on the `cue_events` row. The
- * DB knows which agent ran a Cue job but not where that agent points or what
- * it is called today, so the caller supplies both.
- */
-export interface CueHistoryQuery {
-	/** Maestro agent id (`cue_events.session_id`). */
-	sessionId: string;
-	/** Inclusive lower bound on `created_at`, in ms. Unbounded when omitted. */
-	since?: number;
-	/** Exclusive upper bound on `created_at`, in ms. Unbounded when omitted. */
-	until?: number;
-	/** Row cap, newest first. */
-	limit?: number;
-	/** Agent display name, for the row's trigger/agent label. */
-	sessionName?: string;
-	/** Agent project root, used as the entry's `projectPath`. */
-	projectPath?: string;
-}
-
-/**
  * Cue runs for one agent, shaped as {@link HistoryEntry} so the History read
  * path can merge them with the JSONL entries without a second row renderer.
  *
@@ -775,41 +760,6 @@ export function getCueHistoryEntries(query: CueHistoryQuery): HistoryEntry[] {
 		limit: query.limit,
 	});
 	return events.map((event) => cueEventToHistoryEntry(event, query));
-}
-
-function cueEventToHistoryEntry(event: CueEventRecord, query: CueHistoryQuery): HistoryEntry {
-	const payload = parseEventPayload(event.payload);
-	const excerpt = event.outputExcerpt?.trim() ? event.outputExcerpt : null;
-	const sourceSession = payload.sourceSession;
-
-	return {
-		id: event.id,
-		type: 'CUE',
-		timestamp: event.createdAt,
-		summary:
-			excerpt ??
-			buildCueRunSummary({
-				subscriptionName: event.subscriptionName,
-				sessionName: query.sessionName ?? event.sessionId,
-				event: {
-					id: event.id,
-					type: event.type as CueEventType,
-					timestamp: new Date(event.createdAt).toISOString(),
-					triggerName: event.triggerName,
-					payload,
-				},
-			}),
-		fullResponse: event.fullOutput ?? undefined,
-		projectPath: query.projectPath ?? '',
-		sessionId: event.sessionId,
-		sessionName: query.sessionName,
-		success: event.status === 'completed',
-		elapsedTimeMs:
-			event.completedAt != null ? Math.max(0, event.completedAt - event.createdAt) : undefined,
-		cueTriggerName: event.subscriptionName,
-		cueEventType: event.type,
-		cueSourceSession: sourceSession != null ? String(sourceSession) : undefined,
-	};
 }
 
 /**
@@ -847,47 +797,7 @@ export function getCueHistoryGroups(query: CueHistoryQuery): CueHistoryGroup[] {
 		until: query.until,
 	});
 
-	const groups = new Map<string, CueHistoryGroup>();
-	for (const row of rows) {
-		const label = cueHistoryGroupLabel(row.pipelineId, row.subscriptionName);
-		const existing = groups.get(label);
-		if (!existing) {
-			groups.set(label, {
-				key: label,
-				label,
-				runCount: row.runCount,
-				failureCount: row.failureCount,
-				lastRunAtMs: row.latest.createdAt,
-				latestEntry: cueEventToHistoryEntry(row.latest, query),
-			});
-			continue;
-		}
-		existing.runCount += row.runCount;
-		existing.failureCount += row.failureCount;
-		// Two chain steps of one pipeline: the group's preview body and time
-		// come from whichever step ran most recently.
-		if (row.latest.createdAt > existing.lastRunAtMs) {
-			existing.lastRunAtMs = row.latest.createdAt;
-			existing.latestEntry = cueEventToHistoryEntry(row.latest, query);
-		}
-	}
-
-	const ordered = Array.from(groups.values()).sort((a, b) => b.lastRunAtMs - a.lastRunAtMs);
-	return query.limit !== undefined ? ordered.slice(0, query.limit) : ordered;
-}
-
-/**
- * Pipeline-level label for a group of runs: the recorded pipeline name when
- * the runs carry lineage, else the subscription name with its `-chain-N` /
- * `-fanin` suffix stripped. Falls back to the raw name for the degenerate case
- * where stripping leaves nothing (a subscription literally named `-fanin`),
- * because an empty label would silently merge unrelated triggers.
- */
-function cueHistoryGroupLabel(pipelineId: string | null, subscriptionName: string): string {
-	const pipeline = pipelineId?.trim();
-	if (pipeline) return pipeline;
-	const base = parseSubscriptionName(subscriptionName).base.trim();
-	return base || subscriptionName;
+	return foldCueGroups(rows, query);
 }
 
 /** One collapsed group's window, for {@link getCueHistoryGroupRuns}. */
@@ -984,15 +894,4 @@ export function getCueHistoryBuckets(query: CueHistoryBucketQuery): CueHistoryBu
 export function getCueHistoryFingerprint(sessionId?: string): string {
 	const stamp = getCueEventHistoryStamp(sessionId);
 	return `${stamp.count}-${stamp.maxCreatedAt}-${stamp.maxCompletedAt}`;
-}
-
-/** Tolerant payload parse - a corrupt row must not break the History list. */
-function parseEventPayload(payload: string | null | undefined): Record<string, unknown> {
-	if (!payload) return {};
-	try {
-		const parsed = JSON.parse(payload);
-		return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-	} catch {
-		return {};
-	}
 }

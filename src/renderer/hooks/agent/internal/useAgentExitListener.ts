@@ -19,6 +19,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { isSelfDispatch } from '../../../../shared/agentDelegation';
 import { getClaudeTokenSourceFields } from '../../../../shared/claudeTokenMode';
 import { updateAiTab, updateSessionWith, useSessionStore } from '../../../stores/sessionStore';
 import { clearRetryIfSettled, hasPendingRetry } from '../../../stores/retryStore';
@@ -403,7 +404,70 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 						),
 					};
 
-					if (outcome !== 'refused' && shouldRunSynopsisOnExit(currentSession, completedTab)) {
+					const messageId =
+						lastUserLog?.activityMessageId ?? lastUserLog?.queuedItemId ?? lastUserLog?.id;
+					// A receipt identifies the child, even when identical prompts were sent.
+					// Never infer attribution from the subject or delivery time.
+					const receipts =
+						messageId && completedTab
+							? getSessions().flatMap((caller) =>
+									(caller.deliveryLinks ?? [])
+										.filter(
+											(link) =>
+												link.targetId === actualSessionId &&
+												link.targetTabId === completedTab.id &&
+												link.targetMessageId === messageId
+										)
+										.map((link) => ({ caller, link }))
+								)
+							: [];
+					const receipt = receipts.length === 1 ? receipts[0] : undefined;
+					// Record only the confirmed child. Queue admission, a guessed parent or
+					// an active-tab fallback cannot establish who received the work.
+					if (
+						receipt &&
+						currentSession.groupId &&
+						receipt.caller.groupId === currentSession.groupId &&
+						receipt.link.groupId === currentSession.groupId &&
+						!receipt.link.originInferred &&
+						receipt.link.messageId &&
+						receipt.link.tabId &&
+						!isSelfDispatch(
+							{ fromSessionId: receipt.caller.id, fromTabId: receipt.link.tabId },
+							actualSessionId,
+							tabIdFromSession ?? undefined
+						) &&
+						tabIdFromSession &&
+						completedTab?.saveToHistory &&
+						!completedTab.consultOrigin &&
+						!lastUserLog?.dispatchCallback &&
+						outcome !== 'refused' &&
+						turnDidMeaningfulWork(
+							logs,
+							false,
+							currentSession.toolType === 'codex' || thinkingLogsRecorded(completedTab.showThinking)
+						)
+					) {
+						void deps.addHistoryEntryRef
+							.current?.({
+								type: 'AGENT',
+								sessionId: actualSessionId,
+								projectPath: currentSession.cwd,
+								tabId: completedTab.id,
+								messageId,
+								delegationGroupId: currentSession.groupId,
+								summary: 'Delegated work received',
+							})
+							.catch(() => logger.warn('[onExit] Could not record delegated work'));
+					}
+					if (
+						outcome !== 'refused' &&
+						!completedTab?.consultOrigin &&
+						!lastUserLog?.dispatchCallback &&
+						!lastUserLog?.delegated &&
+						receipts.length === 0 &&
+						shouldRunSynopsisOnExit(currentSession, completedTab)
+					) {
 						synopsisDidWork = turnDidMeaningfulWork(
 							logs,
 							!!currentSession.pendingAICommandForSynopsis,
@@ -443,8 +507,8 @@ export function useAgentExitListener(deps: UseAgentExitListenerDeps): void {
 							recentConversation,
 							evidenceThrough: recentConversation ? Date.now() : undefined,
 							lastSynopsisTime: completedTab?.lastSynopsisTime,
-							messageId:
-								lastUserLog?.activityMessageId ?? lastUserLog?.queuedItemId ?? lastUserLog?.id,
+							messageId,
+							batchRun: batchState?.isRunning,
 							taskDuration: duration,
 							toolType: currentSession.toolType,
 							sessionConfig: {

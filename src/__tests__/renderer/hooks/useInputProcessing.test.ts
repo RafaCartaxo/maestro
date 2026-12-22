@@ -2160,7 +2160,11 @@ describe('useInputProcessing', () => {
 			const updatedSessions = mockSetSessions.mock.calls[0][0]([session]);
 			expect(updatedSessions[0].state).toBe('idle');
 			expect(updatedSessions[0].executionQueue.length).toBe(1);
-			expect(updatedSessions[0].executionQueue[0].text).toBe('second message');
+			const queued = updatedSessions[0].executionQueue[0];
+			expect(queued.text).toBe('second message');
+			expect(queued.id).toBeTruthy();
+			expect(queued.activityMessageId).toBeUndefined();
+			expect(takeNextRunnableQueueItem(updatedSessions[0].executionQueue).item?.id).toBe(queued.id);
 		});
 
 		it('holds even a forced-parallel send, since a provider wall is not tab busyness', async () => {
@@ -3887,6 +3891,12 @@ describe('useInputProcessing', () => {
 
 			expect(window.maestro.process.spawn).toHaveBeenCalledTimes(1);
 			expect(wouldRetry).toBe(true);
+			const activity = vi.mocked(window.maestro.process.spawn).mock.calls[0][0].activity!;
+			expect(activity.kind).toBe('reply');
+			expect(activity.messageId).toBeTruthy();
+			expect(useSessionStore.getState().sessions[0].executionQueue.map((item) => item.id)).toEqual([
+				activity.messageId,
+			]);
 			expect(useRetryStore.getState().retries[`${session.id}:${tab.id}`]?.strategy).toBe(
 				'token-exhaustion'
 			);

@@ -102,6 +102,8 @@ describe('useAgentSessionManagement', () => {
 			await result.current.addHistoryEntry({
 				type: 'USER',
 				summary: 'Summary',
+				messageId: 'm',
+				tabId: 't',
 				fullResponse: 'Full response',
 				agentSessionId: 'agent-1',
 			});
@@ -115,6 +117,8 @@ describe('useAgentSessionManagement', () => {
 		expect(payload).toMatchObject({
 			type: 'USER',
 			summary: 'Summary',
+			messageId: 'm',
+			tabId: 't',
 			fullResponse: 'Full response',
 			agentSessionId: 'agent-1',
 			sessionId: activeSession.id,
@@ -130,6 +134,33 @@ describe('useAgentSessionManagement', () => {
 		nowSpy.mockRestore();
 	});
 
+	it('passes only the received work identifiers without borrowing active tab context', async () => {
+		const session = createMockSession({ contextUsage: 90 });
+		seedActiveSession(session);
+		const { result } = renderHook(() =>
+			useAgentSessionManagement({
+				setSessions: vi.fn(),
+				setActiveAgentSessionId: vi.fn(),
+				rightPanelRef: createRightPanelRef(),
+				defaultSaveToHistory: true,
+			})
+		);
+		const entry = {
+			type: 'AGENT' as const,
+			sessionId: session.id,
+			projectPath: session.cwd,
+			tabId: 't',
+			messageId: 'm',
+			delegationGroupId: 'g',
+			summary: 'Delegated work received',
+		};
+		await result.current.addHistoryEntry(entry);
+		const payload = vi.mocked(window.maestro.history.add).mock.calls[0][0];
+		expect(payload).toMatchObject(entry);
+		expect(payload.contextUsage).toBeUndefined();
+		expect(payload.sessionName).toBeUndefined();
+		expect(payload.success).toBeUndefined();
+	});
 	it('avoids cross-session context usage when overriding session info', async () => {
 		const activeSession = createMockSession({
 			contextUsage: 99,

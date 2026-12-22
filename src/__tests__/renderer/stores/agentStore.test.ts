@@ -6,6 +6,19 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+	scheduleRetryForError,
+	getRetryEntry,
+	clearRetryIfSettled,
+	useRetryStore,
+} from '../../../renderer/stores/retryStore';
+import {
+	applyQueuedItemDispatch,
+	takeNextRunnableQueueItem,
+} from '../../../renderer/utils/executionQueue';
+import { buildQueuedMessageItem } from '../../../renderer/services/queuedPrompt';
+import { deliveryFlow } from '../../../shared/deliveryFlow';
+import type { AgentRun } from '../../../shared/agent-run';
 import { logger } from '../../../renderer/utils/logger';
 import { renderHook, act } from '@testing-library/react';
 import { useAgentStore } from '../../../renderer/stores/agentStore';
@@ -1293,6 +1306,120 @@ describe('agentStore', () => {
 
 		beforeEach(() => {
 			mockGetAgent.mockResolvedValue(mockAgent);
+		});
+
+		it('counts two quota failures and recovery as three replies to one queued message', async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(1700000000000);
+			try {
+				const session = createMockSession({ id: 'quota', groupId: 'g', toolType: 'claude-code' });
+				const tab = session.aiTabs[0];
+				const item = buildQueuedMessageItem({ session, tab, text: 'test', planMentions: false });
+				session.executionQueue = [item];
+				useSessionStore.getState().setSessions([applyQueuedItemDispatch(session, item)]);
+				await useAgentStore.getState().processQueuedItem(session.id, item, defaultDeps);
+				for (let attempt = 1; attempt <= 2; attempt++) {
+					expect(
+						scheduleRetryForError(session.id, tab.id, {
+							type: 'rate_limited',
+							message: "You've hit your session limit · resets 11:40am (America/Chicago)",
+							recoverable: true,
+							timestamp: Date.now(),
+							agentId: 'claude-code',
+						})
+					).toBe(true);
+					clearRetryIfSettled(session.id, tab.id);
+					const entry = getRetryEntry(session.id, tab.id)!;
+					expect(entry.heldItemId).toBe(item.id);
+					const held = useSessionStore.getState().sessions[0];
+					expect(held.executionQueue.map((q) => q.id)).toEqual([item.id]);
+					await vi.advanceTimersByTimeAsync(entry.nextRetryAt - Date.now() + 1);
+					expect(mockSpawn).toHaveBeenCalledTimes(attempt + 1);
+				}
+				clearRetryIfSettled(session.id, tab.id);
+				expect(getRetryEntry(session.id, tab.id)).toBeUndefined();
+				const target = useSessionStore.getState().sessions[0];
+				expect(target.executionQueue).toEqual([]);
+				expect(target.aiTabs[0].logs.filter((log) => log.source === 'user')).toHaveLength(1);
+				const runs: AgentRun[] = mockSpawn.mock.calls.map(([config], i) => ({
+					id: 'run-' + i,
+					sessionId: config.sessionId,
+					tabId: config.tabId,
+					provider: 'claude-code',
+					metadata: { activityKind: config.activity.kind, messageId: config.activity.messageId },
+					createdAt: 10 + i,
+					updatedAt: 11 + i,
+					status: i === 2 ? 'completed' : 'failed',
+					checks: [],
+					reviews: [],
+					artifacts: [],
+					touchedFiles: [],
+				}));
+				for (const kind of ['continuation', 'synopsis'])
+					runs.push({
+						...runs[0],
+						id: kind,
+						createdAt: 20,
+						metadata: { activityKind: kind, messageId: item.id },
+					});
+				const flow = deliveryFlow(
+					[
+						{
+							id: 'lead',
+							name: 'lead',
+							groupId: 'g',
+							deliveryLinks: [
+								{
+									groupId: 'g',
+									tabId: 'origin',
+									messageId: 'parent',
+									at: 1,
+									sentAt: 2,
+									eventId: 'event',
+									targetId: session.id,
+									targetTabId: tab.id,
+									targetMessageId: item.id,
+									queued: true,
+								},
+							],
+						},
+						target,
+					],
+					runs,
+					30
+				);
+				expect(flow).toHaveLength(1);
+				expect(flow[0].tasks).toMatchObject([
+					{ messageId: item.id, attempts: 3, status: 'completed' },
+				]);
+			} finally {
+				vi.clearAllTimers();
+				vi.useRealTimers();
+				useRetryStore.setState({ retries: {}, outages: {} });
+			}
+		});
+
+		it('keeps one callback card when its held queue item drains after restart', () => {
+			const item = createQueuedItem({
+				dispatchCallback: true,
+				text: '[Maestro dispatch callback]\nCallback ID: cb-1',
+			});
+			const first = applyQueuedItemDispatch(createMockSession({ executionQueue: [item] }), item);
+			const restored: Session = JSON.parse(
+				JSON.stringify({
+					...first,
+					executionQueue: [
+						{ ...item, retrySchedule: { reason: 'token-exhaustion', at: 1, attempt: 1 } },
+					],
+				})
+			);
+			const next = takeNextRunnableQueueItem(restored.executionQueue).item!;
+			const resumed = applyQueuedItemDispatch(restored, next);
+			expect(resumed.aiTabs[0].logs).toEqual(first.aiTabs[0].logs);
+			const other = { ...item, id: 'other' };
+			expect(
+				applyQueuedItemDispatch({ ...resumed, executionQueue: [other] }, other).aiTabs[0].logs
+			).toHaveLength(2);
 		});
 
 		it('spawns agent with queued message text', async () => {

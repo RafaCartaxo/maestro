@@ -345,7 +345,8 @@ export type ExecuteCommandCallback = (
 	 * (the renderer selects it "for visual feedback"), so the web/mobile client and
 	 * every in-app caller keep focusing exactly as they do now.
 	 */
-	background?: boolean
+	background?: boolean,
+	onDelivered?: (tabId: string, messageId: string) => void
 ) => Promise<boolean>;
 
 /**
@@ -571,6 +572,7 @@ export type NoteAgentDelegationCallback = (notice: AgentDelegationNotice) => voi
  * one from a missing tab id.
  */
 export type NewAITabWithPromptResult = {
+	messageId?: string;
 	success: boolean;
 	tabId?: string;
 	queued?: boolean;

@@ -39,6 +39,7 @@ import {
 	sanitizeBrowserTabForPersistence,
 } from '../../utils/browserTabPersistence';
 import { useSessionStore } from '../../stores/sessionStore';
+import { registerQuitSessionFlush } from '../../services/appQuit';
 import { logger } from '../../utils/logger';
 import { captureException } from '../../utils/sentry';
 import { compactSessionToolOutputs } from '../../../shared/toolOutput';
@@ -385,7 +386,7 @@ export function useDebouncedPersistence(
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	// Track if flush is in progress to prevent double-flushing
-	const flushingRef = useRef(false);
+	const flushingRef = useRef<Promise<void> | null>(null);
 
 	// Snapshot of the sessions array as it existed at the previous flush.
 	// Captured from the successful initial load. If this hook did not observe
@@ -485,9 +486,10 @@ export function useDebouncedPersistence(
 	const persistSessions = useCallback(async () => {
 		if (flushingRef.current) return;
 
-		flushingRef.current = true;
+		flushingRef.current = persistInternal();
 		try {
-			await persistInternal();
+			await flushingRef.current;
+			if (previouslyPersistedRef.current !== sessionsRef.current) return;
 			isPendingRef.current = false;
 			setIsPending(false);
 		} catch (err) {
@@ -511,7 +513,7 @@ export function useDebouncedPersistence(
 			// Deliberately do NOT setIsPending(false) - the failed write is
 			// still pending. Next mutation OR beforeunload will retry.
 		} finally {
-			flushingRef.current = false;
+			flushingRef.current = null;
 		}
 	}, [persistInternal]);
 
@@ -606,6 +608,28 @@ export function useDebouncedPersistence(
 		};
 	}, [delay, initialLoadComplete, persistSessions]);
 
+	// The main process can only drain writes it has received. Join any earlier
+	// write, then diff again if the store changed while IPC was outstanding.
+	useEffect(
+		() =>
+			registerQuitSessionFlush(async (signal) => {
+				if (!initialLoadComplete.current) return;
+				if (!useSessionStore.getState().sessionsReadOk && !isPendingRef.current) return;
+				do {
+					if (timerRef.current) {
+						clearTimeout(timerRef.current);
+						timerRef.current = null;
+					}
+					sessionsRef.current = useSessionStore.getState().sessions;
+					if (!flushingRef.current) void persistSessions();
+					// Await the underlying IPC, since the background wrapper logs failures.
+					await flushingRef.current;
+					signal.throwIfAborted();
+				} while (previouslyPersistedRef.current !== useSessionStore.getState().sessions);
+			}),
+		[initialLoadComplete, persistSessions]
+	);
+
 	// Flush on unmount to prevent data loss
 	useEffect(() => {
 		return () => {
@@ -646,7 +670,7 @@ export function useDebouncedPersistence(
 	useEffect(() => {
 		const handleBeforeUnload = () => {
 			if (isPendingRef.current) {
-				// Synchronous flush for beforeunload - uses the same dirty-only
+				// Best-effort flush for beforeunload - uses the same dirty-only
 				// path as the debounce timer (see persistInternal).
 				// Swallow rejections: the window is closing, there's no caller
 				// above to handle them.

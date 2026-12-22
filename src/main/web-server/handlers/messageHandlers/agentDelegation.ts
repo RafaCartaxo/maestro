@@ -17,6 +17,7 @@ import type { MessageHandlerContext, WebClientMessage } from './types';
 export interface DeliveredDispatch {
 	targetSessionId: string;
 	targetTabId?: string;
+	targetMessageId?: string;
 	prompt: string;
 	newTab?: boolean;
 	queued?: boolean;

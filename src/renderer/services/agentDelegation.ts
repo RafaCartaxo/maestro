@@ -13,10 +13,10 @@
  * did, it does not ask for attention.
  */
 
-import { updateAiTab, useSessionStore } from '../stores/sessionStore';
+import { updateSessionWith, updateAiTab, useSessionStore } from '../stores/sessionStore';
 import { getActiveTab } from '../utils/tabHelpers';
 import { generateId } from '../utils/ids';
-import { truncateText } from '../../shared/formatters';
+import { delegationSubject } from '../../shared/agentDelegation';
 import type { AgentDelegationNotice } from '../../shared/agentDelegation';
 import type { AITab, LogEntry, Session } from '../types';
 
@@ -36,9 +36,6 @@ export interface DelegationOutcome {
 	/** The consult tab that holds the exchange, learned only once it completes. */
 	toTabId?: string;
 }
-
-/** One line is enough; the full prompt is already in the tool card that ran the command. */
-const DELEGATION_SUBJECT_MAX_CHARS = 120;
 
 /**
  * The tab whose turn ran the command.
@@ -65,11 +62,9 @@ export function buildDelegationLogEntry(
 	target: Pick<Session, 'id' | 'name' | 'toolType'>,
 	status?: DelegationRecord['status']
 ): LogEntry {
-	const subject = truncateText(
-		notice.prompt.replace(/\s+/g, ' ').trim(),
-		DELEGATION_SUBJECT_MAX_CHARS
-	);
+	const subject = delegationSubject(notice.prompt);
 	const delegation: DelegationRecord = {
+		...(notice.targetMessageId && { targetMessageId: notice.targetMessageId }),
 		kind: notice.kind,
 		toSessionId: target.id,
 		...(notice.targetTabId ? { toTabId: notice.targetTabId } : {}),
@@ -104,10 +99,87 @@ export function recordAgentDelegation(
 	const caller = sessions.find((s) => s.id === notice.fromSessionId);
 	const target = sessions.find((s) => s.id === notice.targetSessionId);
 	if (!caller || !target) return null;
+	// Keep only the receipt's origin flag on the target, never the caller's
+	// prompt or identity. A caller tab can close before the target exits.
+	if (notice.kind === 'dispatch' && notice.targetTabId && notice.targetMessageId) {
+		updateSessionWith(target.id, (session) => ({
+			...session,
+			executionQueue: session.executionQueue.map((item) =>
+				item.tabId === notice.targetTabId && item.id === notice.targetMessageId
+					? { ...item, delegated: true }
+					: item
+			),
+			aiTabs: session.aiTabs.map((targetTab) =>
+				targetTab.id !== notice.targetTabId
+					? targetTab
+					: {
+							...targetTab,
+							logs: targetTab.logs.map((log) =>
+								log.source === 'user' &&
+								(log.activityMessageId ?? log.queuedItemId ?? log.id) === notice.targetMessageId
+									? { ...log, delegated: true }
+									: log
+							),
+						}
+			),
+		}));
+	}
 	const tab = resolveDelegationSourceTab(caller, notice.fromTabId);
 	if (!tab) return null;
 
 	const entry = buildDelegationLogEntry(notice, target, options.pending ? 'pending' : undefined);
+	if (
+		entry.delegation &&
+		notice.kind === 'dispatch' &&
+		caller.groupId &&
+		caller.groupId === target.groupId
+	) {
+		const link = entry.delegation;
+		link.groupId = caller.groupId;
+		const origin = [...tab.logs]
+			.reverse()
+			.find(
+				(log) =>
+					log.source === 'user' &&
+					(!notice.fromMessageId ||
+						(log.activityMessageId ?? log.queuedItemId ?? log.id) === notice.fromMessageId)
+			);
+		if (!origin?.text?.startsWith('[Maestro dispatch callback]')) {
+			link.originMessageId =
+				notice.fromMessageId ?? origin?.activityMessageId ?? origin?.queuedItemId ?? origin?.id;
+			if (link.originMessageId && notice.targetTabId && notice.fromTabId) {
+				const record = {
+					groupId: caller.groupId,
+					tabId: tab.id,
+					messageId: link.originMessageId,
+					at: origin?.timestamp ?? entry.timestamp,
+					sentAt: entry.timestamp,
+					targetId: target.id,
+					targetTabId: notice.targetTabId,
+					targetMessageId: notice.targetMessageId,
+					queued: !!notice.queued,
+					eventId: entry.id,
+					...(!notice.fromMessageId && { originInferred: true }),
+				};
+				const previous = caller.deliveryLinks ?? [];
+				const duplicate = previous.find(
+					(d) =>
+						record.targetMessageId &&
+						d.groupId === record.groupId &&
+						d.targetId === record.targetId &&
+						d.targetTabId === record.targetTabId &&
+						d.targetMessageId === record.targetMessageId
+				);
+				if (duplicate) return { sessionId: caller.id, tabId: tab.id, entryId: duplicate.eventId };
+				updateSessionWith(caller.id, (s) => ({
+					...s,
+					deliveryLinks: [...previous, record],
+					aiTabs: s.aiTabs.map((t) => (t.id === tab.id ? { ...t, logs: [...t.logs, entry] } : t)),
+				}));
+				return { sessionId: caller.id, tabId: tab.id, entryId: entry.id };
+			}
+		}
+	}
 	updateAiTab(caller.id, tab.id, (t) => ({ ...t, logs: [...t.logs, entry] }));
 	return { sessionId: caller.id, tabId: tab.id, entryId: entry.id };
 }

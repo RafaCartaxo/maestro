@@ -33,6 +33,10 @@ describe('interactive History evidence', () => {
 		const evidence = collectSynopsisEvidence(
 			[
 				{ source: 'user', text: 'already summarized', timestamp: 10 },
+				{ source: 'user', text: 'private', timestamp: 11, dispatchCallback: true },
+				{ source: 'tool', text: 'private output', timestamp: 11 },
+				{ source: 'user', text: 'private', timestamp: 11, delegated: true },
+				{ source: 'ai', text: 'private reply', timestamp: 11 },
 				{ source: 'user', text: 'latest request', timestamp: 11 },
 				{ source: 'thinking', text: 'hidden reasoning', timestamp: 12 },
 				{ source: 'ai', text: 'start ' + 'x'.repeat(20_000) + ' result', timestamp: 13 },
@@ -42,6 +46,7 @@ describe('interactive History evidence', () => {
 		const prompt = buildSynopsisPrompt({ recentConversation: evidence }, () => 'Summarize');
 
 		expect(evidence.length).toBeLessThanOrEqual(12_000);
+		expect(prompt).not.toContain('private');
 		expect(prompt).toContain('latest request');
 		expect(prompt).toContain('result');
 		expect(prompt).not.toContain('already summarized');
@@ -254,6 +259,43 @@ describe('turnDidMeaningfulWork', () => {
 });
 
 describe('runExitSynopsis', () => {
+	it.each(['quota', 'throw', 'unavailable', 'empty'])(
+		'records only safe metadata on %s',
+		async (mode) => {
+			const deps = makeDeps();
+			if (mode === 'throw') deps.spawn.mockRejectedValue(new Error('private'));
+			else if (mode === 'unavailable') deps.spawnBackgroundSynopsisRef.current = null;
+			else
+				deps.spawn.mockResolvedValue({
+					success: mode === 'empty',
+					error: 'private',
+					response: '  ',
+				});
+			await runExitSynopsis(
+				makeSynopsisData({
+					messageId: 'm',
+					recentConversation: 'private',
+					tabName: 'private',
+					command: 'private',
+				}),
+				deps
+			);
+			expect(deps.addHistory).toHaveBeenCalledTimes(1);
+			expect(deps.addHistory.mock.calls[0][0]).toEqual({
+				type: 'USER',
+				sessionId: 'sess-1',
+				tabId: 'tab-1',
+				messageId: 'm',
+				agentSessionId: 'agent-1',
+				projectPath: '/cwd',
+				elapsedTimeMs: 1000,
+				summary: 'Work recorded (summary unavailable)',
+				synopsisUnavailable: true,
+			});
+			expect(deps.updateLastSynopsisTime).not.toHaveBeenCalled();
+		}
+	);
+
 	it('records a history entry and fires the synopsis toast on success', async () => {
 		const deps = makeDeps();
 		deps.spawn.mockResolvedValue({
@@ -268,10 +310,15 @@ describe('runExitSynopsis', () => {
 			nothingToReport: false,
 		} as any);
 
-		await runExitSynopsis(makeSynopsisData(), deps);
+		await runExitSynopsis(makeSynopsisData({ messageId: 'm' }), deps);
 
 		expect(deps.addHistory).toHaveBeenCalledWith(
-			expect.objectContaining({ type: 'USER', summary: 'short', fullResponse: 'full' })
+			expect.objectContaining({
+				type: 'USER',
+				messageId: 'm',
+				summary: 'short',
+				fullResponse: 'full',
+			})
 		);
 		expect(deps.updateLastSynopsisTime).toHaveBeenCalledWith('sess-1', 'tab-1', expect.any(Number));
 		expect(notifyToast).not.toHaveBeenCalled();
@@ -287,7 +334,7 @@ describe('runExitSynopsis', () => {
 			nothingToReport: true,
 		} as any);
 
-		await runExitSynopsis(makeSynopsisData(), deps);
+		await runExitSynopsis(makeSynopsisData({ messageId: 'm' }), deps);
 
 		expect(deps.addHistory).not.toHaveBeenCalled();
 		expect(notifyToast).not.toHaveBeenCalled();

@@ -17,12 +17,13 @@ import { formatDurationHuman } from '../../shared/formatters';
 import { historySummaryLine } from '../../shared/history';
 import type { PlanUsageReport } from '../../shared/usageDashboardReads';
 import { sampleOperationsResources } from '../services/operations-resources';
-import { readHistory, readSessions } from '../services/storage';
+import { deliveryFlow, type DeliveryMember } from '../../shared/deliveryFlow';
+import { readGroups, readHistory, readSessions } from '../services/storage';
 import { withMaestroClient } from '../services/maestro-client';
 import { resolveCliPath } from '../utils/parse';
 import type { AutoRunStatusState } from './auto-run-control';
 import type { CueActivityEntry } from './cue-control';
-import { readLiveAgentRuns } from '../services/agent-run-store';
+import { readAgentRuns } from '../services/agent-run-store';
 import type { AgentRun } from '../../shared/agent-run';
 import type { DesktopTabEntry } from '../../shared/desktopTabs';
 import type { SessionInfo, UsageStats } from '../../shared/types';
@@ -180,10 +181,31 @@ function chatActivity(
 }
 
 export async function operationsSnapshot(path: string, group?: string) {
-	const board = readBoard(path, group);
+	const sessions = readSessions();
+	const board: ReturnType<typeof readBoard> = path
+		? readBoard(path, group)
+		: readGroups()
+				.filter((g) => (!group || group === g.id) && sessions.some((a) => a.groupId === g.id))
+				.map((g) => ({
+					groupId: g.id,
+					name: g.name,
+					owner: 'Grupo',
+					objective: 'Acompanhar pedidos e delegações',
+					note: 'Leitura automática das conversas. Não substitui um plano registrado.',
+					next: 'Confira o pedido original e os resultados antes de agir. Não reenvie.',
+					acceptance: 'Pendente de verificação humana',
+					reviewed: 'Automático',
+					evidence: [],
+					records: [],
+					document: undefined,
+					delivery: undefined,
+					conflict: '',
+					version: 'observed',
+				}));
+	if (!board.length) throw Error('Nenhum grupo com agentes encontrado.');
 	const start = cpuTimes();
 	const temperature = cpuTemperature();
-	const agents = readSessions().filter((a) => board.some((p) => p.groupId === a.groupId));
+	const agents = sessions.filter((a) => board.some((p) => p.groupId === a.groupId));
 	const resourceSample = agents.length ? sampleOperationsResources() : undefined;
 	const runs = new Map<string, AutoRunStatusState | null>();
 	let quotas: PlanUsageReport['codex'] | undefined;
@@ -224,22 +246,22 @@ export async function operationsSnapshot(path: string, group?: string) {
 		// Keep local evidence readable when the desktop is unavailable.
 	}
 	const replies = new Map<string, AgentRun[]>();
-	if (tabs?.length) {
-		try {
-			for (const run of readLiveAgentRuns().sort((a, b) => a.createdAt - b.createdAt)) {
-				if (
-					run.metadata?.activityKind !== 'reply' ||
-					!run.tabId ||
-					!run.sessionId?.endsWith(`-ai-${run.tabId}`)
-				)
-					continue;
-				const group = replies.get(run.sessionId) ?? [];
-				group.push(run);
-				replies.set(run.sessionId, group);
-			}
-		} catch {
-			// A missing ledger must not hide the desktop's live tab states.
+	let ledger: AgentRun[] | undefined;
+	try {
+		ledger = readAgentRuns().sort((a, b) => a.createdAt - b.createdAt);
+		for (const run of ledger) {
+			if (
+				run.metadata?.activityKind !== 'reply' ||
+				!run.tabId ||
+				!run.sessionId?.endsWith(`-ai-${run.tabId}`)
+			)
+				continue;
+			const group = replies.get(run.sessionId) ?? [];
+			group.push(run);
+			replies.set(run.sessionId, group);
 		}
+	} catch {
+		// A missing ledger must not hide the desktop's live tab states.
 	}
 	const temperatureC = await temperature;
 	const resources = await resourceSample;
@@ -257,7 +279,9 @@ export async function operationsSnapshot(path: string, group?: string) {
 		},
 		quotas: quotas?.map(({ sampledAt, stale, windows }) => ({ sampledAt, stale, windows })),
 		projects: board.map((p) => {
-			const members = agents.filter((a) => a.groupId === p.groupId);
+			const members: (SessionInfo & DeliveryMember)[] = agents.filter(
+				(a) => a.groupId === p.groupId
+			);
 			const history = members
 				.flatMap((a) =>
 					readHistory(undefined, a.id)
@@ -405,12 +429,26 @@ export async function operationsSnapshot(path: string, group?: string) {
 				else if (marked && !firstOpen && !missingEvidence.length && !emptyEvidence.length)
 					next = 'Prova ' + proof + '. Confira o aceite somente após validar as evidências.';
 			}
+			const queued = members.flatMap((a) =>
+				a.executionQueue?.length ? [{ agent: a.name, count: a.executionQueue.length }] : []
+			);
+			const requests = deliveryFlow(members, ledger ?? [], now).slice(0, 20);
+			const latest = !path && !protectedPlan && !d && !document ? requests[0] : undefined;
+			if (latest && !live.length)
+				next = queued.length
+					? 'Conferir a fila do grupo antes de agir. Não reenviar.'
+					: latest.next;
 			const context = {
+				requests,
+				ledgerAvailable: !!ledger,
+				queued,
 				groupId: p.groupId,
 				version: p.version,
 				recordId: d?.id,
 				batch: d?.batch ?? (p.document && basename(p.document)),
 				task:
+					(latest &&
+						'Pedido de ' + latest.origin.agent + ' · ' + latest.tasks.length + ' delegações') ??
 					firstOpen?.text ??
 					d?.task ??
 					(document
@@ -419,11 +457,11 @@ export async function operationsSnapshot(path: string, group?: string) {
 							: 'Plano indisponível ou sem tarefas'
 						: p.next),
 				line: firstOpen?.line,
-				agent: d?.agent ?? p.owner,
+				agent: d?.agent ?? latest?.origin.agent ?? p.owner,
 				attempt: d?.attempt,
 				stage: d?.stage ?? (firstOpen ? 'planned' : 'sem registro'),
 				channel: d?.channel,
-				at: d?.at ?? document?.modified ?? p.reviewed,
+				at: d?.at ?? document?.modified ?? latest?.at ?? p.reviewed,
 				revision: d?.revision,
 				proof,
 				lastProof: d?.proof
@@ -493,15 +531,16 @@ function output(value: unknown, pretty = false) {
 }
 
 export async function operations(options: {
-	board: string;
+	board?: string;
 	serve?: boolean;
 	json?: boolean;
 	context?: string;
 	record?: string;
 	endpoint?: string;
 }) {
-	const path = resolveCliPath(options.board);
+	const path = options.board ? resolveCliPath(options.board) : '';
 	if (options.record) {
+		if (!path) throw Error('Use --board com --record.');
 		if (options.serve || options.context || options.endpoint)
 			throw Error('Use --record separadamente.');
 		console.log(output(recordDelivery(path, resolveCliPath(options.record))));

@@ -9,6 +9,7 @@ import type { HistoryEntry } from '../../../shared/types';
 const mockReadHistory = vi.fn<() => HistoryEntry[]>();
 
 vi.mock('../../../cli/services/storage', () => ({
+	getConfigDir: () => '/synthetic/maestro-disabled',
 	readSessions: () => [{ id: 'agent-1', name: 'Proxmox' }],
 	readHistory: () => mockReadHistory(),
 	readSettings: () => ({
@@ -45,6 +46,44 @@ describe('director-notes history --search', () => {
 		directorNotesHistory({ json: true, search, limit });
 		return JSON.parse(String(logSpy.mock.calls[0][0]));
 	};
+
+	it.each(['USER', 'AUTO', 'AGENT', 'CUE'] as const)(
+		'filters %s after legacy normalization',
+		(filter) => {
+			mockReadHistory.mockReturnValue([
+				entry({ type: 'AGENT', sourceAgentName: 'source', id: 'ask' }),
+				entry({ type: 'AUTO', id: 'auto', playbookId: 'p', autoRunId: 'r' }),
+				entry({ type: 'CUE', id: 'cue' }),
+				entry({
+					type: 'AGENT',
+					id: 'dispatch',
+					messageId: 'm',
+					tabId: 't',
+					delegationGroupId: 'g',
+				}),
+				entry({ id: 'user' }),
+			]);
+			directorNotesHistory({ json: true, filter });
+			const out = JSON.parse(String(logSpy.mock.calls[0][0]));
+			expect(out.entries.map((e: HistoryEntry) => e.id).sort()).toEqual(
+				filter === 'AGENT' ? ['ask', 'dispatch'] : [filter.toLowerCase()]
+			);
+			if (filter === 'AUTO')
+				expect(out.entries[0]).toMatchObject({ playbookId: 'p', autoRunId: 'r' });
+		}
+	);
+	it('returns USER identity without transcript fields', () => {
+		mockReadHistory.mockReturnValue([
+			entry({ messageId: 'm', tabId: 't', synopsisUnavailable: true, fullResponse: 'private' }),
+			entry({ type: 'AGENT' }),
+		]);
+		directorNotesHistory({ json: true, filter: 'USER' });
+		const out = JSON.parse(String(logSpy.mock.calls[0][0]));
+		expect(out.entries).toMatchObject([
+			{ sourceSessionId: 'agent-1', messageId: 'm', tabId: 't', synopsisUnavailable: true },
+		]);
+		expect(out.entries[0]).not.toHaveProperty('fullResponse');
+	});
 
 	it('keeps only matches, including a hit on the tab name, before applying --limit', () => {
 		mockReadHistory.mockReturnValue([

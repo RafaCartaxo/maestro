@@ -111,6 +111,25 @@ describe('recordAgentDelegation / settleAgentDelegation', () => {
 		expect(logsOf('maestro', 'caller-tab')).toHaveLength(0);
 	});
 
+	it('persists both message ids for a dispatch within the group', () => {
+		const caller = maestro();
+		const receiver = proxmox();
+		caller.groupId = receiver.groupId = 'same-group';
+		const message = { source: 'user' as const, timestamp: Date.now(), text: notice().prompt };
+		caller.aiTabs[0].logs.push({ ...message, id: 'request' });
+		receiver.aiTabs = [createMockAITab({ id: 'destination', logs: [{ ...message, id: 'reply' }] })];
+		useSessionStore.setState({ sessions: [caller, receiver] } as never);
+		recordAgentDelegation(
+			notice({ targetTabId: 'destination', targetMessageId: 'reply', fromMessageId: 'request' })
+		);
+		expect(logsOf(receiver.id, 'destination')[0].delegated).toBe(true);
+		expect(logsOf('maestro', 'caller-tab')[1].delegation).toMatchObject({
+			originMessageId: 'request',
+			targetMessageId: 'reply',
+			groupId: 'same-group',
+		});
+	});
+
 	it('settles a pending ask pill in place', () => {
 		const ref = recordAgentDelegation(notice({ kind: 'ask' }), { pending: true })!;
 		expect(logsOf('maestro', 'caller-tab')[0].delegation?.status).toBe('pending');

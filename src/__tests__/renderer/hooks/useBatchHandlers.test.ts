@@ -11,6 +11,7 @@
  * - Return value stability
  */
 
+import { registerQuitSessionFlush } from '../../../renderer/services/appQuit';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
 import type { Session, BatchRunState, AgentError } from '../../../renderer/types';
@@ -741,12 +742,17 @@ describe('useBatchHandlers', () => {
 
 			renderHook(() => useBatchHandlers(createDeps()));
 
-			// Trigger quit confirmation
-			await act(async () => {
-				await quitCallback();
-			});
-
-			expect(window.maestro.app.confirmQuit).toHaveBeenCalled();
+			const flush = vi.fn().mockResolvedValue(undefined);
+			const unregister = registerQuitSessionFlush(flush);
+			try {
+				await act(async () => {
+					await quitCallback();
+				});
+				expect(flush).toHaveBeenCalledBefore(vi.mocked(window.maestro.app.confirmQuit));
+				expect(mockSaveAutoRunsForRestart).not.toHaveBeenCalled();
+			} finally {
+				unregister();
+			}
 		});
 
 		it('opens quit confirm modal when agents are busy', async () => {

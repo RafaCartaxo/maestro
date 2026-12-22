@@ -194,7 +194,7 @@ export function takeNextRunnableQueueItem(queue: QueuedItem[]): {
 	// Keep each callback separately removable until dispatch. Never cross a user
 	// turn, tab, hold, or a change in the settings captured by the composer.
 	if (
-		head.dispatchCallback &&
+		head.dispatchCallback === true &&
 		head.text &&
 		!head.images?.length &&
 		!head.quotaRetryAt &&
@@ -204,7 +204,7 @@ export function takeNextRunnableQueueItem(queue: QueuedItem[]): {
 		while (end < queue.length) {
 			const next = queue[end];
 			if (
-				!next.dispatchCallback ||
+				next.dispatchCallback !== true ||
 				!next.text ||
 				next.tabId !== head.tabId ||
 				next.paused ||

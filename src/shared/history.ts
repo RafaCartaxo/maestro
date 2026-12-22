@@ -391,6 +391,17 @@ export function serializeHistoryEntryLine(entry: HistoryEntry): string {
 	return `${JSON.stringify(clampHistoryEntry(entry))}\n`;
 }
 
+/** A late synopsis can only fill in detail, never replace ownership or move the row. */
+export function enrichUserHistoryEntry(prior: HistoryEntry, synopsis: HistoryEntry): HistoryEntry {
+	const enriched = { ...prior, summary: synopsis.summary };
+	delete enriched.synopsisUnavailable;
+	if (synopsis.fullResponse !== undefined) enriched.fullResponse = synopsis.fullResponse;
+	if (synopsis.sessionName !== undefined) enriched.sessionName ??= synopsis.sessionName;
+	if (synopsis.usageStats) enriched.usageStats = synopsis.usageStats;
+	if (synopsis.contextUsage !== undefined) enriched.contextUsage = synopsis.contextUsage;
+	return clampHistoryEntry(enriched);
+}
+
 /** Result of parsing a JSONL history file. */
 export interface ParsedHistoryJsonl {
 	/** Entries in file order (oldest first). */
@@ -413,17 +424,48 @@ export interface ParsedHistoryJsonl {
  */
 export function parseHistoryJsonl(raw: string): ParsedHistoryJsonl {
 	const entries: HistoryEntry[] = [];
+	// Only unresolved USER rows need indexing. Apply revisions in file order
+	// before reversal, pagination or rotation. Replays and orphan revisions
+	// (e.g. after retention) cannot create a row or change its position.
+	const pending = new Map<string, number>();
 	let malformedLines = 0;
 
 	for (const line of raw.split('\n')) {
 		const trimmed = line.trim();
 		if (!trimmed) continue;
 		try {
-			const parsed = JSON.parse(trimmed) as HistoryEntry;
+			const parsed = JSON.parse(trimmed) as HistoryEntry & { userSynopsis?: HistoryEntry };
 			// A line that parses but isn't an entry-shaped object is corruption
 			// too - counting it keeps the malformed tally honest.
 			if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string') {
 				entries.push(parsed);
+				if (
+					parsed.type === 'USER' &&
+					parsed.synopsisUnavailable &&
+					parsed.sessionId &&
+					parsed.tabId &&
+					parsed.messageId
+				) {
+					pending.set(parsed.id, entries.length - 1);
+				}
+			} else if (
+				parsed?.userSynopsis?.type === 'USER' &&
+				typeof parsed.userSynopsis.summary === 'string' &&
+				parsed.userSynopsis.summary.trim()
+			) {
+				const revision = parsed.userSynopsis;
+				const index = pending.get(revision.id);
+				if (index === undefined) continue;
+				const prior = entries[index];
+				if (
+					!revision.synopsisUnavailable &&
+					prior.sessionId === revision.sessionId &&
+					prior.tabId === revision.tabId &&
+					prior.messageId === revision.messageId
+				) {
+					entries[index] = enrichUserHistoryEntry(prior, revision);
+					pending.delete(prior.id);
+				}
 			} else {
 				malformedLines++;
 			}

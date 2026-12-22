@@ -1152,6 +1152,17 @@ describe('history IPC handlers', () => {
 	});
 
 	describe('history:add', () => {
+		it('does not announce a replay or enrichment as a new entry', async () => {
+			const entry = createMockEntry({ sessionId: 's', tabId: 't', messageId: 'm' });
+			const handler = handlers.get('history:add')!;
+			vi.mocked(mockHistoryManager.addEntry!)
+				.mockResolvedValueOnce('duplicate')
+				.mockResolvedValueOnce({ ...entry, id: 'original' });
+			expect(await handler({}, entry)).toBe(true);
+			expect(await handler({}, entry)).toBe(true);
+			expect(mockSafeSend).not.toHaveBeenCalled();
+		});
+
 		it('should add entry to session history', async () => {
 			const entry = createMockEntry({ sessionId: 'session-1', projectPath: '/test' });
 
@@ -1358,6 +1369,13 @@ describe('history IPC handlers', () => {
 			const entry = createMockEntry({ sessionId: 'session-1', projectPath: '/test' });
 			const sharedContext = { sshRemoteId: 'remote-1', remoteCwd: '/remote/project' };
 
+			await addHandler({}, { ...entry, synopsisUnavailable: true }, sharedContext);
+			await addHandler(
+				{},
+				{ ...entry, type: 'AGENT', delegationGroupId: 'g', messageId: 'm', tabId: 't' },
+				sharedContext
+			);
+			expect(sharedHistoryModule.writeEntryRemote).not.toHaveBeenCalled();
 			await addHandler({} as any, entry, sharedContext);
 
 			expect(sharedHistoryModule.writeEntryRemote).toHaveBeenCalledWith(
@@ -1405,6 +1423,12 @@ describe('history IPC handlers', () => {
 			const addHandler = addCalls[addCalls.length - 1][1];
 
 			const entry = createMockEntry({ sessionId: 'session-1', projectPath: '/test/project' });
+			await addHandler({}, { ...entry, synopsisUnavailable: true });
+			await addHandler(
+				{},
+				{ ...entry, type: 'AGENT', delegationGroupId: 'g', messageId: 'm', tabId: 't' }
+			);
+			expect(sharedHistoryModule.writeEntryLocal).not.toHaveBeenCalled();
 			await addHandler({} as any, entry);
 
 			expect(sharedHistoryModule.writeEntryLocal).toHaveBeenCalledWith(

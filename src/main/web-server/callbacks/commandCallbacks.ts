@@ -16,6 +16,8 @@ interface RemoteCommandReceipt {
 	accepted: boolean;
 	reason?: string;
 	timedOut?: boolean;
+	tabId?: string;
+	messageId?: string;
 }
 
 /** How long to wait for the renderer's delivery receipt before giving up.
@@ -41,10 +43,20 @@ function receiptReasonCode(reason: string | undefined): string {
 
 function parseRemoteCommandReceipt(raw: unknown): RemoteCommandReceipt {
 	if (typeof raw === 'object' && raw !== null && 'accepted' in raw) {
-		const receipt = raw as { accepted: unknown; reason?: unknown };
+		const receipt = raw as {
+			accepted: unknown;
+			reason?: unknown;
+			tabId?: unknown;
+			messageId?: unknown;
+		};
 		if (typeof receipt.accepted === 'boolean') {
 			return {
 				accepted: receipt.accepted,
+				...(typeof receipt.tabId === 'string' &&
+					typeof receipt.messageId === 'string' && {
+						tabId: receipt.tabId,
+						messageId: receipt.messageId,
+					}),
 				reason: typeof receipt.reason === 'string' ? receipt.reason : undefined,
 			};
 		}
@@ -96,7 +108,8 @@ export function registerCommandCallbacks(
 			tabId?: string,
 			force?: boolean,
 			images?: string[],
-			background?: boolean
+			background?: boolean,
+			onDelivered?: (tabId: string, messageId: string) => void
 		) => {
 			const targetWindow = resolveSessionWindow(sessionId);
 			if (!targetWindow) {
@@ -151,6 +164,8 @@ export function registerCommandCallbacks(
 					'WebServer'
 				);
 			}
+			if (receipt.accepted && receipt.tabId && receipt.messageId)
+				onDelivered?.(receipt.tabId, receipt.messageId);
 			return receipt.accepted;
 		}
 	);

@@ -718,7 +718,8 @@ export class WebServer {
 			tabId,
 			undefined,
 			true,
-			command.startsWith('[Maestro dispatch callback]\nYour dispatch to ') || undefined
+			// This internal route delivers callbacks, including custom templates.
+			true
 		);
 	}
 
@@ -1254,24 +1255,7 @@ export class WebServer {
 		this.messageHandler.setCallbacks({
 			getSessionDetail: (sessionId: string) => this.callbackRegistry.getSessionDetail(sessionId),
 			getAutoRunState: (sessionId: string) => this.liveSessionManager.getAutoRunState(sessionId),
-			executeCommand: async (
-				sessionId: string,
-				command: string,
-				inputMode?: 'ai' | 'terminal',
-				tabId?: string,
-				force?: boolean,
-				images?: string[],
-				background?: boolean
-			) =>
-				this.callbackRegistry.executeCommand(
-					sessionId,
-					command,
-					inputMode,
-					tabId,
-					force,
-					images,
-					background
-				),
+			executeCommand: (...args) => this.callbackRegistry.executeCommand(...args),
 			switchMode: async (sessionId: string, mode: 'ai' | 'terminal', background?: boolean) =>
 				this.callbackRegistry.switchMode(sessionId, mode, background),
 			selectSession: async (sessionId: string, tabId?: string, focus?: boolean) =>

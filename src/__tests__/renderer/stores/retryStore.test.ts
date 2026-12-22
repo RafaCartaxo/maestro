@@ -1616,11 +1616,31 @@ describe('local Codex quota clock', () => {
 		const start = new Date(2026, 11, 19, 20, 30, 0, 437).getTime();
 		const deadline = new Date(2026, 11, 19, 23, 58).getTime() + RESET_TIME_BUFFER_MS;
 		vi.setSystemTime(start);
-		setupSession('s1', 't1', { toolType: 'codex' });
+		setupSession('s1', 't1', {
+			toolType: 'codex',
+			groupId: 'g',
+			deliveryLinks: [
+				{
+					groupId: 'g',
+					tabId: 'source',
+					messageId: 'parent',
+					at: start,
+					sentAt: start,
+					targetId: 's1',
+					targetTabId: 't1',
+					targetMessageId: 'item-1',
+					queued: false,
+					eventId: 'link',
+				},
+			],
+		});
 		seedSnapshot('s1', 't1');
 		scheduleRetryForError('s1', 't1', error);
 		scheduleRetryForError('s1', 't1', error);
 		expect(getRetryEntry('s1', 't1')?.attempt).toBe(0);
+		expect(useSessionStore.getState().sessions[0].deliveryEvents).toMatchObject([
+			{ kind: 'quota', messageId: 'item-1', quotaUntil: deadline },
+		]);
 		expect(useSessionStore.getState().sessions[0].executionQueue).toMatchObject([
 			{ id: 'item-1', quotaRetryAt: deadline },
 		]);
