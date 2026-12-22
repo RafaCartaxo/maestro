@@ -2,6 +2,37 @@
 
 A central reúne o plano, os arquivos de evidência, o Auto Run dos agentes, as consultas entre agentes, os eventos do Cue e as cotas do Codex. É uma visão local de leitura. O navegador e a CLI consultam a mesma implementação. Nenhum deles envia prompts.
 
+## Entregas e Execuções
+
+No desktop local, abra **Central · Entregas e Execuções** no menu lateral. Escolha o grupo e o pedido em **Entregas**. Use **Ver execuções do pedido** para conferir as tentativas e **Voltar à entrega** para rever o mesmo pedido. Atualize para reler as sessões salvas. O ícone de atividade, o atalho do AgentRun Dashboard e a paleta **Central (AgentRun Dashboard)** mantêm a visão geral. Overview, Runs e Campaigns continuam globais. O Histórico lateral continua independente.
+
+A CLI abre a mesma janela e consulta os dados sem abrir a interface.
+
+```bash
+maestro-cli open central
+maestro-cli open central --tab executions
+maestro-cli open central --tab deliveries
+maestro-cli operations --context id-do-grupo --json
+```
+
+Os acessos `open agent-run-dashboard`, `open runs` e `open run-monitor` continuam disponíveis. No painel de `operations --serve`, expanda um pedido e alterne entre as duas visões. O painel conserva o plano e as evidências quando há um arquivo configurado. O desktop mostra a parte observada dos pedidos, sem descobrir planos externos.
+
+No JSON de `--context`, localize o pedido em `requests` pelo grupo e pela combinação de `origin.agentId`, `origin.tabId` e `origin.messageId`. Confira os mesmos campos em cada destino de `tasks`. Tanto a origem quanto os destinos trazem `attemptRuns` com `runId`, `status`, `createdAt` e `updatedAt`, em ordem de início. O vínculo exige origem e etapa confirmadas. Uma inferência antiga pode conservar contagens e resultado técnico, mas não fornece uma lista de tentativas verificadas. Um cancelamento pode coexistir com uma tentativa concluída. Na retenção adicional, até 2.000 respostas antigas compartilham a janela global e podem ter apenas dados mínimos. Uma lista vazia não autoriza reenvio.
+
+## Pedidos e delegações
+
+Com `maestro-cli operations --serve`, a Central observa os grupos com agentes sem exigir um plano inicial. Use `maestro-cli operations --context <grupo> --json` para ler um grupo. Esse modo é somente leitura e não descobre planos externos. Quando houver um painel configurado, conserve `--board <arquivo>` para incluir decisões, pausas, provas e aceite da fonte oficial. A atividade observada nunca substitui esses registros.
+
+Em **Pedidos recentes do grupo**, expanda o horário do pedido para conferir origem, responsáveis, tentativas, fila, verificações e artefatos. O campo `context.requests` reúne até 20 pedidos dos registros locais disponíveis. O Maestro relaciona as mensagens pelas abas e pelos identificadores gravados na delegação. Para registros antigos sem identificador, a associação exige um assunto coincidente e uma única mensagem com execução próxima ao envio (até cinco segundos). Se a delegação criou uma aba que já foi fechada, a Central exige uma única mensagem de resposta nessa mesma janela de tempo e nesse destino. Um vínculo ambíguo fica sem resultado. Uma consulta pontual não vira uma delegação.
+
+Nos novos envios locais dentro de um grupo, a sessão guarda o vínculo entre o pedido de origem e cada mensagem de destino fora dos logs das abas. O registro contém identificadores, horários e estado de fila. O destino registra esperas por cota e cancelamentos identificáveis. Fechar as duas abas preserva esses dados após o salvamento da sessão. A exclusão do agente ou a mudança de grupo pode retirar o vínculo da leitura. Uma conversa sem delegação não entra na lista.
+
+Cada execução de resposta identificada no AgentRun conta uma vez, inclusive no arquivo de retenção. A expiração dessas execuções pode reduzir a contagem. A espera inicial vai do registro da entrada na fila até a primeira tentativa disponível. O último prazo de cota é histórico. A contagem de artefatos e verificações vem da última tentativa identificada. Zero não prova ausência de trabalho. Uma falha sozinha não prova cancelamento. A referência de campanha aparece quando a execução informa `campaignId`. A Central não cria campanhas a partir do chat.
+
+O campo `identity` distingue vínculo confirmado, inferido e desconhecido. A confirmação vale apenas para a identidade. O resultado técnico em `technicalStatus` não comprova entrega. A decisão humana pertence ao plano oficial. Sem recibo, confira o destino e a fila antes de qualquer ação. A memória nunca agenda reenvios.
+
+Ao iniciar uma conversa local com o contexto do Maestro, o agente que delegou recebe referências a até três pedidos anteriores em outras abas do mesmo grupo, com até oito destinos por pedido. As referências contêm identificadores e estados, sem transcrições. Não há envio, nova execução, aceite ou publicação implícitos.
+
 ## Como acompanhar em um minuto
 
 O campo `missingEvidence` lista arquivos indisponíveis e `emptyEvidence` lista arquivos de zero bytes. Quando todas as tarefas estão marcadas, a conferência desses arquivos tem prioridade sobre o aceite. A presença do arquivo exige validação do conteúdo pelo responsável.

@@ -1008,6 +1008,8 @@ export function handleNewAITabWithPrompt(
 					targetTabId: result.tabId,
 					prompt,
 					newTab: true,
+					...(result.messageId && { targetMessageId: result.messageId }),
+					...(result.queued && { queued: true }),
 				});
 			}
 		})

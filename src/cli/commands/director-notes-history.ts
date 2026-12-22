@@ -2,6 +2,7 @@
 // Displays unified history aggregated across all agents
 
 import { readSessions, readHistory, readSettings } from '../services/storage';
+import { withCueHistory } from '../services/cueHistory';
 import { formatError, formatDirectorNotesHistory } from '../output/formatter';
 import type { HistoryEntry, HistoryEntryType } from '../../shared/types';
 import {
@@ -17,6 +18,7 @@ interface DirectorNotesHistoryOptions {
 	days?: string;
 	format?: OutputFormat;
 	filter?: string;
+	groupCue?: boolean;
 	limit?: string;
 	search?: string;
 	json?: boolean;
@@ -83,7 +85,7 @@ export function directorNotesHistory(options: DirectorNotesHistoryOptions): void
 		let agentEntryCount = 0;
 
 		// readHistory with no args returns all entries across all sessions
-		const entries = readHistory();
+		const entries = withCueHistory(readHistory(), sessions, cutoffTime, options.groupCue);
 
 		for (const entry of entries) {
 			if (cutoffTime > 0 && entry.timestamp < cutoffTime) continue;
@@ -137,6 +139,15 @@ export function directorNotesHistory(options: DirectorNotesHistoryOptions): void
 							timestamp: e.timestamp,
 							date: new Date(e.timestamp).toISOString(),
 							summary: e.summary,
+							playbookId: e.playbookId,
+							autoRunId: e.autoRunId,
+							cueGroup: e.cueGroup,
+							cueTriggerName: e.cueTriggerName,
+							cueEventType: e.cueEventType,
+							messageId: e.messageId,
+							tabId: e.tabId,
+							synopsisUnavailable: e.synopsisUnavailable,
+
 							agentName: e.agentName,
 							sourceSessionId: e.sourceSessionId,
 							projectPath: e.projectPath,

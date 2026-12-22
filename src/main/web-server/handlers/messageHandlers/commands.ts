@@ -126,7 +126,10 @@ export function handleSendCommand(
 	// the renderer ack) and then `dispatch --session <tabId>` (echoes back
 	// the caller-supplied authoritative tabId).
 	const resolvedTabId = requestedTabId;
-
+	let delivered: { tabId: string; messageId: string } | undefined;
+	const captureReceipt = (tabId: string, messageId: string) => {
+		delivered = { tabId, messageId };
+	};
 	// Arm a `--notify-on-complete` callback BEFORE handing the prompt to the
 	// renderer: the renderer can spawn the agent process before this handler's
 	// promise resolves, and an entry registered after that spawn would sit
@@ -165,7 +168,8 @@ export function handleSendCommand(
 				requestedTabId,
 				force,
 				images,
-				background
+				background,
+				...(message.fromSessionId ? ([captureReceipt] as const) : ([] as const))
 			)
 			.then((success) => {
 				if (!success) cancelArmedCallback();
@@ -192,7 +196,8 @@ export function handleSendCommand(
 				} else if (isAiMode) {
 					noteDispatchDelegation(ctx, message, {
 						targetSessionId: sessionId,
-						targetTabId: requestedTabId,
+						targetTabId: delivered?.tabId ?? resolvedTabId,
+						...(delivered && { targetMessageId: delivered.messageId }),
 						prompt: effectiveCommand,
 					});
 				}

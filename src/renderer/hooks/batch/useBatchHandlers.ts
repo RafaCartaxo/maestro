@@ -925,7 +925,7 @@ export function useBatchHandlers(deps: UseBatchHandlersDeps): UseBatchHandlersRe
 			const ops = await collectActiveOperations();
 
 			if (!ops.hasActiveOperations) {
-				window.maestro.app.confirmQuit();
+				await quitApp({ resumeAutoRuns: false });
 			} else {
 				// Tell main the modal is up so it disarms the dead-renderer safety
 				// timeout - otherwise the app force-quits after a few seconds while

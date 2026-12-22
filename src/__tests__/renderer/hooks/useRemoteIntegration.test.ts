@@ -148,14 +148,15 @@ describe('useRemoteIntegration', () => {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 		  ) => void)
 		| undefined;
 	let onRemoteListQueueHandler:
 		| ((sessionId: string | undefined, responseChannel: string) => void)
 		| undefined;
 	let onRemoteRemoveQueueItemHandler:
-		| ((sessionId: string, itemId: string, responseChannel: string) => void)
+		| ((sessionId: string, itemId: string, responseChannel: string, action?: 'retry') => void)
 		| undefined;
 	let onRemoteSetSettingHandler:
 		| ((key: string, value: unknown, responseChannel: string) => void | Promise<void>)
@@ -1342,6 +1343,11 @@ describe('useRemoteIntegration', () => {
 			// The renderer surfaces the new tab id through the IPC ack so
 			// `maestro-cli dispatch --new-tab` can return an addressable id.
 			expect(mockProcess.sendRemoteNewAITabWithPromptResponse).toHaveBeenCalledWith('chan-1', {
+				messageId: (
+					dispatchEventSpy.mock.calls.find(
+						([e]) => e.type === 'maestro:remoteCommand'
+					)![0] as CustomEvent
+				).detail.messageId,
 				success: true,
 				tabId: expect.any(String),
 			});
@@ -1400,6 +1406,11 @@ describe('useRemoteIntegration', () => {
 				})
 			);
 			expect(mockProcess.sendRemoteNewAITabWithPromptResponse).toHaveBeenCalledWith('chan-busy', {
+				messageId: (
+					dispatchEventSpy.mock.calls.find(
+						([e]) => e.type === 'maestro:remoteCommand'
+					)![0] as CustomEvent
+				).detail.messageId,
 				success: true,
 				tabId: newTabId,
 			});
@@ -1445,6 +1456,41 @@ describe('useRemoteIntegration', () => {
 	});
 
 	describe('remote enqueue command (dispatch --queue)', () => {
+		it.each(['busy', 'idle'] as const)('keeps custom callbacks distinct on a %s tab', (state) => {
+			const tab = createMockTab({ id: 'tab-1', state });
+			const session = createMockSession({
+				id: 'session-1',
+				state,
+				aiTabs: [tab],
+				activeTabId: tab.id,
+				executionQueue: [],
+			});
+			useSessionStore.setState({ sessions: [session] });
+			const spy = vi.spyOn(window, 'dispatchEvent');
+			renderHook(() => useRemoteIntegration(createDeps({ sessions: [session] })));
+			act(() => {
+				onRemoteEnqueueCommandHandler?.(
+					session.id,
+					'custom',
+					'chan',
+					'ai',
+					tab.id,
+					undefined,
+					true,
+					true
+				);
+			});
+			if (state === 'busy')
+				expect(useSessionStore.getState().sessions[0].executionQueue[0].dispatchCallback).toBe(
+					'custom'
+				);
+			else
+				expect(spy).toHaveBeenCalledWith(
+					expect.objectContaining({ detail: expect.objectContaining({ dispatchCallback: true }) })
+				);
+			spy.mockRestore();
+		});
+
 		it('enqueues a message on a busy tab and acks the queue position', () => {
 			const tab = createMockTab({ id: 'tab-1', name: 'PR review', state: 'busy' });
 			const session = createMockSession({
@@ -1483,7 +1529,7 @@ describe('useRemoteIntegration', () => {
 					tabId: 'tab-1',
 					queued: true,
 					queuePosition: 1,
-					itemId: expect.any(String),
+					itemId: updated!.executionQueue[0].id,
 				})
 			);
 
@@ -1629,6 +1675,7 @@ describe('useRemoteIntegration', () => {
 					detail: expect.objectContaining({
 						sessionId: 'session-1',
 						command: 'Run now',
+						messageId: expect.any(String),
 						inputMode: 'ai',
 						tabId: 'tab-1',
 					}),
@@ -1636,7 +1683,16 @@ describe('useRemoteIntegration', () => {
 			);
 			expect(mockProcess.sendRemoteEnqueueCommandResponse).toHaveBeenCalledWith(
 				'chan-idle',
-				expect.objectContaining({ success: true, tabId: 'tab-1', queued: false })
+				expect.objectContaining({
+					success: true,
+					tabId: 'tab-1',
+					queued: false,
+					itemId: (
+						dispatchEventSpy.mock.calls.find(
+							([event]) => event.type === 'maestro:remoteCommand'
+						)![0] as CustomEvent
+					).detail.messageId,
+				})
 			);
 
 			dispatchEventSpy.mockRestore();
@@ -1757,6 +1813,21 @@ describe('useRemoteIntegration', () => {
 					],
 				})
 			);
+		});
+
+		it('refuses a stale retry without removing an ordinary prompt', () => {
+			const session = createMockSession({
+				id: 's',
+				executionQueue: [{ id: 'q', type: 'message', tabId: 't', text: 'later', timestamp: 1 }],
+			});
+			useSessionStore.setState({ sessions: [session] });
+			renderHook(() => useRemoteIntegration(createDeps({ sessions: [session] })));
+			act(() => onRemoteRemoveQueueItemHandler?.('s', 'q', 'response', 'retry'));
+			expect(mockProcess.sendRemoteRemoveQueueItemResponse).toHaveBeenCalledWith('response', {
+				success: false,
+				removed: false,
+			});
+			expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(1);
 		});
 
 		it('removes a queued item by id and acks removed:true', () => {

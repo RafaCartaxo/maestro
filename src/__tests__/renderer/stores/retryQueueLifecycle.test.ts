@@ -28,7 +28,7 @@ import {
 	chooseNextQueuedItem,
 	queueIsHeldByRetry,
 } from '../../../renderer/hooks/agent/internal/helpers/exitDequeue';
-import { TOKEN_EXHAUSTION_POLL_BASE_MS } from '../../../shared/retryClassification';
+import { RESET_TIME_BUFFER_MS } from '../../../shared/retryClassification';
 import { useSessionStore } from '../../../renderer/stores/sessionStore';
 import { useAgentStore, type ProcessQueuedItemDeps } from '../../../renderer/stores/agentStore';
 import { takeNextRunnableQueueItem } from '../../../renderer/utils/executionQueue';
@@ -143,12 +143,10 @@ describe('queued messages across a quota outage', () => {
 		// be overtaken, and it survives a quit the way the others do.
 		expect(session().executionQueue.map((i) => i.id)).toEqual(['q0', 'q1', 'q2', 'q3']);
 
-		// The retry POLLS rather than sleeping to the parsed reset: the first probe
-		// is quick, because the seconds right after a limit fires are when a stale
-		// notice or an already-switched account is most likely.
+		// The explicit Chicago clock determines when the held turn runs.
 		const entry = getRetryEntry(SESSION, TAB)!;
 		expect(entry.strategy).toBe('token-exhaustion');
-		expect(entry.nextRetryAt).toBe(NOW + TOKEN_EXHAUSTION_POLL_BASE_MS);
+		expect(entry.nextRetryAt).toBe(Date.parse('2023-11-15T17:40:00Z') + RESET_TIME_BUFFER_MS);
 		// The entry names the parked copy, which is what lets the queue card label
 		// it as the pending resend instead of a second send of the same text.
 		expect(entry.heldItemId).toBe('q0');

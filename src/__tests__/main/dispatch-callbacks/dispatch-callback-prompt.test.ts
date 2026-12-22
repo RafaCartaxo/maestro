@@ -93,6 +93,8 @@ describe('buildDispatchVariables', () => {
 describe('renderCallbackPrompt', () => {
 	it('substitutes the default template', () => {
 		const rendered = renderCallbackPrompt({ fire: makeFire(), output: 'all green' });
+		expect(rendered).toContain('Callback ID: cb_1');
+		expect(rendered).toContain('queue remove <item-id> --agent agent-caller');
 		expect(rendered).toContain('Your dispatch to "Reviewer" has finished.');
 		expect(rendered).toContain('Tab handle: tab-1');
 		expect(rendered).toContain('all green');

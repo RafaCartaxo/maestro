@@ -91,6 +91,7 @@ export async function* runPlaybook(
 		ignoreModelHints = false,
 	} = options;
 	const batchStartTime = Date.now();
+	const autoRunId = generateUUID();
 	// Bottom of both ladders for every synopsis turn in this run. Read per use
 	// rather than once: a provider can refuse the effort value mid-run, after
 	// which the ladder stops handing it out (see shared/effortRejection.ts).
@@ -386,6 +387,8 @@ export async function* runPlaybook(
 			const historyEntry: HistoryEntry = {
 				id: generateUUID(),
 				type: 'AUTO',
+				playbookId: playbook.id,
+				autoRunId,
 				timestamp: Date.now(),
 				summary: loopSummary,
 				fullResponse: loopDetails,
@@ -480,6 +483,8 @@ export async function* runPlaybook(
 			const historyEntry: HistoryEntry = {
 				id: generateUUID(),
 				type: 'AUTO',
+				playbookId: playbook.id,
+				autoRunId,
 				timestamp: Date.now(),
 				summary,
 				fullResponse: details,
@@ -867,6 +872,8 @@ export async function* runPlaybook(
 						const historyEntry: HistoryEntry = {
 							id: generateUUID(),
 							type: 'AUTO',
+							playbookId: playbook.id,
+							autoRunId,
 							timestamp: Date.now(),
 							summary: shortSummary,
 							fullResponse: fullSynopsis,
@@ -1175,6 +1182,8 @@ export async function* runPlaybook(
 				const historyEntry: HistoryEntry = {
 					id: generateUUID(),
 					type: 'AUTO',
+					playbookId: playbook.id,
+					autoRunId,
 					timestamp: Date.now(),
 					summary: loopSummary,
 					projectPath: session.cwd,

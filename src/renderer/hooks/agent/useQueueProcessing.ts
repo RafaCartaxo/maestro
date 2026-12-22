@@ -342,6 +342,28 @@ export function useQueueProcessing(deps: UseQueueProcessingDeps): UseQueueProces
 
 	drainIdleQueuesRef.current = drainIdleQueues;
 
+	// A restored queue has no live retryStore timer. Wake only at its deadline,
+	// re-reading the store in case this item was cancelled in the meantime.
+	const restoredDeadline = useSessionStore((state) => {
+		let first = Infinity;
+		const now = Date.now();
+		for (const session of state.sessions) {
+			for (const item of session.executionQueue ?? []) {
+				const at = item.retrySchedule?.at ?? item.quotaRetryAt;
+				if (at && at > now && at < first) first = at;
+			}
+		}
+		return first;
+	});
+	useEffect(() => {
+		if (!sessionsLoaded || !Number.isFinite(restoredDeadline)) return;
+		const timer = setTimeout(
+			() => drainIdleQueuesRef.current(),
+			Math.max(0, restoredDeadline - Date.now())
+		);
+		return () => clearTimeout(timer);
+	}, [sessionsLoaded, restoredDeadline]);
+
 	useEffect(
 		() => () => {
 			if (drainRecheckTimerRef.current) clearTimeout(drainRecheckTimerRef.current);

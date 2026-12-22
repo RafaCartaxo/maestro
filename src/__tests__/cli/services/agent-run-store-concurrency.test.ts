@@ -143,3 +143,75 @@ describe('agent-run store write-safety', () => {
 		expect(persisted.get('campaign-b')).toMatchObject({ title: 'Beta', status: 'complete' });
 	});
 });
+
+it('keeps 13 distinct reply attempts across both retention windows and replay', async () => {
+	const { deliveryFlow, recentDeliveryRequests } = await import('../../../shared/deliveryFlow');
+	const attempts = Array.from({ length: 13 }, (_, i) =>
+		run({
+			id: 'reply-' + i,
+			sessionId: 'qa-ai-b',
+			tabId: 'b',
+			metadata: { activityKind: 'reply', messageId: 'task', secret: 'private' },
+			createdAt: i + 1,
+			updatedAt: i + 1,
+			status: i === 12 ? 'completed' : 'failed',
+		})
+	);
+	const filler = Array.from({ length: 4000 }, (_, i) =>
+		run({ id: 'other-' + i, status: 'completed', updatedAt: 100 + i })
+	);
+	const lead = {
+		id: 'lead',
+		name: 'Lead',
+		groupId: 'g',
+		deliveryLinks: [
+			{
+				groupId: 'g',
+				tabId: 'a',
+				messageId: 'm',
+				at: 1,
+				sentAt: 2,
+				targetId: 'qa',
+				targetTabId: 'b',
+				targetMessageId: 'task',
+				eventId: 'd',
+				queued: false,
+			},
+		],
+	};
+	const qa = { id: 'qa', name: 'QA', groupId: 'g' };
+	writeAgentRuns([...attempts, ...filler]);
+	expect(readAgentRuns()).toHaveLength(4000);
+	expect(
+		deliveryFlow([lead, qa], readAgentRuns({ includeDeliveryAttempts: true }), 5000)[0].tasks[0]
+			.attempts
+	).toBe(13);
+	expect(fs.readFileSync(path.join(tmpDir, 'maestro-agent-runs.1.json'), 'utf8')).not.toContain(
+		'private'
+	);
+	upsertAgentRun(attempts[0]);
+	const runs = readAgentRuns({ includeDeliveryAttempts: true });
+	const [request] = recentDeliveryRequests([lead, qa], 'g', runs, 5000);
+	expect(request.tasks[0].attemptRuns.map((r) => r.runId)).toEqual(attempts.map((r) => r.id));
+	expect(request.tasks[0]).toMatchObject({
+		attempts: 13,
+		status: 'completed',
+		runId: 'reply-12',
+	});
+	expect(deliveryFlow([lead, { ...qa, groupId: 'other' }], runs, 5000)).toEqual([]);
+	expect(
+		deliveryFlow(
+			[
+				lead,
+				{
+					...qa,
+					deliveryEvents: [
+						{ kind: 'cancelled', groupId: 'g', tabId: 'b', messageId: 'task', at: 19 },
+					],
+				},
+			],
+			runs,
+			5000
+		)[0].tasks[0]
+	).toMatchObject({ attempts: 13, status: 'cancelled' });
+});

@@ -1308,6 +1308,12 @@ describe('web-server/web-server-factory', () => {
 				await vi.advanceTimersByTimeAsync(3000);
 
 				await expect(resultPromise).resolves.toBe(false);
+				await vi.advanceTimersByTimeAsync(60000);
+				expect(
+					vi
+						.mocked(mockWebContents.send)
+						.mock.calls.filter(([channel]) => channel === 'remote:executeCommand')
+				).toHaveLength(1);
 				expect(logger.warn).toHaveBeenCalledWith(
 					expect.stringContaining('No delivery receipt'),
 					'WebServer'

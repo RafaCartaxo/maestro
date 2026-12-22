@@ -19,7 +19,8 @@ export const DISPATCH_OUTPUT_MAX_CHARS = 5000;
 
 export const DEFAULT_CALLBACK_PROMPT = `[Maestro dispatch callback]
 Your dispatch to "{{DISPATCH_TARGET_NAME}}" has finished.
-Status: {{DISPATCH_STATUS}} (exit {{DISPATCH_EXIT_CODE}}, {{DISPATCH_DURATION}})
+Callback ID: {{DISPATCH_CALLBACK_ID}}
+Process Status: {{DISPATCH_STATUS}} (exit {{DISPATCH_EXIT_CODE}}, {{DISPATCH_DURATION}})
 Tab handle: {{DISPATCH_TAB_ID}}  (agent {{DISPATCH_TARGET_ID}})
 Tasks: {{DISPATCH_TASKS_COMPLETED}}/{{DISPATCH_TASKS_TOTAL}}
 
@@ -34,7 +35,8 @@ DISPATCH_OUTPUT
 Read the full, untruncated transcript with:
   maestro-cli session show {{DISPATCH_TAB_ID}}
 
-Continue with your plan.`;
+Process status only describes execution. Check the result for blockers and newer evidence before claiming delivery. Do not repeat work or announcements already consolidated.
+To acknowledge other results already reviewed, inspect maestro-cli queue list --agent {{DISPATCH_CALLER_ID}} and use maestro-cli queue remove <item-id> --agent {{DISPATCH_CALLER_ID}} only for verified callbacks in this tab. Check the JSON response.`;
 
 /** Human-readable duration, e.g. "4m 12s". */
 function formatCallbackDuration(ms: number): string {
@@ -76,6 +78,7 @@ export function buildDispatchVariables(input: RenderCallbackPromptInput): Record
 	);
 	return {
 		DISPATCH_CALLBACK_ID: entry.callbackId,
+		DISPATCH_CALLER_ID: entry.callerAgentId,
 		DISPATCH_TARGET_ID: entry.targetAgentId,
 		DISPATCH_TARGET_NAME: entry.targetName || entry.targetAgentId,
 		DISPATCH_TAB_ID: entry.targetTabId,

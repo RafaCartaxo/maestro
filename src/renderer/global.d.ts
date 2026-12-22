@@ -501,7 +501,12 @@ interface MaestroAPI {
 		/** Answer a `remote:executeCommand` receipt channel. `accepted: true`
 		 *  means the command reached the spawn/queue logic, not that it
 		 *  completed. Drives the CLI's `dispatch` success flag. */
-		sendRemoteCommandReceipt: (receiptChannel: string, accepted: boolean, reason?: string) => void;
+		sendRemoteCommandReceipt: (
+			receiptChannel: string,
+			accepted: boolean,
+			reason?: string,
+			delivered?: { tabId: string; messageId: string }
+		) => void;
 		onRemoteSwitchMode: (
 			callback: (sessionId: string, mode: 'ai' | 'terminal', background?: boolean) => void
 		) => () => void;
@@ -814,7 +819,13 @@ interface MaestroAPI {
 		) => () => void;
 		sendRemoteNewAITabWithPromptResponse: (
 			responseChannel: string,
-			result: { success: boolean; tabId?: string; queued?: boolean; error?: string }
+			result: {
+				success: boolean;
+				messageId?: string;
+				tabId?: string;
+				queued?: boolean;
+				error?: string;
+			}
 		) => void;
 		/** Cross-agent consult asked for over the CLI (`maestro-cli ask`). The
 		 *  reply is the consulted agent's ANSWER, so it can arrive minutes later. */
@@ -856,7 +867,8 @@ interface MaestroAPI {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 			) => void
 		) => () => void;
 		sendRemoteEnqueueCommandResponse: (
@@ -882,7 +894,12 @@ interface MaestroAPI {
 			result: { success: boolean; queues: unknown[]; error?: string }
 		) => void;
 		onRemoteRemoveQueueItem: (
-			callback: (sessionId: string, itemId: string, responseChannel: string) => void
+			callback: (
+				sessionId: string,
+				itemId: string,
+				responseChannel: string,
+				action?: 'retry'
+			) => void
 		) => () => void;
 		sendRemoteRemoveQueueItemResponse: (
 			responseChannel: string,

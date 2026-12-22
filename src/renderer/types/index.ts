@@ -246,6 +246,8 @@ export interface LogEntry {
 	// applyQueuedItemDispatchFailure) instead of matching on text, which would
 	// also delete an identical message the user really did send earlier.
 	queuedItemId?: string;
+	dispatchCallback?: boolean;
+	delegated?: boolean;
 	activityMessageId?: string;
 	// For user messages - tracks if message was sent in read-only mode
 	readOnly?: boolean;
@@ -389,6 +391,9 @@ export interface LogEntry {
 		toSessionId: string;
 		/** The tab it landed in, when known. The jump arrow deep-links to it. */
 		toTabId?: string;
+		targetMessageId?: string;
+		originMessageId?: string;
+		groupId?: string;
 		/** The target's display name at the time of the hand-off. */
 		toAgentName: string;
 		/** The target's provider, for the glyph and label. */
@@ -484,6 +489,10 @@ export interface MentionHandoff {
 export interface QueuedItem {
 	/** Last quota deadline for this queued turn. Informational, never authorizes dispatch. */
 	quotaRetryAt?: number;
+	retrySchedule?: { at: number; attempt: number; reason: 'availability' | 'token-exhaustion' };
+	/** Custom callbacks are independent turns and cannot be combined. */
+	dispatchCallback?: boolean | 'custom';
+	delegated?: boolean;
 	id: string; // Unique item ID
 	timestamp: number; // When it was queued (for ordering)
 	tabId: string; // Target tab for this item
@@ -1387,6 +1396,8 @@ export interface SnoozedGroupPayload {
 export type SnoozedGroupEntry = SnoozedGroupPayload & SnoozedTabEntryBase;
 
 export interface Session {
+	deliveryLinks?: import('../../shared/deliveryFlow').DeliveryLink[];
+	deliveryEvents?: import('../../shared/deliveryFlow').DeliveryEvent[];
 	id: string;
 	/** Browser-only marker. Main restores omitted content on every partial save. */
 	deferredContent?: import('../../shared/deferredSessionContent').DeferredSessionContent;

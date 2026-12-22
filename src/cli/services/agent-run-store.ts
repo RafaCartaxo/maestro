@@ -307,9 +307,44 @@ function partitionRunsForRetention(entries: unknown[]): { kept: unknown[]; archi
 	return { kept, archived };
 }
 
-/** Raw entries currently in the runs archive, or [] when there is no archive. */
-function readRunsArchiveEntries(): unknown[] {
-	return readRawRunsEntries(AGENT_RUNS_ARCHIVE_FILE);
+// Keep only reply identities and timing/status for delivery continuity.
+function deliveryAttempt(raw: unknown): AgentRun | null {
+	const run = validateAgentRun(raw);
+	const messageId = run?.metadata?.messageId;
+	if (
+		!run?.sessionId ||
+		!run.tabId ||
+		run.metadata?.activityKind !== 'reply' ||
+		typeof messageId !== 'string' ||
+		!messageId
+	)
+		return null;
+	const { id, sessionId, tabId, provider, status, createdAt, updatedAt } = run;
+	return {
+		id,
+		sessionId,
+		tabId,
+		provider,
+		status,
+		createdAt,
+		updatedAt,
+		metadata: { activityKind: 'reply', messageId },
+		artifacts: [],
+		checks: [],
+		reviews: [],
+		touchedFiles: [],
+	};
+}
+
+function readArchiveForWrite() {
+	const raw = readJsonValueForWrite(AGENT_RUNS_ARCHIVE_FILE);
+	const runs: unknown[] = Array.isArray(raw)
+		? raw
+		: isRecord(raw) && Array.isArray(raw.runs)
+			? raw.runs
+			: [];
+	const attempts: unknown[] = isRecord(raw) && Array.isArray(raw.attempts) ? raw.attempts : [];
+	return { runs, attempts };
 }
 
 /** Raw entries of a runs file, or [] when it is absent or not JSON. */
@@ -339,7 +374,8 @@ function rawRunId(entry: unknown): string | undefined {
 function archiveEvictedRuns(evicted: unknown[]): void {
 	const newestById = new Map<string, unknown>();
 	const unidentified: unknown[] = [];
-	for (const entry of [...evicted, ...readRunsArchiveEntries()]) {
+	const archive = readArchiveForWrite();
+	for (const entry of [...evicted, ...archive.runs]) {
 		const id = rawRunId(entry);
 		if (id === undefined) {
 			unidentified.push(entry);
@@ -350,10 +386,22 @@ function archiveEvictedRuns(evicted: unknown[]): void {
 			newestById.set(id, entry);
 		}
 	}
-	const merged = [...newestById.values(), ...unidentified]
-		.sort((left, right) => rawRunUpdatedAt(right) - rawRunUpdatedAt(left))
-		.slice(0, AGENT_RUNS_ARCHIVE_MAX);
-	atomicWriteJson(AGENT_RUNS_ARCHIVE_FILE, { runs: merged.map(boundAgentRunEntry) });
+	const merged = [...newestById.values(), ...unidentified].sort(
+		(left, right) => rawRunUpdatedAt(right) - rawRunUpdatedAt(left)
+	);
+	const runs = merged.slice(0, AGENT_RUNS_ARCHIVE_MAX);
+	const seen = new Set(runs.map(rawRunId));
+	const attempts: AgentRun[] = [];
+	for (const raw of [...merged.slice(AGENT_RUNS_ARCHIVE_MAX), ...archive.attempts].sort(
+		(a, b) => rawRunUpdatedAt(b) - rawRunUpdatedAt(a)
+	)) {
+		const attempt = deliveryAttempt(raw);
+		if (!attempt || seen.has(attempt.id)) continue;
+		seen.add(attempt.id);
+		attempts.push(attempt);
+		if (attempts.length === AGENT_RUNS_ARCHIVE_MAX) break;
+	}
+	atomicWriteJson(AGENT_RUNS_ARCHIVE_FILE, { runs: runs.map(boundAgentRunEntry), attempts });
 }
 
 /**
@@ -388,10 +436,10 @@ function compactLiveRuns(): number {
 
 /** Bound the archive's entries; returns how many were rewritten. */
 function compactArchivedRuns(): number {
-	const archive = readRunsArchiveEntries();
+	const { runs: archive, attempts } = readArchiveForWrite();
 	const bounded = archive.map(boundAgentRunEntry);
 	const oversized = bounded.filter((entry, index) => entry !== archive[index]).length;
-	if (oversized > 0) atomicWriteJson(AGENT_RUNS_ARCHIVE_FILE, { runs: bounded });
+	if (oversized > 0) atomicWriteJson(AGENT_RUNS_ARCHIVE_FILE, { runs: bounded, attempts });
 	return oversized;
 }
 
@@ -437,18 +485,36 @@ export function compactAgentRunLedger(): AgentRunLedgerCompaction {
  * a write-cost optimization and must not silently shrink the user's history.
  * The write path reads the live file only, so the merge is never on a hot path.
  */
-export function readAgentRuns(): AgentRun[] {
+export function readAgentRuns(options?: { includeDeliveryAttempts?: boolean }): AgentRun[] {
+	const retired: AgentRun[] = [];
 	const live = readLiveAgentRuns();
 	const archived = readSnapshot(
 		AGENT_RUNS_ARCHIVE_FILE,
-		(raw) => validateAgentRunFile(raw).runs,
+		(raw) => {
+			if (options?.includeDeliveryAttempts && isRecord(raw) && Array.isArray(raw.attempts)) {
+				for (const entry of raw.attempts.slice(0, AGENT_RUNS_ARCHIVE_MAX)) {
+					const attempt = deliveryAttempt(entry);
+					if (attempt) retired.push(attempt);
+				}
+			}
+			return validateAgentRunFile(raw).runs;
+		},
 		validateAgentRun
 	);
 
 	// The live file wins on id collision: an archived run that was later
 	// reopened (failed -> running) has a fresher copy in the live file.
 	const seen = new Set(live.map((run) => run.id));
-	return [...live, ...archived.filter((run) => !seen.has(run.id))].map((run) => {
+	const runs = [...live, ...archived.filter((run) => !seen.has(run.id))];
+	if (retired.length) {
+		for (const run of archived) seen.add(run.id);
+		for (const run of retired) {
+			if (seen.has(run.id)) continue;
+			seen.add(run.id);
+			runs.push(run);
+		}
+	}
+	return runs.map((run) => {
 		// Revision 5 captured Codex stdout lifetime totals as execution usage.
 		if (
 			run.provider === 'codex' &&

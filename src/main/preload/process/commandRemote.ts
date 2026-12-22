@@ -82,10 +82,11 @@ export function createCommandRemoteApi() {
 		sendRemoteCommandReceipt: (
 			receiptChannel: string,
 			accepted: boolean,
-			reason?: string
+			reason?: string,
+			delivered?: { tabId: string; messageId: string }
 		): void => {
 			log('Sending remote command receipt', { receiptChannel, accepted, reason });
-			ipcRenderer.send(receiptChannel, { accepted, reason });
+			ipcRenderer.send(receiptChannel, { accepted, reason, ...delivered });
 		},
 
 		/**

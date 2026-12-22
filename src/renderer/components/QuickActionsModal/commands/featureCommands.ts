@@ -393,7 +393,7 @@ export function buildFeatureCommands({
 	if (setAgentRunDashboardOpen) {
 		commands.push({
 			id: 'agent-run-dashboard',
-			label: 'AgentRun Dashboard',
+			label: 'Central (AgentRun Dashboard)',
 			subtext: 'Track chat, Auto Run, Cue, paused work and campaigns',
 			shortcut: shortcuts.agentRunDashboard,
 			action: () => {

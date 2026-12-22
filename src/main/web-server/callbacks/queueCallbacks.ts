@@ -46,7 +46,8 @@ export function registerQueueCallbacks(
 			inputMode?: 'ai' | 'terminal',
 			tabId?: string,
 			images?: string[],
-			background?: boolean
+			background?: boolean,
+			dispatchCallback?: boolean
 		) => {
 			const mainWindow = getMainWindow();
 			if (!mainWindow) {
@@ -94,7 +95,8 @@ export function registerQueueCallbacks(
 					inputMode,
 					tabId,
 					images,
-					background
+					background,
+					...(dispatchCallback ? [true] : [])
 				);
 
 				const timeoutId = setTimeout(() => {
@@ -155,43 +157,58 @@ export function registerQueueCallbacks(
 	});
 
 	// Round-trip `maestro-cli queue remove <itemId>` into the renderer.
-	server.setRemoveQueueItemCallback(async (sessionId: string, itemId: string) => {
-		const mainWindow = getMainWindow();
-		if (!mainWindow) {
-			logger.warn('mainWindow is null for removeQueueItem', 'WebServer');
-			return { success: false, removed: false, error: 'Desktop window unavailable' };
-		}
-		return new Promise<{ success: boolean; removed: boolean; error?: string }>((resolve) => {
-			const responseChannel = `remote:removeQueueItem:response:${randomUUID()}`;
-			let resolved = false;
-			const handleResponse = (_event: Electron.IpcMainEvent, result: unknown) => {
-				if (resolved) return;
-				resolved = true;
-				clearTimeout(timeoutId);
-				if (typeof result === 'object' && result !== null) {
-					const r = result as Record<string, unknown>;
-					resolve({
-						success: r.success === true,
-						removed: r.removed === true,
-						error: typeof r.error === 'string' ? r.error : undefined,
-					});
-				} else {
-					resolve({ success: false, removed: false });
-				}
-			};
-			ipcMain.once(responseChannel, handleResponse);
-			if (!isWebContentsAvailable(mainWindow)) {
-				ipcMain.removeListener(responseChannel, handleResponse);
-				resolve({ success: false, removed: false, error: 'Desktop window unavailable' });
-				return;
+	server.setRemoveQueueItemCallback((sessionId, itemId) =>
+		controlQueueItem(getMainWindow, sessionId, itemId, 'remove')
+	);
+}
+
+export async function controlQueueItem(
+	getMainWindow: WebServerFactoryDependencies['getMainWindow'],
+	sessionId: string,
+	itemId: string,
+	action: 'remove' | 'retry'
+) {
+	const mainWindow = getMainWindow();
+	if (!mainWindow) {
+		logger.warn('mainWindow is null for removeQueueItem', 'WebServer');
+		return { success: false, removed: false, error: 'Desktop window unavailable' };
+	}
+	return new Promise<{ success: boolean; removed: boolean; error?: string }>((resolve) => {
+		const responseChannel = `remote:removeQueueItem:response:${randomUUID()}`;
+		let resolved = false;
+		const handleResponse = (_event: Electron.IpcMainEvent, result: unknown) => {
+			if (resolved) return;
+			resolved = true;
+			clearTimeout(timeoutId);
+			if (typeof result === 'object' && result !== null) {
+				const r = result as Record<string, unknown>;
+				resolve({
+					success: r.success === true,
+					removed: r.removed === true,
+					error: typeof r.error === 'string' ? r.error : undefined,
+				});
+			} else {
+				resolve({ success: false, removed: false });
 			}
-			mainWindow.webContents.send('remote:removeQueueItem', sessionId, itemId, responseChannel);
-			const timeoutId = setTimeout(() => {
-				if (resolved) return;
-				resolved = true;
-				ipcMain.removeListener(responseChannel, handleResponse);
-				resolve({ success: false, removed: false, error: 'Renderer did not respond' });
-			}, 5000);
-		});
+		};
+		ipcMain.once(responseChannel, handleResponse);
+		if (!isWebContentsAvailable(mainWindow)) {
+			ipcMain.removeListener(responseChannel, handleResponse);
+			resolve({ success: false, removed: false, error: 'Desktop window unavailable' });
+			return;
+		}
+		mainWindow.webContents.send(
+			'remote:removeQueueItem',
+			sessionId,
+			itemId,
+			responseChannel,
+			...(action === 'retry' ? [action] : [])
+		);
+		const timeoutId = setTimeout(() => {
+			if (resolved) return;
+			resolved = true;
+			ipcMain.removeListener(responseChannel, handleResponse);
+			resolve({ success: false, removed: false, error: 'Renderer did not respond' });
+		}, 5000);
 	});
 }

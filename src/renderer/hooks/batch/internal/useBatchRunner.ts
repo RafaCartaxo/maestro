@@ -615,6 +615,8 @@ export function useBatchRunner({
 				logger.warn('[BatchProcessor] Failed to start stats tracking:', undefined, statsError);
 			}
 			noteAutoRunStatsId(sessionId, statsAutoRunId);
+			const addRunHistory = (entry: Omit<HistoryEntry, 'id'>) =>
+				onAddHistoryEntry(statsAutoRunId ? { ...entry, autoRunId: statsAutoRunId } : entry);
 
 			// Collect Claude session IDs and track completion
 			const agentSessionIds: string[] = [];
@@ -694,7 +696,7 @@ export function useBatchRunner({
 				});
 
 				if (loopEnabled && (loopTasksCompleted > 0 || loopIteration > 0)) {
-					onAddHistoryEntry(
+					addRunHistory(
 						createLoopSummaryEntry({
 							loopIteration,
 							loopTasksCompleted,
@@ -1262,7 +1264,7 @@ export function useBatchRunner({
 							// Add history entry. Await the write so the final cumulative
 							// aggregation sees the latest task before writing the summary.
 							try {
-								await onAddHistoryEntry({
+								await addRunHistory({
 									type: 'AUTO',
 									timestamp: Date.now(),
 									summary: shortSummary,
@@ -1369,7 +1371,7 @@ export function useBatchRunner({
 										: `No more documents to process.`,
 								].join('\n');
 
-								onAddHistoryEntry({
+								addRunHistory({
 									type: 'AUTO',
 									timestamp: Date.now(),
 									summary: `Document stalled: ${docEntry.filename} (${newRemainingTasks} tasks remaining)`,
@@ -1628,7 +1630,7 @@ export function useBatchRunner({
 				// Add loop summary history entry via the shared helper, augmented
 				// with the next-loop recount so the format stays in sync with the
 				// final-loop entry produced by addFinalLoopSummary above.
-				onAddHistoryEntry(
+				addRunHistory(
 					createLoopSummaryEntry({
 						loopIteration,
 						loopTasksCompleted: completedLoopTasks,
@@ -1720,7 +1722,7 @@ export function useBatchRunner({
 				// Record PR result in history so it's visible in the worktree agent's history panel.
 				// A failed push's error is its whole pre-push log (megabytes), so the
 				// summary takes one line of it and the full text stays in fullResponse.
-				onAddHistoryEntry({
+				addRunHistory({
 					type: 'AUTO',
 					timestamp: Date.now(),
 					summary: prResult.success
@@ -1795,7 +1797,7 @@ export function useBatchRunner({
 
 			if (!alreadyFlushed) {
 				try {
-					await onAddHistoryEntry({
+					await addRunHistory({
 						type: 'AUTO',
 						timestamp: Date.now(),
 						summary: finalSummary,

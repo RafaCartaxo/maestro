@@ -126,6 +126,17 @@ describe('DispatchCallbackRegistry', () => {
 		expect(h.fires[0].status).toBe('failed');
 	});
 
+	it('fires one callback ID across two quota exits and recovery on the same tab', () => {
+		const entry = register(h.registry);
+		for (const code of [1, 1, 0]) {
+			h.registry.noteSpawn(KEY);
+			h.registry.noteExit(KEY, code);
+			h.runTimers();
+		}
+		expect(h.fires.map((fire) => fire.entry.callbackId)).toEqual([entry.callbackId]);
+		expect(h.fires[0].status).toBe('failed');
+	});
+
 	it('ignores a second exit after firing (fire-once guard)', () => {
 		register(h.registry);
 		h.registry.noteSpawn(KEY);
@@ -293,6 +304,18 @@ describe('DispatchCallbackRegistry', () => {
 			h.registry.noteExit(KEY, 0);
 			h.runTimers();
 			expect(h.fires).toHaveLength(1);
+		});
+
+		it('distinguishes two subscriptions adopting the same exit from repeated exits', () => {
+			h.registry.noteSpawn(KEY);
+			h.registry.noteExit(KEY, 0);
+			for (let i = 0; i < 2; i++) {
+				register(h.registry, { armFromRecentSpawn: true });
+				h.runTimers();
+			}
+			h.registry.noteExit(KEY, 0);
+			h.runTimers();
+			expect(h.fires.map((f) => f.entry.callbackId)).toEqual(['cb_1', 'cb_2']);
 		});
 
 		it('replays an exit that landed before registration', () => {

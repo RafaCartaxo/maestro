@@ -825,11 +825,21 @@ describe('batch-processor', () => {
 			expect(addHistoryEntry).toHaveBeenCalled();
 			const historyEntry = vi.mocked(addHistoryEntry).mock.calls[0][0];
 			expect(historyEntry).toMatchObject({
+				playbookId: playbook.id,
+				autoRunId: expect.any(String),
 				type: 'AUTO',
 				projectPath: session.cwd,
 				sessionId: session.id,
 				success: true,
 			});
+			const rows = vi.mocked(addHistoryEntry).mock.calls.map(([entry]) => entry);
+			expect(rows.length).toBeGreaterThan(1);
+			for (const row of rows)
+				expect(row).toMatchObject({
+					type: 'AUTO',
+					playbookId: playbook.id,
+					autoRunId: historyEntry.autoRunId,
+				});
 		});
 
 		it('should not write history when writeHistory is false', async () => {

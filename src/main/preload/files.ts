@@ -33,6 +33,10 @@ export interface HistoryGraphData {
  * History entry
  */
 export interface HistoryEntry {
+	/** Logical interactive turn, scoped to the owning agent and tab. */
+	messageId?: string;
+	tabId?: string;
+	synopsisUnavailable?: boolean;
 	id: string;
 	type: HistoryEntryType;
 	timestamp: number;

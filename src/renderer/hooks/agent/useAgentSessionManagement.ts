@@ -29,6 +29,10 @@ export { isSynopsisRequest };
  * History entry for the addHistoryEntry function.
  */
 export interface HistoryEntryInput {
+	delegationGroupId?: string;
+	/** Logical interactive turn, scoped to the owning agent and tab. */
+	messageId?: string;
+	synopsisUnavailable?: boolean;
 	type: HistoryEntryType;
 	summary: string;
 	fullResponse?: string;
@@ -220,6 +224,9 @@ export function useAgentSessionManagement(
 				{
 					id: generateId(),
 					type: entry.type,
+					...(entry.delegationGroupId && { delegationGroupId: entry.delegationGroupId }),
+					...(entry.messageId && { messageId: entry.messageId }),
+					...(entry.synopsisUnavailable && { synopsisUnavailable: true }),
 					timestamp: Date.now(),
 					summary: entry.summary,
 					fullResponse: entry.fullResponse,
@@ -233,6 +240,7 @@ export function useAgentSessionManagement(
 					...tokenSourceFields,
 					// Prefer active session's live context percentage; fall back to entry's own estimate
 					...(() => {
+						if (entry.synopsisUnavailable || entry.delegationGroupId) return {};
 						const ctx = shouldIncludeContextUsage
 							? (activeSession?.contextUsage ?? entry.contextUsage)
 							: entry.contextUsage;

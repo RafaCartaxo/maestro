@@ -58,11 +58,13 @@ export function requestNewAITabWithPrompt(
 					success?: unknown;
 					tabId?: unknown;
 					queued?: unknown;
+					messageId?: unknown;
 					error?: unknown;
 				};
 				resolve({
 					success: r.success === true,
 					tabId: typeof r.tabId === 'string' ? r.tabId : undefined,
+					...(typeof r.messageId === 'string' && { messageId: r.messageId }),
 					...(r.queued === true ? { queued: true } : {}),
 					...(typeof r.error === 'string' && r.error ? { error: r.error } : {}),
 				});

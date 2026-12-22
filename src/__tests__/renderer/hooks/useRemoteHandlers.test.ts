@@ -40,14 +40,11 @@ vi.mock('../../../renderer/utils/ids', () => ({
 	generateId: vi.fn(() => 'mock-id-' + Math.random().toString(36).slice(2, 8)),
 }));
 
-// Agent Resilience records its retry snapshot through `noteDirectDispatch`. Only
-// that one export is replaced - the rest of the store is real, because other
-// modules this file pulls in read the live store.
-const noteDirectDispatchMock = vi.hoisted(() => vi.fn());
-vi.mock('../../../renderer/stores/retryStore', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../../../renderer/stores/retryStore')>()),
-	noteDirectDispatch: noteDirectDispatchMock,
-}));
+import {
+	cancelRetry,
+	registerDispatchDepsProvider,
+	scheduleRetryForError,
+} from '../../../renderer/stores/retryStore';
 
 vi.mock('../../../renderer/utils/templateVariables', () => ({
 	substituteTemplateVariables: vi.fn((prompt: string) => prompt),
@@ -60,7 +57,8 @@ vi.mock('../../../renderer/services/git', () => ({
 	},
 }));
 
-vi.mock('../../../renderer/utils/tabHelpers', () => ({
+vi.mock('../../../renderer/utils/tabHelpers', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../renderer/utils/tabHelpers')>()),
 	getActiveTab: vi.fn((session: Session) => {
 		if (!session?.aiTabs?.length) return null;
 		return session.aiTabs.find((t: any) => t.id === session.activeTabId) || session.aiTabs[0];
@@ -557,7 +555,8 @@ describe('useRemoteHandlers', () => {
 			expect(window.maestro.process.sendRemoteCommandReceipt).toHaveBeenCalledWith(
 				'receipt-1',
 				true,
-				undefined
+				undefined,
+				{ tabId: 'tab-1', messageId: expect.any(String) }
 			);
 			// The user's bubble still lands in the tab so the consult reply has context.
 			const tab = useSessionStore.getState().sessions[0].aiTabs[0];
@@ -2040,7 +2039,9 @@ describe('useRemoteHandlers', () => {
 			});
 
 			expect(window.maestro.process.spawn).toHaveBeenCalled();
-			expect(receipts()).toEqual([[RECEIPT_CHANNEL, true, undefined]]);
+			expect(receipts()).toEqual([
+				[RECEIPT_CHANNEL, true, undefined, { tabId: 'tab-1', messageId: expect.any(String) }],
+			]);
 		});
 
 		// The V1 secondary defect in renderer form: this branch used to drop the
@@ -2099,7 +2100,9 @@ describe('useRemoteHandlers', () => {
 			});
 
 			expect(window.maestro.process.spawn).toHaveBeenCalled();
-			expect(receipts()).toEqual([[RECEIPT_CHANNEL, true, undefined]]);
+			expect(receipts()).toEqual([
+				[RECEIPT_CHANNEL, true, undefined, { tabId: 'tab-1', messageId: expect.any(String) }],
+			]);
 		});
 
 		it('runs in an idle tab while another tab of the agent is mid-turn, with no force', async () => {
@@ -2122,7 +2125,9 @@ describe('useRemoteHandlers', () => {
 			});
 
 			expect(window.maestro.process.spawn).toHaveBeenCalled();
-			expect(receipts()).toEqual([[RECEIPT_CHANNEL, true, undefined]]);
+			expect(receipts()).toEqual([
+				[RECEIPT_CHANNEL, true, undefined, { tabId: 'tab-1', messageId: expect.any(String) }],
+			]);
 		});
 
 		it('acks a terminal command when it is handed to runCommand', async () => {
@@ -2239,7 +2244,9 @@ describe('useRemoteHandlers', () => {
 				await act(async () => {
 					vi.advanceTimersByTime(1500);
 				});
-				expect(receipts()).toEqual([[RECEIPT_CHANNEL, true, undefined]]);
+				expect(receipts()).toEqual([
+					[RECEIPT_CHANNEL, true, undefined, { tabId: 'tab-1', messageId: expect.any(String) }],
+				]);
 
 				// The later success must not double-send.
 				releaseSpawn?.();
@@ -2315,7 +2322,18 @@ describe('useRemoteHandlers', () => {
 	// to the error modal - so every unattended prompt lost auto-retry, which is
 	// the case that needs it most.
 	describe('Agent Resilience prompt snapshot', () => {
+		afterEach(() => {
+			cancelRetry('session-1', 'tab-1');
+			registerDispatchDepsProvider(null);
+		});
+
 		it('records a retry snapshot so a remote prompt can be auto-resent', async () => {
+			registerDispatchDepsProvider(() => ({
+				conductorProfile: '',
+				customAICommands: [],
+				speckitCommands: [],
+				openspecCommands: [],
+			}));
 			const session = createMockSession();
 			const deps = createMockDeps({ sessionsRef: { current: [session] } });
 
@@ -2325,14 +2343,34 @@ describe('useRemoteHandlers', () => {
 			await act(async () => {
 				await handler(
 					new CustomEvent('maestro:remoteCommand', {
-						detail: { sessionId: 'session-1', command: 'explain this code', inputMode: 'ai' },
+						detail: {
+							sessionId: 'session-1',
+							messageId: 'remote-origin',
+							command: 'explain this code',
+							inputMode: 'ai',
+						},
 					})
 				);
 			});
 
-			expect(noteDirectDispatchMock).toHaveBeenCalled();
-			const [snapSessionId, item] = noteDirectDispatchMock.mock.calls[0];
-			expect(snapSessionId).toBe('session-1');
+			const activity = vi.mocked(window.maestro.process.spawn).mock.calls[0][0].activity;
+			expect(activity).toMatchObject({ kind: 'reply', messageId: 'remote-origin' });
+			expect(
+				scheduleRetryForError(session.id, 'tab-1', {
+					type: 'rate_limited',
+					message: "You've hit your weekly limit · resets 10am (America/Chicago)",
+					recoverable: true,
+					timestamp: Date.now(),
+					agentId: 'claude-code',
+				})
+			).toBe(true);
+			const live = useSessionStore.getState().sessions[0];
+			expect(live.aiTabs[0].logs.filter((log) => log.source === 'user')).toMatchObject([
+				{ id: 'remote-origin' },
+			]);
+			expect(live.executionQueue).toHaveLength(1);
+			const [item] = live.executionQueue;
+			expect(item.id).toBe(activity?.messageId);
 			// Pinned to the resolved target tab, so a replay lands on the tab this
 			// spawn actually wrote to rather than the agent's current active tab.
 			expect(item.tabId).toBe('tab-1');

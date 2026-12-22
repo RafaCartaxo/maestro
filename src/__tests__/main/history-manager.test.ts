@@ -114,6 +114,16 @@ vi.mock('fs/promises', async () => {
 			(fs as { readdirSync: (p: string) => string[] }).readdirSync(p)
 		),
 		unlink: vi.fn(async (p: string) => (fs as { unlinkSync: (p: string) => void }).unlinkSync(p)),
+		open: vi.fn(async (p: string, flags: string) => {
+			if (flags !== 'a') throw new Error('Expected append mode');
+			return {
+				write: async (line: Buffer) => {
+					fs.appendFileSync(p, line.toString('utf8'), 'utf8');
+					return { bytesWritten: line.length };
+				},
+				close: vi.fn(),
+			};
+		}),
 		// The JSONL add path appends one line instead of rewriting the file.
 		appendFile: vi.fn(async (p: string, data: string, enc?: string) =>
 			(fs as { appendFileSync: (p: string, d: string, e?: string) => void }).appendFileSync(
@@ -659,6 +669,156 @@ describe('HistoryManager', () => {
 	// ----------------------------------------------------------------
 	// addEntry(sessionId, projectPath, entry)
 	// ----------------------------------------------------------------
+	it('deduplicates received work per group without merging consults or USER', async () => {
+		let disk = '';
+		mockExistsSync.mockReturnValue(true);
+		mockReadFileSync.mockImplementation(() => disk);
+		mockAppendFileSync.mockImplementation((_, line) => {
+			disk += line;
+		});
+		const child = createMockEntry({
+			id: 'child',
+			type: 'AGENT',
+			tabId: 't',
+			messageId: 'm',
+			delegationGroupId: 'g',
+		});
+		for (const entry of [
+			child,
+			{ ...child, id: 'replay' },
+			{ ...child, id: 'other', delegationGroupId: 'h' },
+			createMockEntry({ type: 'AGENT', id: 'ask', sourceAgentName: 'source' }),
+			createMockEntry({ id: 'user', tabId: 't', messageId: 'm' }),
+		])
+			await manager.addEntry('session-1', '/test/project', entry);
+		expect((await new HistoryManager().getEntries('session-1')).map((e) => e.id).sort()).toEqual([
+			'ask',
+			'child',
+			'other',
+			'user',
+		]);
+	});
+
+	it('serializes USER replays and enriches the same durable row across reloads', async () => {
+		let disk = '';
+		mockExistsSync.mockReturnValue(true);
+		mockReadFileSync.mockImplementation(() => disk);
+		mockAppendFileSync.mockImplementation((_, line) => {
+			disk += line;
+		});
+		mockWriteFileSync.mockImplementation((_, contents) => {
+			disk = String(contents);
+		});
+		const minimal = createMockEntry({
+			id: 'original',
+			timestamp: 10,
+			tabId: 't',
+			messageId: 'm',
+			synopsisUnavailable: true,
+			userName: 'owner',
+		});
+		const full = {
+			...minimal,
+			id: 'late',
+			timestamp: 20,
+			userName: 'later',
+			synopsisUnavailable: undefined,
+			summary: 'Done',
+			fullResponse: 'Details',
+		};
+		await Promise.all(
+			[minimal, { ...minimal, id: 'replay' }].map((e) =>
+				manager.addEntry('session-1', '/test/project', e)
+			)
+		);
+		expect(await new HistoryManager().getEntries('session-1')).toEqual([minimal]);
+		manager = new HistoryManager();
+		await Promise.all(
+			[full, minimal, full].map((e) => manager.addEntry('session-1', '/test/project', e))
+		);
+		expect(await new HistoryManager().getEntries('session-1')).toEqual([
+			{ ...full, id: 'original', timestamp: 10, userName: 'owner' },
+		]);
+		expect(disk.trim().split('\n')).toHaveLength(2);
+		expect(mockWriteFileSync).not.toHaveBeenCalled();
+		for (const entry of [
+			{ ...full, id: 'other', messageId: 'other' },
+			{ ...full, id: 'tab', tabId: 'other' },
+			{ ...full, id: 'old1', messageId: undefined },
+			{ ...full, id: 'old2', messageId: undefined },
+		]) {
+			await manager.addEntry('session-1', '/test/project', entry);
+		}
+		expect((await manager.getEntries('session-1')).map((e) => e.id)).toEqual([
+			'old2',
+			'old1',
+			'tab',
+			'other',
+			'original',
+		]);
+	});
+
+	it.each([false, true])(
+		'preserves an independent AUTO append between snapshot and synopsis write (failure=%s)',
+		async (fail) => {
+			const minimal = createMockEntry({
+				id: 'first0',
+				timestamp: 1,
+				tabId: 't',
+				messageId: 'm',
+				synopsisUnavailable: true,
+			});
+			const auto = createMockEntry({ id: 'cli', type: 'AUTO', timestamp: 2 });
+			const full = {
+				...minimal,
+				id: 'late',
+				timestamp: 3,
+				synopsisUnavailable: undefined,
+				summary: 'Done',
+			};
+			let disk = createJsonlFileData([minimal]);
+			mockExistsSync.mockReturnValue(true);
+			mockReadFileSync
+				.mockImplementation(() => disk)
+				.mockImplementationOnce(() => {
+					const snapshot = disk;
+					// Independent writer, outside the manager queue, after the read.
+					disk += createJsonlFileData([auto]);
+					return snapshot;
+				});
+			mockWriteFileSync.mockImplementation((_, data) => {
+				disk = String(data);
+			});
+			mockAppendFileSync.mockImplementation((_, line) => {
+				disk += line;
+			});
+			if (fail) {
+				mockAppendFileSync.mockImplementationOnce(() => {
+					throw new Error('disk full');
+				});
+				await expect(manager.addEntry('session-1', full.projectPath, full)).rejects.toThrow(
+					'disk full'
+				);
+				expect(await new HistoryManager().getEntries('session-1')).toEqual([auto, minimal]);
+			}
+			await manager.addEntry('session-1', full.projectPath, full, 1);
+			expect(mockWriteFileSync).not.toHaveBeenCalled();
+			const reload = new HistoryManager();
+			const enriched = { ...minimal, summary: 'Done' };
+			delete enriched.synopsisUnavailable;
+			expect(await reload.getEntries('session-1')).toEqual([auto, enriched]);
+			expect(await reload.getEntriesPaginated('session-1', { limit: 1, offset: 1 })).toMatchObject({
+				total: 2,
+				entries: [enriched],
+				hasMore: false,
+			});
+			// A normal subsequent rotation counts rows, not physical revisions.
+			const next = createMockEntry({ id: 'next', timestamp: 4 });
+			await reload.addEntry('session-1', next.projectPath, next, 2);
+			expect(await new HistoryManager().getEntries('session-1')).toEqual([next, auto]);
+		}
+	);
+
 	describe('addEntry()', () => {
 		const sessionFile = path.join(
 			'/mock/userData',

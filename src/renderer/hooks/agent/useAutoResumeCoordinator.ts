@@ -99,6 +99,7 @@ export function isLimitPausedSession(session: Session): boolean {
 		session.state === 'error' &&
 		session.agentErrorPaused === true &&
 		!!session.agentError &&
+		!session.agentError.autoRetryStopped &&
 		isLimitError(session.agentError)
 	);
 }
@@ -257,6 +258,9 @@ function findCapturedPrompt(
 	if (!tab) return null;
 	for (let i = tab.logs.length - 1; i >= 0; i--) {
 		const log = tab.logs[i];
+		// Older desktops also stored a prompt on retry cards. That turn already
+		// belongs to the retry queue. Never search past it or a newer user turn.
+		if (log.retryOutageId || log.source === 'user') return null;
 		// Earlier attempts may still have a recovery action. Only use evidence
 		// from this pause. Older logs may lack the structured error field.
 		if (log.agentError && log.agentError.timestamp !== session.agentError?.timestamp) continue;

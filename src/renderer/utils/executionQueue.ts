@@ -13,6 +13,7 @@
  */
 
 import type { LogEntry, QueuedItem, QueuedItemEditPatch, Session, SessionState } from '../types';
+import { isWebDesktop } from './runtimeContext';
 import { generateId } from './ids';
 import {
 	getBusyTabs,
@@ -58,6 +59,7 @@ export function applyQueuedItemEdit(
 		if (item.id !== itemId) return item;
 		const edited: QueuedItem = {
 			...item,
+			...(item.dispatchCallback && { dispatchCallback: false }),
 			text: patch.text,
 			images: patch.images,
 			turnSettings: patch.turnSettings,
@@ -140,6 +142,9 @@ function firstRunnableQueueIndex(queue: QueuedItem[]): number {
 	for (let index = 0; index < queue.length; index += 1) {
 		const item = queue[index];
 		if (item.waitingForConnection) return -1;
+		// Only the desktop may drain its persisted retry after a restart.
+		const due = item.retrySchedule?.at ?? item.quotaRetryAt;
+		if (due && (isWebDesktop() || due > Date.now())) return -1;
 		if (item.awaitingConsult) {
 			consultBlockedTabs.add(item.tabId);
 			continue;
@@ -160,12 +165,15 @@ export function releaseConnectionHeldQueueItems(queue: QueuedItem[]): QueuedItem
 /** The first item that would actually run, or undefined if all are held/empty. */
 export function nextRunnableQueueItem(queue: QueuedItem[]): QueuedItem | undefined {
 	const index = firstRunnableQueueIndex(queue);
-	return index >= 0 ? queue[index] : undefined;
+	if (index < 0) return undefined;
+	return queue[index].dispatchCallback
+		? (takeNextRunnableQueueItem(queue).item ?? undefined)
+		: queue[index];
 }
 
 /** Whether the queue has at least one item that would run (not all held). */
 export function hasRunnableQueueItem(queue: QueuedItem[]): boolean {
-	return nextRunnableQueueItem(queue) !== undefined;
+	return firstRunnableQueueIndex(queue) >= 0;
 }
 
 /**
@@ -180,10 +188,42 @@ export function takeNextRunnableQueueItem(queue: QueuedItem[]): {
 } {
 	const index = firstRunnableQueueIndex(queue);
 	if (index < 0) return { item: null, remaining: queue };
-	return {
-		item: queue[index],
-		remaining: [...queue.slice(0, index), ...queue.slice(index + 1)],
-	};
+	const head = queue[index];
+	let end = index + 1;
+	let item = head;
+	// Keep each callback separately removable until dispatch. Never cross a user
+	// turn, tab, hold, or a change in the settings captured by the composer.
+	if (
+		head.dispatchCallback === true &&
+		head.text &&
+		!head.images?.length &&
+		!head.quotaRetryAt &&
+		!head.retrySchedule
+	) {
+		let text = head.text;
+		while (end < queue.length) {
+			const next = queue[end];
+			if (
+				next.dispatchCallback !== true ||
+				!next.text ||
+				next.tabId !== head.tabId ||
+				next.paused ||
+				next.awaitingConsult ||
+				next.waitingForConnection ||
+				next.quotaRetryAt ||
+				next.retrySchedule ||
+				next.images?.length ||
+				next.readOnlyMode !== head.readOnlyMode ||
+				JSON.stringify(next.turnSettings) !== JSON.stringify(head.turnSettings) ||
+				text.length + next.text.length > 32000
+			)
+				break;
+			text += '\n\n' + next.text;
+			end++;
+		}
+		if (end > index + 1) item = { ...head, text };
+	}
+	return { item, remaining: [...queue.slice(0, index), ...queue.slice(end)] };
 }
 
 /**

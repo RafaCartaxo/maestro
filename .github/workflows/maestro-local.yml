@@ -2,6 +2,12 @@ name: Maestro local packages
 
 on:
   workflow_dispatch:
+    inputs:
+      packages:
+        description: Packages to build
+        type: choice
+        default: all
+        options: [all, linux-x64]
   push:
     branches: ['integracao/central-106-3']
 
@@ -14,19 +20,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: win
-            arch: x64
-          - os: macos-15
-            target: mac
-            arch: arm64
-          - os: macos-15
-            target: mac
-            arch: x64
-          - os: ubuntu-22.04
-            target: linux
-            arch: x64
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.packages == 'linux-x64'
+            && '[{"os":"ubuntu-22.04","target":"linux","arch":"x64"}]'
+            || '[
+              {"os":"windows-latest","target":"win","arch":"x64"},
+              {"os":"macos-15","target":"mac","arch":"arm64"},
+              {"os":"macos-15","target":"mac","arch":"x64"},
+              {"os":"ubuntu-22.04","target":"linux","arch":"x64"}
+            ]') }}
     runs-on: ${{ matrix.os }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -37,10 +39,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+          cache: npm
       - run: npm ci
       - name: Build desktop, web and CLI from the checked-in pricing snapshot
         shell: bash
         run: |
+          export VITE_COMMIT_HASH="$GITHUB_SHA"
+          export VITE_APP_VERSION="$(node -p 'require("./package.json").version') ${GITHUB_SHA:0:10} (local)"
           for target in main provenance renderer web-desktop cli maestro-p permission-relay-bridge; do
             npm run "build:$target"
           done
@@ -52,16 +57,41 @@ jobs:
           npm_config_build_from_source: 'true'
       - name: Package without publishing or signing
         shell: bash
-        run: npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never -c.buildNumber=3
+        run: |
+          build_number="$GITHUB_RUN_NUMBER"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            build_number="0.rel.${GITHUB_SHA:0:10}"
+          fi
+          npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never -c.buildNumber="$build_number"
+      - name: Stage revision-specific packages and verify checksums
+        shell: bash
+        run: |
+          shopt -s nullglob
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            shopt -s failglob
+            files=(release/*.{AppImage,deb,rpm})
+          else
+            files=(release/*.{dmg,zip,exe})
+          fi
+          if (( ${#files[@]} == 0 )); then
+            echo "No packages found" >&2
+            exit 1
+          fi
+          mkdir candidate
+          for file in "${files[@]}"; do
+            name=${file##*/}
+            mv "$file" "candidate/${name%.*}-local-${GITHUB_SHA:0:10}.${name##*.}"
+          done
+          cd candidate
+          hash=(sha256sum)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            hash=(shasum -a 256)
+          fi
+          "${hash[@]}" * > SHA256SUMS
+          "${hash[@]}" -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: maestro-${{ matrix.target }}-${{ matrix.arch }}
+          name: maestro-${{ matrix.target }}-${{ matrix.arch }}-local-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
           compression-level: 0
-          path: |
-            release/*.AppImage
-            release/*.deb
-            release/*.rpm
-            release/*.dmg
-            release/*.zip
-            release/*.exe
+          path: candidate/

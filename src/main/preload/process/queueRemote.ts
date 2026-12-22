@@ -16,7 +16,8 @@ export function createQueueRemoteApi() {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 			) => void
 		): (() => void) => {
 			const handler = (
@@ -27,10 +28,20 @@ export function createQueueRemoteApi() {
 				inputMode?: 'ai' | 'terminal',
 				tabId?: string,
 				images?: string[],
-				background?: boolean
+				background?: boolean,
+				dispatchCallback?: boolean
 			) => {
 				try {
-					callback(sessionId, command, responseChannel, inputMode, tabId, images, background);
+					callback(
+						sessionId,
+						command,
+						responseChannel,
+						inputMode,
+						tabId,
+						images,
+						background,
+						...(dispatchCallback ? ([true] as const) : [])
+					);
 				} catch (error) {
 					ipcRenderer.send(responseChannel, { success: false });
 					throw error;
@@ -91,11 +102,22 @@ export function createQueueRemoteApi() {
 		 * Renderer replies via sendRemoteRemoveQueueItemResponse.
 		 */
 		onRemoteRemoveQueueItem: (
-			callback: (sessionId: string, itemId: string, responseChannel: string) => void
+			callback: (
+				sessionId: string,
+				itemId: string,
+				responseChannel: string,
+				action?: 'retry'
+			) => void
 		): (() => void) => {
-			const handler = (_: unknown, sessionId: string, itemId: string, responseChannel: string) => {
+			const handler = (
+				_: unknown,
+				sessionId: string,
+				itemId: string,
+				responseChannel: string,
+				action?: 'retry'
+			) => {
 				try {
-					callback(sessionId, itemId, responseChannel);
+					callback(sessionId, itemId, responseChannel, ...(action ? ([action] as const) : []));
 				} catch (error) {
 					ipcRenderer.send(responseChannel, { success: false, removed: false });
 					throw error;

@@ -151,3 +151,29 @@ export async function queueRemove(itemId: string, options: QueueRemoveOptions): 
 		process.exit(1);
 	}
 }
+
+export async function queueRetry(itemId: string, options: { agent: string }): Promise<void> {
+	try {
+		const sessionId = resolveAgentId(options.agent);
+		const reply = await withMaestroClient((client) =>
+			client.sendCommand<{
+				ok: boolean;
+				result?: { success: boolean; error?: string };
+				error?: string;
+			}>(
+				{
+					type: 'bridge.invoke',
+					channel: 'agentRun:controlQueue',
+					args: [sessionId, itemId, 'retry'],
+				},
+				'bridge.response'
+			)
+		);
+		if (!reply.ok || !reply.result?.success)
+			throw new Error(reply.error ?? reply.result?.error ?? 'Retry unavailable');
+		console.log(JSON.stringify({ success: true, agentId: sessionId, itemId }));
+	} catch (error) {
+		emitError(error instanceof Error ? error.message : 'Retry failed', 'RETRY_FAILED');
+		process.exitCode = 1;
+	}
+}

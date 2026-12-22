@@ -134,6 +134,7 @@ export function useBatchKillAction({
 				try {
 					await onAddHistoryEntry({
 						type: 'AUTO',
+						...(flushState.statsAutoRunId && { autoRunId: flushState.statsAutoRunId }),
 						timestamp: Date.now(),
 						summary: `Auto Run killed: ${finalTotals.totalCompletedTasks} task${finalTotals.totalCompletedTasks !== 1 ? 's' : ''} in ${formatElapsedTime(finalTotals.totalElapsedMs)}`,
 						fullResponse: [

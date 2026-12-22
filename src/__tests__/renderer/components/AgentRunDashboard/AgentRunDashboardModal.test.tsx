@@ -8,11 +8,13 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { AgentRun, AgentRunEvent } from '../../../../shared/agent-run';
 import type { Campaign } from '../../../../shared/campaign';
 import { createMockSession } from '../../../helpers/mockSession';
 import { createMockAITab } from '../../../helpers/mockTab';
+import { openUiSurface } from '../../../../renderer/utils/openUiSurface';
+import { useModalStore } from '../../../../renderer/stores/modalStore';
 import { useSessionStore } from '../../../../renderer/stores/sessionStore';
 import { useBatchStore } from '../../../../renderer/stores/batchStore';
 import type { BatchRunState, Theme } from '../../../../renderer/types';
@@ -255,6 +257,118 @@ beforeEach(() => {
 });
 
 describe('AgentRunDashboardModal', () => {
+	it('keeps the selected request across views and clears attempts on group change', async () => {
+		const step = {
+			agentId: 'lead',
+			agent: 'Lead',
+			tabId: 'a',
+			messageId: 'parent',
+			identity: 'confirmed',
+			status: 'cancelled',
+			attempts: 13,
+			attemptRuns: Array.from({ length: 13 }, (_, i) => ({
+				runId: 'reply-' + i,
+				status: i === 12 ? 'completed' : 'failed',
+				createdAt: i + 3,
+			})),
+		};
+		const deliveries = vi
+			.fn()
+			.mockResolvedValueOnce([
+				{
+					origin: {
+						...step,
+						messageId: 'other-request',
+						status: 'unknown',
+						attempts: 0,
+						attemptRuns: [],
+					},
+					tasks: [
+						{
+							...step,
+							messageId: undefined,
+							identity: 'unknown',
+							attempts: 0,
+							attemptRuns: [],
+							status: 'unknown',
+						},
+					],
+					at: 2,
+					next: 'Vínculo incerto.',
+				},
+				{
+					origin: { ...step, status: 'unknown', attempts: 0, attemptRuns: [] },
+					tasks: [{ ...step, agentId: 'one', tabId: 'b', messageId: 'child' }],
+					at: 1,
+					next: 'Preservar o cancelamento.',
+				},
+			])
+			.mockResolvedValueOnce([]);
+		Object.assign(window.maestro.agentRun, { deliveries });
+		const previous = useSessionStore.getState();
+		useSessionStore.setState({
+			groups: ['g', 'other'].map((id) => ({ id, name: id, emoji: '', collapsed: false })),
+			activeSessionId: 'lead',
+			sessions: [createMockSession({ id: 'lead', groupId: 'g' })],
+		});
+		try {
+			expect(openUiSurface('central')).toEqual({ ok: true });
+			renderModal(vi.fn(), true);
+			expect(agentRunApi().list).not.toHaveBeenCalled();
+			expect(agentRunApi().campaigns.list).not.toHaveBeenCalled();
+			const picker = (await screen.findByLabelText('Pedido')) as HTMLSelectElement;
+			expect(screen.getByText('Pedido other-request')).toBeInTheDocument();
+			fireEvent.change(picker, { target: { value: picker.options[2].value } });
+			fireEvent.click(screen.getByText('Ver execuções do pedido'));
+			expect(screen.getByText('Pedido parent')).toBeInTheDocument();
+			expect(screen.getByText(/completed/)).toBeInTheDocument();
+			expect(screen.getAllByText(/^reply-/)).toHaveLength(13);
+			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			fireEvent.click(screen.getByText('Voltar à entrega'));
+			expect(screen.queryByText('reply-0')).toBeNull();
+			fireEvent.click(screen.getByText('Execuções'));
+			fireEvent.change(screen.getByLabelText('Grupo'), { target: { value: 'other' } });
+			expect(screen.queryByText('reply-0')).toBeNull();
+			expect(await screen.findByText(/Sem pedidos/)).toBeInTheDocument();
+			expect(deliveries.mock.calls).toEqual([['g'], ['other']]);
+		} finally {
+			cleanup();
+			useModalStore.getState().closeModal('agentRunDashboard');
+			useSessionStore.setState(previous);
+			Reflect.deleteProperty(window.maestro.agentRun, 'deliveries');
+		}
+	});
+	it('addresses the exact held item from the overview', async () => {
+		const controlQueue = vi.fn().mockResolvedValue({ success: true });
+		Object.assign(window.maestro.agentRun, { controlQueue });
+		useSessionStore.setState({
+			sessions: [
+				createMockSession({
+					id: 's',
+					executionQueue: [
+						{
+							id: 'q',
+							type: 'message',
+							text: 'Check quota',
+							tabId: 't',
+							timestamp: 100,
+							retrySchedule: { reason: 'token-exhaustion', attempt: 2, at: 500 },
+						},
+					],
+				}),
+			],
+		});
+		try {
+			renderModal(vi.fn(), true);
+			expect(await screen.findByText(/Limit reached.*Retry 3/)).toBeInTheDocument();
+			fireEvent.click(screen.getByRole('button', { name: 'Cancel retry' }));
+			expect(await screen.findByText('Removed from queue')).toBeInTheDocument();
+			expect(controlQueue).toHaveBeenCalledWith('s', 'q', 'remove');
+		} finally {
+			useSessionStore.setState({ sessions: [] });
+			Reflect.deleteProperty(window.maestro.agentRun, 'controlQueue');
+		}
+	});
 	it('keeps a paused document, busy chat and Cue queue separate and jumps to the right tab', async () => {
 		const session = createMockSession({
 			id: 's',

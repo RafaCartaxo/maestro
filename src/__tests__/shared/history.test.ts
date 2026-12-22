@@ -112,6 +112,55 @@ describe('shared/history', () => {
 		});
 
 		describe('parseHistoryJsonl', () => {
+			it('folds only matching USER revisions before retention and ignores replay, torn and orphan updates', () => {
+				const row = createMockEntry({
+					id: 'original',
+					sessionId: 's',
+					tabId: 't',
+					messageId: 'm',
+					synopsisUnavailable: true,
+					timestamp: 1,
+					userName: 'owner',
+				});
+				const update = {
+					...row,
+					synopsisUnavailable: undefined,
+					summary: 'Done',
+					userName: 'other',
+					timestamp: 5,
+				};
+				const delta = (entry: HistoryEntry) => JSON.stringify({ userSynopsis: entry }) + '\n';
+				const original = serializeHistoryEntryLine(row);
+				for (const changes of [
+					{ id: 'other' },
+					{ sessionId: 'other' },
+					{ tabId: 'other' },
+					{ messageId: 'other' },
+					{ messageId: undefined },
+					{ type: 'AUTO' as const },
+					{ summary: '' },
+				]) {
+					expect(parseHistoryJsonl(original + delta({ ...update, ...changes })).entries).toEqual([
+						row,
+					]);
+				}
+				const legacy = createMockEntry({ id: 'old' });
+				const auto = createMockEntry({ id: 'cli', type: 'AUTO' });
+				const raw =
+					delta(update) +
+					serializeHistoryEntryLine(legacy) +
+					original +
+					serializeHistoryEntryLine(auto) +
+					'{"userSynopsis":\n' +
+					delta(update) +
+					delta({ ...update, summary: 'duplicate' });
+				const parsed = parseHistoryJsonl(raw);
+				const enriched = { ...row, synopsisUnavailable: undefined, summary: 'Done' };
+				expect(parsed).toEqual({ entries: [legacy, enriched, auto], malformedLines: 1 });
+				expect(trimHistoryEntriesToLimit(parsed.entries, 2)).toEqual([enriched, auto]);
+				expect(parseHistoryJsonl(delta(update)).entries).toEqual([]);
+			});
+
 			it('returns an empty result for empty input', () => {
 				expect(parseHistoryJsonl('')).toEqual({ entries: [], malformedLines: 0 });
 			});

@@ -15,6 +15,7 @@ import type { SessionInfo, Group, HistoryEntry } from '../../../shared/types';
 
 // Mock the storage service
 vi.mock('../../../cli/services/storage', () => ({
+	getConfigDir: () => '/synthetic/maestro-disabled',
 	getSessionById: vi.fn(),
 	readHistory: vi.fn(),
 	readGroups: vi.fn(),
@@ -286,7 +287,12 @@ describe('show-agent command', () => {
 	describe('recent history', () => {
 		it('should include last 10 history entries sorted by timestamp', () => {
 			const history: HistoryEntry[] = Array.from({ length: 15 }, (_, i) =>
-				mockHistoryEntry({ id: `hist-${i}`, timestamp: 1000 + i * 100 })
+				mockHistoryEntry({
+					id: `hist-${i}`,
+					timestamp: 1000 + i * 100,
+					messageId: `m-${i}`,
+					tabId: 't',
+				})
 			);
 
 			vi.mocked(getSessionById).mockReturnValue(mockSession());
@@ -300,7 +306,11 @@ describe('show-agent command', () => {
 
 			expect(parsed.recentHistory).toHaveLength(10);
 			// Should be sorted by timestamp descending (most recent first)
-			expect(parsed.recentHistory[0].id).toBe('hist-14');
+			expect(parsed.recentHistory[0]).toMatchObject({
+				id: 'hist-14',
+				messageId: 'm-14',
+				tabId: 't',
+			});
 			expect(parsed.recentHistory[9].id).toBe('hist-5');
 		});
 

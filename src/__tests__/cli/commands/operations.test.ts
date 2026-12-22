@@ -1,3 +1,6 @@
+import { JSDOM } from 'jsdom';
+import page from '../../../cli/commands/operations.html?raw';
+import { openModal } from '../../../cli/commands/open-modal';
 import { recordDelivery } from '../../../cli/services/operations-board';
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -5,20 +8,29 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { boardTasks, operations, operationsSnapshot } from '../../../cli/commands/operations';
 
-const { readRuns, connect, queue } = vi.hoisted(() => ({
+const { readRuns, connect, queue, links } = vi.hoisted(() => ({
 	readRuns: vi.fn(),
+	links: [] as import('../../../shared/deliveryFlow').DeliveryLink[],
 	connect: vi.fn().mockRejectedValue(new Error('offline')),
 	queue: [] as { id: string; tabId: string; quotaRetryAt: number }[],
 }));
-vi.mock('../../../cli/services/agent-run-store', () => ({ readLiveAgentRuns: readRuns }));
+vi.mock('../../../cli/services/operations-resources', () => ({
+	sampleOperationsResources: async () => undefined,
+}));
+vi.mock('../../../cli/services/agent-run-store', () => ({ readAgentRuns: readRuns }));
 vi.mock('../../../cli/services/maestro-client', () => ({
 	withMaestroClient: connect,
 }));
 vi.mock('../../../cli/services/storage', () => ({
+	readGroups: () => [{ id: 'group', name: 'Group' }],
 	readSessions: () => [
 		{
 			id: 'one',
 			executionQueue: queue,
+			deliveryLinks: links,
+			deliveryEvents: [
+				{ kind: 'cancelled', groupId: 'group', tabId: 'b', messageId: 'child', at: 30 },
+			],
 			groupId: 'group',
 			name: 'Editor',
 			toolType: 'codex',
@@ -44,6 +56,162 @@ vi.mock('../../../cli/services/storage', () => ({
 }));
 
 describe('operations', () => {
+	it('routes central and legacy names through the same dashboard', async () => {
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			for (const [name, tab, expected] of [
+				['central', undefined, 'deliveries'],
+				['central', 'executions', 'executions'],
+				['runs', undefined, undefined],
+			]) {
+				const sendCommand = vi.fn().mockResolvedValue({ success: true });
+				connect.mockImplementationOnce((fn) => fn({ sendCommand }));
+				await openModal(name, { tab, json: true });
+				expect(sendCommand).toHaveBeenCalledWith(
+					{ type: 'open_modal', surface: 'agent-run-dashboard', tab: expected },
+					'open_modal_result'
+				);
+			}
+		} finally {
+			log.mockRestore();
+		}
+	});
+	it('renders the same scoped attempts as CLI JSON and returns to the open request', async () => {
+		const link = {
+			groupId: 'group',
+			tabId: 'a',
+			messageId: 'parent',
+			eventId: 'event',
+			targetId: 'one',
+			targetTabId: 'b',
+			targetMessageId: 'child',
+			at: 1,
+			sentAt: 2,
+			queued: false,
+		};
+		links.push(
+			link,
+			{ ...link, eventId: 'unknown', targetMessageId: undefined },
+			{ ...link, eventId: 'outside', targetId: 'two' }
+		);
+		const runs = Array.from({ length: 13 }, (_, i) => ({
+			id: 'reply-' + i,
+			sessionId: 'one-ai-b',
+			tabId: 'b',
+			metadata: { activityKind: 'reply', messageId: 'child' },
+			status: i === 12 ? 'completed' : 'failed',
+			createdAt: i + 3,
+			updatedAt: i + 4,
+			prompt: 'private',
+		}));
+		const ledger = [...runs, runs[0], { ...runs[0], id: 'foreign', sessionId: 'two-ai-b' }];
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const dom = new JSDOM(page, { runScripts: 'outside-only' });
+		try {
+			readRuns.mockReturnValueOnce(ledger).mockReturnValueOnce(ledger);
+			await operations({ context: 'group', json: true });
+			const context = JSON.parse(log.mock.calls[0][0]);
+			const [task, unknown] = context.requests[0].tasks;
+			expect(context.requests[0].tasks).toHaveLength(2);
+			expect(unknown).toMatchObject({ identity: 'unknown', attemptRuns: [] });
+			expect(task).toMatchObject({
+				status: 'cancelled',
+				technicalStatus: 'completed',
+				attempts: 13,
+			});
+			expect(context.requests[0].next).toContain('Preservar o cancelamento');
+			expect(task.attemptRuns).toEqual(
+				runs.map(({ id, status, createdAt, updatedAt }) => ({
+					runId: id,
+					status,
+					createdAt,
+					updatedAt,
+				}))
+			);
+			expect(JSON.stringify(context)).not.toMatch(/private|foreign/);
+			await operations({ json: true });
+			const data = JSON.parse(log.mock.calls[1][0]);
+			expect(data.projects[0].context.requests).toEqual(context.requests);
+			const { document } = dom.window;
+			dom.window.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => data });
+			dom.window.eval(document.querySelector('script')!.textContent!);
+			await vi.waitFor(() => expect(document.querySelector('#focus details')).toBeTruthy());
+			const detail = document.querySelector('details.item') as HTMLDetailsElement;
+			detail.open = true;
+			detail.querySelector('button')!.click();
+			const opened = document.querySelector('details.item[open]')!;
+			expect(
+				[...opened.querySelectorAll('.row span')]
+					.map((n) => n.textContent)
+					.filter((t) => t?.startsWith('reply-'))
+			).toEqual(runs.map((r) => r.id));
+			expect(opened.textContent).toContain('Cancelada');
+			expect(opened.textContent).toContain('Resposta encerrada');
+			expect(opened.textContent).toContain('Sem tentativas com vínculo verificado');
+			opened.querySelector('button')!.click();
+			expect(document.querySelector('details.item[open]')?.textContent).not.toContain('reply-');
+		} finally {
+			dom.window.close();
+			links.length = 0;
+			log.mockRestore();
+		}
+	});
+	it('derives a read-only group without a board and never accepts a record there', async () => {
+		readRuns.mockReturnValueOnce([]);
+		const { projects } = await operationsSnapshot('', 'group');
+		expect(projects).toHaveLength(1);
+		expect(projects[0].context).toMatchObject({
+			groupId: 'group',
+			offline: true,
+			requests: [],
+			ledgerAvailable: true,
+		});
+		await expect(operations({ record: 'no-file' })).rejects.toThrow('--board');
+		await expect(operationsSnapshot('', 'missing')).rejects.toThrow('Nenhum grupo');
+	});
+	it('reads closed tabs from session references without treating a technical result as acceptance', async () => {
+		links.push({
+			groupId: 'group',
+			tabId: 'closed',
+			messageId: 'origin',
+			eventId: 'event',
+			targetId: 'one',
+			targetTabId: 'other',
+			targetMessageId: 'answer',
+			at: 1,
+			sentAt: 2,
+			queued: true,
+		});
+		try {
+			readRuns.mockReturnValueOnce([
+				{
+					id: 'r',
+					sessionId: 'one-ai-other',
+					tabId: 'other',
+					metadata: { activityKind: 'reply', messageId: 'answer', campaignId: 'project' },
+					status: 'completed',
+					createdAt: 3,
+					updatedAt: 4,
+					artifacts: [{ path: 'private' }],
+					checks: [],
+				},
+			]);
+			const { projects } = await operationsSnapshot('', 'group');
+			const c = projects[0].context;
+			expect(c.requests).toMatchObject([
+				{
+					origin: { messageId: 'origin' },
+					tasks: [{ attempts: 1, status: 'completed', campaignId: 'project', artifacts: 1 }],
+					humanDecision: 'unknown',
+					delivery: 'unconfirmed',
+				},
+			]);
+			expect(c.acceptedBy).toBeUndefined();
+			expect(JSON.stringify(c)).not.toContain('private');
+		} finally {
+			links.length = 0;
+		}
+	});
 	it('uses Auto Run checkbox semantics and preserves source line numbers', () => {
 		expect(boardTasks('- [x] done\n~~~\n- [ ] ignored\n~~~\n* [ ] next')).toEqual([
 			{ line: 1, done: true, text: 'done' },

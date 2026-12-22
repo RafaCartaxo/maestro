@@ -597,6 +597,9 @@ export function closeOtherDestinations(keep?: ModalId): void {
  * Modals not listed here have no associated data (just open/close).
  */
 export interface ModalDataMap {
+	agentRunDashboard: {
+		initialTab: import('../components/AgentRunDashboard/dashboardHelpers').ViewMode;
+	};
 	settings: SettingsModalData;
 	newInstance: NewInstanceModalData;
 	editAgent: EditAgentModalData;

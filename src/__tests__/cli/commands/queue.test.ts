@@ -17,7 +17,7 @@ vi.mock('../../../cli/services/storage', () => ({
 	resolveAgentId: vi.fn(),
 }));
 
-import { queueList, queueRemove } from '../../../cli/commands/queue';
+import { queueList, queueRemove, queueRetry } from '../../../cli/commands/queue';
 import { withMaestroClient } from '../../../cli/services/maestro-client';
 import { resolveAgentId } from '../../../cli/services/storage';
 
@@ -31,6 +31,19 @@ describe('queue command', () => {
 		processExitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
 	});
 
+	it('requests retry only for the specified desktop item', async () => {
+		vi.mocked(resolveAgentId).mockReturnValue('agent-1');
+		const sendCommand = vi.fn().mockResolvedValue({ ok: true, result: { success: true } });
+		vi.mocked(withMaestroClient).mockImplementation(async (action) =>
+			action({ sendCommand } as never)
+		);
+		await queueRetry('q1', { agent: 'ag' });
+		expect(sendCommand).toHaveBeenCalledWith(
+			{ type: 'bridge.invoke', channel: 'agentRun:controlQueue', args: ['agent-1', 'q1', 'retry'] },
+			'bridge.response'
+		);
+		expect(JSON.parse(consoleSpy.mock.calls[0][0]).success).toBe(true);
+	});
 	describe('queue list', () => {
 		it('sends list_queue for all agents when no --agent and prints queues + totalItems', async () => {
 			const mockSendCommand = vi.fn().mockResolvedValue({

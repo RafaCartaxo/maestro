@@ -1,3 +1,5 @@
+import { truncateText } from './formatters';
+
 /**
  * Agent-to-agent delegation: who handed what to whom, so the chat can say so.
  *
@@ -30,6 +32,7 @@ export const CALLER_AGENT_ID_ENV_VAR = 'MAESTRO_CALLER_AGENT_ID';
 
 /** The AI tab within that agent whose turn spawned the process, when known. */
 export const CALLER_TAB_ID_ENV_VAR = 'MAESTRO_CALLER_TAB_ID';
+const CALLER_MESSAGE_ID = 'MAESTRO_CALLER_MESSAGE_ID';
 
 /**
  * The agent that owns the terminal tab a shell runs in.
@@ -56,14 +59,20 @@ export function readShellOwnerAgentId(env: Record<string, string | undefined>): 
 
 /** The agent (and, when known, the AI tab) a CLI invocation is running under. */
 export interface CallerIdentity {
+	messageId?: string;
 	agentId: string;
 	tabId?: string;
 }
 
 /** The env entries that tell a spawned agent's shell who it is. */
-export function buildCallerIdentityEnv(agentId: string, tabId?: string): Record<string, string> {
+export function buildCallerIdentityEnv(
+	agentId: string,
+	tabId?: string,
+	messageId?: string
+): Record<string, string> {
 	return {
 		[CALLER_AGENT_ID_ENV_VAR]: agentId,
+		...(tabId && messageId && { [CALLER_MESSAGE_ID]: messageId }),
 		...(tabId ? { [CALLER_TAB_ID_ENV_VAR]: tabId } : {}),
 	};
 }
@@ -83,6 +92,7 @@ export function withoutCallerIdentityEnv(
 	const rest = { ...env };
 	delete rest[CALLER_AGENT_ID_ENV_VAR];
 	delete rest[CALLER_TAB_ID_ENV_VAR];
+	delete rest[CALLER_MESSAGE_ID];
 	return Object.keys(rest).length > 0 ? rest : undefined;
 }
 
@@ -97,7 +107,8 @@ export function readCallerIdentity(
 	const agentId = env[CALLER_AGENT_ID_ENV_VAR]?.trim();
 	if (!agentId) return undefined;
 	const tabId = env[CALLER_TAB_ID_ENV_VAR]?.trim();
-	return tabId ? { agentId, tabId } : { agentId };
+	const messageId = env[CALLER_MESSAGE_ID]?.trim();
+	return tabId ? { agentId, tabId, ...(messageId && { messageId }) } : { agentId };
 }
 
 /**
@@ -108,6 +119,7 @@ export function readCallerIdentity(
 export interface CallerMessageFields {
 	fromSessionId: string;
 	fromTabId?: string;
+	fromMessageId?: string;
 }
 
 /** Spreadable message fields for a caller; empty when there is none. */
@@ -117,7 +129,9 @@ export function callerMessageFields(
 	if (!caller) return {};
 	return {
 		fromSessionId: caller.agentId,
-		...(caller.tabId ? { fromTabId: caller.tabId } : {}),
+		...(caller.tabId
+			? { fromTabId: caller.tabId, ...(caller.messageId && { fromMessageId: caller.messageId }) }
+			: {}),
 	};
 }
 
@@ -129,7 +143,14 @@ export function readCallerMessageFields(
 		typeof message.fromSessionId === 'string' ? message.fromSessionId.trim() : '';
 	if (!fromSessionId) return undefined;
 	const fromTabId = typeof message.fromTabId === 'string' ? message.fromTabId.trim() : '';
-	return fromTabId ? { fromSessionId, fromTabId } : { fromSessionId };
+	const id = message.fromMessageId;
+	return fromTabId
+		? {
+				fromSessionId,
+				fromTabId,
+				...(typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id) && { fromMessageId: id }),
+			}
+		: { fromSessionId };
 }
 
 /** `dispatch` hands over work; `ask` puts a question and waits for the answer. */
@@ -142,10 +163,12 @@ export interface AgentDelegationNotice {
 	fromSessionId: string;
 	/** The delegating agent's AI tab, when the spawn stamped it. */
 	fromTabId?: string;
+	fromMessageId?: string;
 	/** The agent the work or question went to. */
 	targetSessionId: string;
 	/** The tab it landed in, when known (a `--new-tab`, a named `--tab`, a queue). */
 	targetTabId?: string;
+	targetMessageId?: string;
 	/** What was handed over. The card shows a one-line subject of it. */
 	prompt: string;
 	/** The dispatch created a fresh tab on the target. */
@@ -169,4 +192,8 @@ export function isSelfDispatch(
 	if (caller.fromSessionId !== targetSessionId) return false;
 	if (!targetTabId) return true;
 	return caller.fromTabId === targetTabId;
+}
+
+export function delegationSubject(prompt: string): string {
+	return truncateText(prompt.replace(/\s+/g, ' ').trim(), 120);
 }

@@ -447,9 +447,7 @@ export interface UsageStats {
  * - `USER`  - an interactive turn the user typed themselves.
  * - `AUTO`  - an Auto Run (playbook / goal) task the engine dispatched.
  * - `CUE`   - a turn triggered by a Cue subscription.
- * - `AGENT` - an ordinary message proxied in from ANOTHER agent (a cross-agent
- *   `@mention` consult). It is a normal turn, not automation: the only thing
- *   that differs from `USER` is who typed it. Consults were originally logged as
+ * - `AGENT` - a received delegation or cross-agent consult. Consults were originally logged as
  *   `AUTO`, which made them render as Auto Run tasks and inflated the Auto Run
  *   counts; `normalizeHistoryEntryType` in `shared/history.ts` re-maps those
  *   legacy entries on read.
@@ -460,6 +458,13 @@ export interface UsageStats {
 export type HistoryEntryType = 'AUTO' | 'USER' | 'CUE' | 'AGENT';
 
 export interface HistoryEntry {
+	/** Scope of a verified dispatch receipt. Consults use sourceAgentName instead. */
+	delegationGroupId?: string;
+	playbookId?: string;
+	autoRunId?: string;
+	/** Logical interactive turn, scoped to the owning agent and tab. */
+	messageId?: string;
+	synopsisUnavailable?: boolean;
 	id: string;
 	type: HistoryEntryType;
 	timestamp: number;
@@ -813,6 +818,8 @@ export interface AgentError {
 	 * undefined when the reset time is unknown (probe on the fixed interval instead).
 	 */
 	limitResetAt?: number;
+	/** A user stopped this specific retry. A later outage gets a fresh error. */
+	autoRetryStopped?: boolean;
 
 	/**
 	 * Number of resume attempts made for this paused agent so far. Used for

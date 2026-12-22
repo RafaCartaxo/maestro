@@ -309,6 +309,18 @@ export function HamburgerMenuContent({
 			</button>
 			<div className="my-1 border-t" style={{ borderColor: theme.colors.border }} />
 			{/* Features, in alphabetical order. Keep new entries sorted by label. */}
+			{!isWebDesktop() && (
+				<button
+					onClick={() => {
+						openUiSurface('central');
+						setMenuOpen(false);
+					}}
+					className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md hover:bg-white/10 text-left"
+				>
+					<ScrollText className="w-5 h-5" style={{ color: theme.colors.accent }} />
+					<span className="text-sm font-medium">Central · Entregas e Execuções</span>
+				</button>
+			)}
 			{encoreFeatures.concerto && (
 				<button
 					onClick={() => {

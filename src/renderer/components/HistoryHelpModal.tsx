@@ -144,9 +144,9 @@ export const HistoryHelpModal = memo(function HistoryHelpModal({
 								AGENT
 							</span>
 							<p>
-								Ordinary messages another agent sent this one by <code>@mention</code>ing it. They
-								are normal turns, not automation - the only difference from USER is who asked. The
-								entry names the calling agent and what it asked about.
+								Consults name the agent that asked the question. Delegated work appears here when
+								this agent receives it and performs work with history enabled. A receipt does not
+								confirm delivery of a result.
 							</p>
 						</div>
 						{maestroCueEnabled && (

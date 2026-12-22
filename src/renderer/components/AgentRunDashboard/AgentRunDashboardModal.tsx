@@ -1,3 +1,6 @@
+import { DeliveryRequests } from './DeliveryRequests';
+import { selectModalData, useModalStore } from '../../stores/modalStore';
+import { isWebDesktop } from '../../utils/runtimeContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ListChecks, RefreshCw, Search, X } from 'lucide-react';
@@ -29,6 +32,7 @@ import { CampaignList } from './CampaignList';
 /** Tab order of the Runs / Campaigns strip, walked by Cmd/Ctrl+Shift+[ / ]. */
 const VISIT_KEY = 'maestro.agentRun.overview.lastViewed';
 const VIEW_MODES: readonly ViewMode[] = ['overview', 'runs', 'campaigns'];
+const CENTRAL_MODES: readonly ViewMode[] = [...VIEW_MODES, 'deliveries', 'executions'];
 
 interface AgentRunDashboardModalProps {
 	isOpen: boolean;
@@ -43,11 +47,18 @@ function AgentRunDashboardBody({
 	onNavigateToSession,
 }: Omit<AgentRunDashboardModalProps, 'isOpen'>) {
 	useModalLayer(MODAL_PRIORITIES.AGENT_RUN_DASHBOARD, 'AgentRun Dashboard', onClose);
-	const [viewMode, setViewMode] = useState<ViewMode>('overview');
-	const cue = useCue({ activityLimit: 25 });
+	const target = useModalStore(selectModalData('agentRunDashboard'));
+	const [viewMode, setViewMode] = useState<ViewMode>(target?.initialTab ?? 'overview');
+	useEffect(() => {
+		if (target) setViewMode(target.initialTab);
+	}, [target]);
+	const [revision, setRevision] = useState(0);
+	const scoped = viewMode === 'deliveries' || viewMode === 'executions';
+	const local = !isWebDesktop();
+	const cue = useCue({ enabled: !scoped, activityLimit: 25 });
 	useBracketTabCycle({
 		enabled: true,
-		values: VIEW_MODES,
+		values: local ? CENTRAL_MODES : VIEW_MODES,
 		active: viewMode,
 		onChange: setViewMode,
 	});
@@ -73,7 +84,11 @@ function AgentRunDashboardBody({
 		retryRun,
 		resolveFinding,
 		mergeRun,
-	} = useAgentRun({ runs: { limit: RUN_LIMIT }, campaigns: { limit: CAMPAIGN_LIMIT } });
+	} = useAgentRun({
+		enabled: !scoped,
+		runs: { limit: RUN_LIMIT },
+		campaigns: { limit: CAMPAIGN_LIMIT },
+	});
 
 	// Keep the baseline stable across tab switches and refreshes. Store only a timestamp.
 	const [visit] = useState(() => ({
@@ -192,17 +207,18 @@ function AgentRunDashboardBody({
 					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-2">
 							<ListChecks className="h-5 w-5" style={{ color: theme.colors.accent }} />
-							<h2 className="text-base font-semibold sm:text-lg">AgentRun Dashboard</h2>
+							<h2 className="text-base font-semibold sm:text-lg">Central (AgentRun Dashboard)</h2>
 						</div>
 						<p className="mt-1 hidden text-sm md:block" style={{ color: theme.colors.textDim }}>
-							Live work and queues across agents. Open Runs for individual attempts and background
-							tasks.
+							{scoped
+								? 'Entregas e Execuções mostram pedidos do grupo. Overview, Runs e Campaigns abrangem todos os agentes.'
+								: 'Live work and queues across agents. Open Runs for individual attempts and background tasks.'}
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
 						<button
 							type="button"
-							onClick={refreshAll}
+							onClick={scoped ? () => setRevision((r) => r + 1) : refreshAll}
 							aria-label="Refresh"
 							className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm"
 							style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
@@ -238,16 +254,34 @@ function AgentRunDashboardBody({
 							active={viewMode === 'runs'}
 							onClick={() => setViewMode('runs')}
 						>
-							Runs ({filteredRuns.length})
+							{scoped ? 'Runs' : `Runs (${filteredRuns.length})`}
 						</ToolbarButton>
 						<ToolbarButton
 							theme={theme}
 							active={viewMode === 'campaigns'}
 							onClick={() => setViewMode('campaigns')}
 						>
-							Campaigns ({filteredCampaigns.length})
+							{scoped ? 'Campaigns' : `Campaigns (${filteredCampaigns.length})`}
 						</ToolbarButton>
-						{viewMode !== 'overview' && (
+						{local && (
+							<>
+								<ToolbarButton
+									theme={theme}
+									active={viewMode === 'deliveries'}
+									onClick={() => setViewMode('deliveries')}
+								>
+									Entregas
+								</ToolbarButton>
+								<ToolbarButton
+									theme={theme}
+									active={viewMode === 'executions'}
+									onClick={() => setViewMode('executions')}
+								>
+									Execuções
+								</ToolbarButton>
+							</>
+						)}
+						{!scoped && viewMode !== 'overview' && (
 							<div
 								className="ml-auto flex w-full min-w-0 sm:w-[260px] items-center gap-2 rounded-md border px-2 py-1"
 								style={{ borderColor: theme.colors.border }}
@@ -264,7 +298,7 @@ function AgentRunDashboardBody({
 							</div>
 						)}
 					</div>
-					{viewMode !== 'overview' && (
+					{!scoped && viewMode !== 'overview' && (
 						<div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
 							<select
 								aria-label="Run status filter"
@@ -309,7 +343,7 @@ function AgentRunDashboardBody({
 							</select>
 						</div>
 					)}
-					{error && (
+					{!scoped && error && (
 						<span
 							role="alert"
 							className="rounded-md border px-2 py-1"
@@ -323,7 +357,14 @@ function AgentRunDashboardBody({
 					)}
 				</div>
 
-				{viewMode === 'overview' ? (
+				{scoped ? (
+					<DeliveryRequests
+						theme={theme}
+						revision={revision}
+						executions={viewMode === 'executions'}
+						onSwitch={() => setViewMode(viewMode === 'executions' ? 'deliveries' : 'executions')}
+					/>
+				) : viewMode === 'overview' ? (
 					<RunOverview
 						theme={theme}
 						cue={cue}

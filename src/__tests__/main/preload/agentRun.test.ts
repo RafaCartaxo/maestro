@@ -15,6 +15,11 @@ describe('AgentRun Preload API', () => {
 		vi.clearAllMocks();
 	});
 
+	it('passes only the group id for a Central read', async () => {
+		mockInvoke.mockResolvedValue([]);
+		expect(await createAgentRunApi().deliveries('g')).toEqual([]);
+		expect(mockInvoke).toHaveBeenCalledWith('agentRun:deliveries', 'g');
+	});
 	it('lists agent runs through IPC with filters', async () => {
 		mockInvoke.mockResolvedValue({ success: true, runs: [] });
 		const api = createAgentRunApi();

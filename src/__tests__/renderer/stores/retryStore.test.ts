@@ -17,6 +17,7 @@ import {
 	noteDispatch,
 	retryNow,
 	cancelRetry,
+	cancelQueuedRetry,
 	clearRetryIfSettled,
 	noteRetryProgress,
 	failInFlightRetry,
@@ -1502,6 +1503,8 @@ describe('queue durability across an outage', () => {
 		const session = useSessionStore.getState().sessions[0];
 		expect(session.state).toBe('error');
 		expect(session.agentErrorTabId).toBe('t1');
+		expect(session.agentError?.autoRetryStopped).toBe(true);
+		expect(session.aiTabs[0].agentError?.autoRetryStopped).toBe(true);
 		expect(sessionQueue()).toEqual(['item-2']);
 	});
 });
@@ -1569,6 +1572,38 @@ describe('provider change during an outage', () => {
 // Token exhaustion spins until the quota comes back
 // ============================================================================
 
+describe('Claude quota clock', () => {
+	it('stops only the selected held message and never replays it', async () => {
+		setupSession('s1', 't1');
+		seedSnapshot('s1', 't1');
+		scheduleRetryForError('s1', 't1', quota());
+		expect(cancelQueuedRetry('s1', 'other')).toBe(false);
+		expect(cancelQueuedRetry('s1', 'item-1')).toBe(true);
+		expect(hasPendingRetry('s1', 't1')).toBe(false);
+		expect(useSessionStore.getState().sessions[0].executionQueue).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(3600000);
+		expect(processQueuedItem).not.toHaveBeenCalled();
+	});
+	it('waits for the Recife reset before sending once', async () => {
+		const start = Date.parse('2026-12-21T15:44:09Z');
+		const deadline = Date.parse('2026-12-21T17:00:05Z');
+		vi.setSystemTime(start);
+		setupSession('s1', 't1');
+		seedSnapshot('s1', 't1');
+		const error = {
+			...quota(),
+			message: "You've hit your 5-hour limit · resets 2pm (America/Recife)",
+		};
+		scheduleRetryForError('s1', 't1', error);
+		scheduleRetryForError('s1', 't1', error);
+		expect(getRetryEntry('s1', 't1')?.nextRetryAt).toBe(deadline);
+		await vi.advanceTimersByTimeAsync(deadline - start - 1);
+		expect(processQueuedItem).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(processQueuedItem).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('local Codex quota clock', () => {
 	const error = new CodexOutputParser().detectErrorFromLine(
 		JSON.stringify({
@@ -1581,11 +1616,31 @@ describe('local Codex quota clock', () => {
 		const start = new Date(2026, 11, 19, 20, 30, 0, 437).getTime();
 		const deadline = new Date(2026, 11, 19, 23, 58).getTime() + RESET_TIME_BUFFER_MS;
 		vi.setSystemTime(start);
-		setupSession('s1', 't1', { toolType: 'codex' });
+		setupSession('s1', 't1', {
+			toolType: 'codex',
+			groupId: 'g',
+			deliveryLinks: [
+				{
+					groupId: 'g',
+					tabId: 'source',
+					messageId: 'parent',
+					at: start,
+					sentAt: start,
+					targetId: 's1',
+					targetTabId: 't1',
+					targetMessageId: 'item-1',
+					queued: false,
+					eventId: 'link',
+				},
+			],
+		});
 		seedSnapshot('s1', 't1');
 		scheduleRetryForError('s1', 't1', error);
 		scheduleRetryForError('s1', 't1', error);
 		expect(getRetryEntry('s1', 't1')?.attempt).toBe(0);
+		expect(useSessionStore.getState().sessions[0].deliveryEvents).toMatchObject([
+			{ kind: 'quota', messageId: 'item-1', quotaUntil: deadline },
+		]);
 		expect(useSessionStore.getState().sessions[0].executionQueue).toMatchObject([
 			{ id: 'item-1', quotaRetryAt: deadline },
 		]);
@@ -1617,9 +1672,10 @@ describe('local Codex quota clock', () => {
 });
 
 describe('token-exhaustion outage - spin, not sleep', () => {
-	/** The real Claude notice, with an authoritative reset five hours out. */
+	/** Providers without an authoritative clock still poll. */
 	function quotaWithReset(resetInMs: number) {
 		return err({
+			agentId: 'gemini-cli',
 			message: "You've hit your session limit · resets 8pm (America/Chicago)",
 			parsedJson: {
 				error: 'rate_limit',

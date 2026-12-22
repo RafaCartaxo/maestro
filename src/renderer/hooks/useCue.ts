@@ -33,6 +33,7 @@ export interface UseCueReturn {
 const POLL_INTERVAL_MS = 10_000;
 
 export interface UseCueOptions {
+	enabled?: boolean;
 	/** Override the default 10s polling interval (e.g. 30s on the pipeline tab). */
 	pollIntervalMs?: number;
 	activityLimit?: number;
@@ -174,6 +175,7 @@ export function useCue(options?: UseCueOptions): UseCueReturn {
 
 	// Initial fetch + event subscription + polling
 	useEffect(() => {
+		if (options?.enabled === false) return;
 		mountedRef.current = true;
 		refresh();
 
@@ -210,7 +212,7 @@ export function useCue(options?: UseCueOptions): UseCueReturn {
 			unsubscribe();
 			clearInterval(intervalId);
 		};
-	}, [refresh, pollIntervalMs]);
+	}, [refresh, pollIntervalMs, options?.enabled]);
 
 	return {
 		sessions,

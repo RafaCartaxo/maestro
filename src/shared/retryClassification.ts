@@ -541,6 +541,8 @@ function nextZonedOccurrence(
 
 	// "Today" as the zone sees it, then the requested wall time on that date.
 	const localNow = new Date(now + firstOffset);
+	// A repeated rejection in the advertised minute is not a new 24-hour wait.
+	if (localNow.getUTCHours() === hour && localNow.getUTCMinutes() === minute) return undefined;
 	const wallUtc = Date.UTC(
 		localNow.getUTCFullYear(),
 		localNow.getUTCMonth(),

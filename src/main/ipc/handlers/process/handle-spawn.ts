@@ -1,3 +1,5 @@
+import { deliveryContinuity, type DeliveryMember } from '../../../../shared/deliveryFlow';
+import { readAgentRuns } from '../../../../cli/services/agent-run-store';
 import { app, BrowserWindow } from 'electron';
 import Store from 'electron-store';
 import * as os from 'os';
@@ -339,7 +341,7 @@ export async function handleProcessSpawn(
 	if (config.toolType !== 'terminal') {
 		effectiveCustomEnvVars = {
 			...(effectiveCustomEnvVars || {}),
-			...buildCallerIdentityEnv(baseSessionId, config.tabId),
+			...buildCallerIdentityEnv(baseSessionId, config.tabId, config.activity?.messageId),
 		};
 
 		// Who asked for this turn, when the spawn came from a logged-in browser.
@@ -519,6 +521,27 @@ export async function handleProcessSpawn(
 	let systemPromptTempFile: string | undefined;
 	const isSshSession = config.sessionSshRemoteConfig?.enabled;
 	const isResume = !!config.agentSessionId;
+	if (
+		!isResume &&
+		!isSshEnabled &&
+		!isSshSession &&
+		config.appendSystemPrompt &&
+		config.tabId &&
+		config.activity?.kind === 'reply'
+	) {
+		try {
+			const continuity = deliveryContinuity(
+				deps.sessionsStore.get('sessions', []) as DeliveryMember[],
+				baseSessionId,
+				config.tabId,
+				readAgentRuns
+			);
+			if (continuity)
+				config = { ...config, appendSystemPrompt: config.appendSystemPrompt + continuity };
+		} catch {
+			logger.debug('Delivery references unavailable for fresh chat', LOG_CONTEXT);
+		}
+	}
 	if (config.appendSystemPrompt) {
 		if (agent?.capabilities?.supportsAppendSystemPrompt) {
 			if (isWindows() && !isSshSession) {

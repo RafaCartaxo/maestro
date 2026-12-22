@@ -169,6 +169,8 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				 *  command arrived over `remote:executeCommand`; absent for
 				 *  in-renderer synthetic dispatches. */
 				receiptChannel?: string;
+				messageId?: string;
+				dispatchCallback?: boolean;
 			}>;
 			const {
 				sessionId,
@@ -185,11 +187,19 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 			// spawn/queue logic - delivery, not execution - so it is sent as the
 			// prompt is handed over, never after the agent replies. Every drop
 			// branch below answers `false` with the reason it dropped.
+			let delivered: { tabId: string; messageId: string } | undefined;
 			let receiptSent = false;
 			const reportDelivery = (accepted: boolean, reason?: string) => {
 				if (!receiptChannel || receiptSent) return;
 				receiptSent = true;
-				window.maestro.process.sendRemoteCommandReceipt(receiptChannel, accepted, reason);
+				if (accepted && delivered)
+					window.maestro.process.sendRemoteCommandReceipt(
+						receiptChannel,
+						accepted,
+						reason,
+						delivered
+					);
+				else window.maestro.process.sendRemoteCommandReceipt(receiptChannel, accepted, reason);
 			};
 
 			logger.info('[Remote] Processing remote command via event:', undefined, {
@@ -393,7 +403,8 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 					reportDelivery(false, 'no-target-tab-for-mention');
 					return;
 				}
-				const messageId = generateId();
+				const messageId = customEvent.detail.messageId ?? generateId();
+				if (writeTabId) delivered = { tabId: writeTabId, messageId };
 				dispatchCrossAgentMentions(mentionPlan, command, session, writeTabId, images, messageId);
 				// The bubble below lands in this tab, so name it from the message just as
 				// the composer does for a leading mention (it names before planning).
@@ -605,13 +616,15 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				// skips `command` items): its text is a command name, not a request.
 				// Runs after the awaits above, and the helper reads the live tab, so a
 				// tab closed or named in the meantime is left alone.
-				const messageId = generateId();
+				const messageId = customEvent.detail.messageId ?? generateId();
+				if (writeTabId) delivered = { tabId: writeTabId, messageId };
 				if (targetTab && !commandMetadata) {
 					requestTabAutoNameForMessage(session, targetTab.id, command, 'remote', messageId);
 				}
 
 				// Add user message to target tab's logs and set state to busy
 				const userLogEntry: LogEntry = {
+					...(customEvent.detail.dispatchCallback && { dispatchCallback: true }),
 					id: messageId,
 					timestamp: Date.now(),
 					source: 'user',
@@ -681,7 +694,8 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 				// nowhere.
 				if (targetTab?.id) {
 					noteDirectDispatch(sessionId, {
-						id: generateId(),
+						...(customEvent.detail.dispatchCallback && { dispatchCallback: true }),
+						id: messageId,
 						timestamp: Date.now(),
 						tabId: targetTab.id,
 						type: 'message',

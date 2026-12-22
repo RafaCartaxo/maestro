@@ -1,10 +1,17 @@
-import { ipcMain } from 'electron';
+import {
+	recentDeliveryRequests,
+	redactOperationValue,
+	type DeliveryMember,
+} from '../../../shared/deliveryFlow';
+import { ipcMain, type BrowserWindow } from 'electron';
+import { controlQueueItem } from '../../web-server/callbacks/queueCallbacks';
 import { logger } from '../../utils/logger';
 import {
 	appendAgentRunEvent,
 	getAgentRun,
 	getCampaign,
 	listAgentRuns,
+	readAgentRuns,
 	listCampaigns,
 	readAgentRunEvents,
 	upsertAgentRun,
@@ -34,6 +41,8 @@ function toErrorMessage(error: unknown): string {
  * backs the Encore/consent gate that guards destructive actions (ISC-4.9, D2).
  */
 export interface AgentRunHandlerDependencies {
+	getDeliveryMembers?: () => unknown;
+	getMainWindow?: () => BrowserWindow | null;
 	getProcessManager: () => ProcessManager | null;
 	settingsStore: { get: (key: string) => unknown };
 }
@@ -51,6 +60,38 @@ function isDestructiveGateEnabled(settingsStore: { get: (key: string) => unknown
 
 export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): void {
 	const { getProcessManager, settingsStore } = deps;
+	ipcMain.handle('agentRun:deliveries', (event, groupId: string) => {
+		const sender = deps.getMainWindow?.()?.webContents;
+		if (!sender || event.sender !== sender || typeof groupId !== 'string' || !groupId)
+			throw Error('Invalid delivery scope');
+		const members = deps.getDeliveryMembers?.();
+		if (!Array.isArray(members)) throw Error('Sessions unavailable');
+		const requests = recentDeliveryRequests(
+			members as DeliveryMember[],
+			groupId,
+			readAgentRuns({ includeDeliveryAttempts: true }),
+			Date.now()
+		);
+		return JSON.parse(JSON.stringify(requests, redactOperationValue));
+	});
+	ipcMain.handle(
+		'agentRun:controlQueue',
+		async (_, sessionId: string, itemId: string, action: 'retry' | 'remove') => {
+			if (
+				!deps.getMainWindow ||
+				typeof sessionId !== 'string' ||
+				typeof itemId !== 'string' ||
+				!sessionId ||
+				!itemId ||
+				(action !== 'retry' && action !== 'remove')
+			)
+				return { success: false, error: 'Invalid queue request' };
+			const result = await controlQueueItem(deps.getMainWindow, sessionId, itemId, action);
+			return result.success && result.removed
+				? { success: true }
+				: { success: false, error: result.error ?? 'Item no longer available for this action' };
+		}
+	);
 	ipcMain.handle(
 		'agentRun:list',
 		async (

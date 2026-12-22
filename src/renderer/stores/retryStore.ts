@@ -37,6 +37,7 @@ import {
 } from '../../shared/retryClassification';
 import { resilienceEnabled } from '../../shared/agentConstants';
 import { parseQuotaLimitDetail, type QuotaLimitDetail } from '../../shared/quotaLimitDetail';
+import { isWebDesktop } from '../utils/runtimeContext';
 import { generateId } from '../utils/ids';
 import { captureQueuedTurnSettings } from '../utils/providerTabSessions';
 import {
@@ -540,14 +541,15 @@ export function useIsHeldRetryItem(itemId: string): boolean {
 	return useRetryStore((s) => Object.values(s.retries).some((e) => e.heldItemId === itemId));
 }
 
-/** Only the host that ran Codex can interpret its unzoned clock. */
-export function localCodexRetryAt(
+/** Claude supplies a zone. Only the host that ran Codex can read its local clock. */
+export function providerQuotaRetryAt(
 	sessionId: string,
 	error: AgentError,
 	now: number
 ): number | undefined {
-	if (error.agentId !== 'codex' || error.sshRemoteId || error.interruption === 'system-sleep')
-		return undefined;
+	if (error.interruption === 'system-sleep') return undefined;
+	if (error.agentId === 'claude-code') return tokenExhaustionResetAt(error, now);
+	if (error.agentId !== 'codex' || error.sshRemoteId) return undefined;
 	const session = selectSessionById(sessionId)(useSessionStore.getState());
 	if (!session || session.sshRemoteId || session.sessionSshRemoteConfig?.enabled) return undefined;
 	return codexRetryAt(error, now);
@@ -614,7 +616,7 @@ export function scheduleRetryForError(
 	const startedAt = existing?.startedAt ?? now;
 
 	const retryAt =
-		strategy === 'token-exhaustion' ? localCodexRetryAt(sessionId, error, now) : undefined;
+		strategy === 'token-exhaustion' ? providerQuotaRetryAt(sessionId, error, now) : undefined;
 	// The same provider rejection may arrive through multiple error events.
 	if (
 		retryAt &&
@@ -654,7 +656,15 @@ export function scheduleRetryForError(
 	// that could run something else on this tab reads the queue, so this is what
 	// makes "finish the one that failed, then carry on in order" a property of
 	// the data rather than of whichever hold happens to still be set.
-	if (heldSnapshot) holdFailedItemInQueue(sessionId, tabId, heldSnapshot.item, retryAt);
+	if (heldSnapshot)
+		holdFailedItemInQueue(sessionId, tabId, heldSnapshot.item, retryAt, {
+			at: nextRetryAt,
+			attempt,
+			reason: strategy,
+		});
+
+	if (heldSnapshot && strategy === 'token-exhaustion')
+		rememberDeliveryEvent(sessionId, heldSnapshot.item.id, nextRetryAt);
 
 	// Re-point the agent and the wait is over: see startProviderWatch.
 	startProviderWatch(key, sessionId);
@@ -763,21 +773,26 @@ function holdFailedItemInQueue(
 	sessionId: string,
 	tabId: string,
 	item: QueuedItem,
-	quotaRetryAt?: number
+	quotaRetryAt: number | undefined,
+	retrySchedule: QueuedItem['retrySchedule']
 ): void {
 	updateSessionWith(sessionId, (s) => {
 		const queue = s.executionQueue ?? [];
 		const existing = queue.find((queued) => queued.id === item.id);
 		if (existing) {
-			if (existing.quotaRetryAt === quotaRetryAt) return s;
+			if (
+				existing.quotaRetryAt === quotaRetryAt &&
+				existing.retrySchedule?.at === retrySchedule?.at
+			)
+				return s;
 			return {
 				...s,
 				executionQueue: queue.map((queued) =>
-					queued === existing ? { ...queued, quotaRetryAt } : queued
+					queued === existing ? { ...queued, quotaRetryAt, retrySchedule } : queued
 				),
 			};
 		}
-		const held: QueuedItem = { ...item, tabId, quotaRetryAt };
+		const held: QueuedItem = { ...item, tabId, quotaRetryAt, retrySchedule };
 		const firstForTab = queue.findIndex((queued) => queued.tabId === tabId);
 		const insertAt = firstForTab === -1 ? 0 : firstForTab;
 		return {
@@ -835,6 +850,14 @@ function rescheduleAfterFailedDispatch(key: string, reason: string): void {
 	clearTimer(key);
 	useRetryStore.getState().setEntry(key, { ...entry, status: 'scheduled', nextRetryAt });
 	useRetryStore.getState().patchOutage(entry.outageId, { nextRetryAt });
+	const snapshot = snapshots.get(key);
+	if (snapshot && snapshot.item.id === entry.heldItemId) {
+		holdFailedItemInQueue(entry.sessionId, entry.tabId, snapshot.item, undefined, {
+			at: nextRetryAt,
+			attempt: entry.attempt,
+			reason: entry.strategy,
+		});
+	}
 	timers.set(
 		key,
 		setTimeout(() => {
@@ -963,8 +986,6 @@ async function fireRetry(key: string): Promise<void> {
 		// the turn AND - since the queue holds on entry existence - everything
 		// behind it.
 		logger.error('[retry] Retry dispatch threw', undefined, error);
-		const snapshot = snapshots.get(key);
-		if (snapshot) holdFailedItemInQueue(entry.sessionId, entry.tabId, snapshot.item);
 		rescheduleAfterFailedDispatch(key, 'dispatch threw');
 	}
 }
@@ -1215,6 +1236,85 @@ export function replayAfterAuth(
 	}
 }
 
+// Observe the existing queue only. A historical deadline never arms a timer.
+function rememberDeliveryEvent(sessionId: string, itemId: string, quotaUntil?: number) {
+	const state = useSessionStore.getState();
+	const session = selectSessionById(sessionId)(state);
+	const item = session?.executionQueue?.find((q) => q.id === itemId);
+	if (!session?.groupId || !item?.tabId) return;
+	const { groupId } = session;
+	const { tabId } = item;
+	const messageId = item.activityMessageId ?? item.id;
+	const linked = state.sessions.some(
+		(a) =>
+			a.groupId === groupId &&
+			a.deliveryLinks?.some(
+				(d) =>
+					d.groupId === groupId &&
+					d.targetId === sessionId &&
+					d.targetTabId === tabId &&
+					d.targetMessageId === messageId
+			)
+	);
+	if (!linked) return;
+	const events = session.deliveryEvents ?? [];
+	if (
+		events.some(
+			(e) =>
+				e.groupId === groupId &&
+				e.tabId === tabId &&
+				e.messageId === messageId &&
+				e.quotaUntil === quotaUntil
+		)
+	)
+		return;
+	const event = {
+		groupId,
+		tabId,
+		messageId,
+		at: Date.now(),
+		kind: quotaUntil === undefined ? ('cancelled' as const) : ('quota' as const),
+		quotaUntil,
+	};
+	updateSessionWith(sessionId, (s) => ({ ...s, deliveryEvents: [...events, event] }));
+}
+
+// Queue removal must also stop the timer that owns this exact message.
+export function cancelQueuedRetry(sessionId: string, itemId: string): boolean {
+	const entry = Object.values(useRetryStore.getState().retries).find(
+		(e) => e.sessionId === sessionId && e.heldItemId === itemId && e.status === 'scheduled'
+	);
+	if (!entry && isWebDesktop()) {
+		const item = selectSessionById(sessionId)(useSessionStore.getState())?.executionQueue?.find(
+			(q) => q.id === itemId
+		);
+		if (item?.retrySchedule || item?.dispatchCallback || item?.quotaRetryAt) {
+			void window.maestro.agentRun
+				.controlQueue(sessionId, itemId, 'remove')
+				.then((result) => {
+					if (!result.success) throw new Error(result.error);
+					releaseHeldItemFromQueue(sessionId, itemId);
+				})
+				.catch(() =>
+					notifyToast({
+						color: 'yellow',
+						title: 'Queue removal not confirmed',
+						message: 'Check the desktop queue before retrying.',
+						sessionId,
+						dismissible: true,
+					})
+				);
+			return true;
+		}
+	}
+	if (!entry) {
+		rememberDeliveryEvent(sessionId, itemId);
+		return false;
+	}
+	cancelRetry(sessionId, entry.tabId);
+	return true;
+}
+
 /**
  * User cancelled the auto-retry. Stops retrying and surfaces the original error
  * through the normal recovery path so they can act on it manually.
@@ -1240,7 +1340,11 @@ export function cancelRetry(sessionId: string, tabId: string): void {
 	// retry gone, a queued copy reads as a send still owed and would go out on
 	// the next drain. It stays in the transcript, where the user can resend it
 	// on purpose.
-	if (entry.heldItemId) releaseHeldItemFromQueue(sessionId, entry.heldItemId);
+	if (entry.heldItemId) {
+		rememberDeliveryEvent(sessionId, entry.heldItemId);
+		if (snapshots.get(key)?.item.id === entry.heldItemId) snapshots.delete(key);
+		releaseHeldItemFromQueue(sessionId, entry.heldItemId);
+	}
 
 	// Stopping the auto-retry hands the failure back to the user. Removing the
 	// entry releases the hold, so without this the queue would immediately drain
@@ -1254,7 +1358,18 @@ export function cancelRetry(sessionId: string, tabId: string): void {
 	if (failedTabError) {
 		updateSessionWith(sessionId, (s) => ({
 			...s,
-			agentError: failedTabError,
+			agentError: { ...failedTabError, autoRetryStopped: true },
+			aiTabs: s.aiTabs.map((tab) =>
+				tab.id === tabId
+					? {
+							...tab,
+							agentError: { ...failedTabError, autoRetryStopped: true },
+							logs: tab.logs.map((log) =>
+								log.retryOutageId === entry.outageId ? { ...log, recoveryAction: undefined } : log
+							),
+						}
+					: tab
+			),
 			agentErrorTabId: tabId,
 			agentErrorPaused: true,
 			state: 'error',

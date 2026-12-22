@@ -50,6 +50,7 @@ vi.mock('../../../renderer/components/HistoryDetailModal', () => ({
 	}) => (
 		<div data-testid="history-detail-modal">
 			<span data-testid="modal-entry-id">{entry.id}</span>
+			<span data-testid="modal-message-id">{entry.messageId}</span>
 			<span data-testid="modal-entry-summary">{entry.summary}</span>
 			<span data-testid="modal-current-index">{currentIndex}</span>
 			<button onClick={onClose} data-testid="modal-close">
@@ -486,6 +487,21 @@ describe('HistoryPanel', () => {
 			});
 		});
 
+		it('opens a minimal USER row with its original message identity', async () => {
+			mockHistoryGetAll.mockResolvedValue([
+				createMockEntry({
+					type: 'USER',
+					messageId: 'm',
+					tabId: 't',
+					summary: 'Work recorded (summary unavailable)',
+					synopsisUnavailable: true,
+				}),
+			]);
+			render(<HistoryPanel session={createMockSession()} theme={mockTheme} />);
+			fireEvent.click(await screen.findByText('Work recorded (summary unavailable)'));
+			expect(await screen.findByTestId('modal-message-id')).toHaveTextContent('m');
+		});
+
 		it('should show search empty state when no entries match search', async () => {
 			const entry = createMockEntry({ summary: 'Test summary' });
 			mockHistoryGetAll.mockResolvedValue([entry]);
@@ -539,6 +555,38 @@ describe('HistoryPanel', () => {
 
 	// ===== FILTER FUNCTIONALITY =====
 	describe('filter functionality', () => {
+		it('filters both AGENT origins and opens the received child by its own ID', async () => {
+			mockHistoryGetAll.mockResolvedValue([
+				createMockEntry({
+					type: 'AGENT',
+					id: 'child',
+					delegationGroupId: 'g',
+					messageId: 'm',
+					tabId: 't',
+					summary: 'Delegated work received',
+				}),
+				createMockEntry({
+					type: 'AGENT',
+					id: 'consult',
+					sourceAgentName: 'caller',
+					summary: 'Consultation',
+				}),
+				createMockEntry({ type: 'USER', id: 'human', summary: 'Human turn' }),
+			]);
+			render(<HistoryPanel session={createMockSession()} theme={mockTheme} />);
+			await screen.findByText('Delegated work received');
+			const toggle = screen.getByRole('button', { name: /AGENT/i });
+			fireEvent.click(toggle);
+			await waitFor(() =>
+				expect(screen.queryByText('Delegated work received')).not.toBeInTheDocument()
+			);
+			expect(screen.queryByText('Consultation')).not.toBeInTheDocument();
+			expect(screen.getByText('Human turn')).toBeInTheDocument();
+			fireEvent.click(toggle);
+			expect(await screen.findByText('Consultation')).toBeInTheDocument();
+			fireEvent.click(await screen.findByText('Delegated work received'));
+			expect(await screen.findByTestId('modal-message-id')).toHaveTextContent('m');
+		});
 		it('should toggle AUTO filter', async () => {
 			const autoEntry = createMockEntry({ type: 'AUTO', summary: 'Auto task' });
 			const userEntry = createMockEntry({ type: 'USER', summary: 'User task' });

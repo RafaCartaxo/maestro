@@ -14,6 +14,15 @@ import {
 } from '../../shared/agentDelegation';
 
 describe('caller identity env', () => {
+	it('round-trips a turn through the CLI wire and keeps it out of configuration keys', () => {
+		const env = buildCallerIdentityEnv('a', 't', 'm');
+		expect(readCallerMessageFields({ ...callerMessageFields(readCallerIdentity(env)) })).toEqual({
+			fromSessionId: 'a',
+			fromTabId: 't',
+			fromMessageId: 'm',
+		});
+		expect(withoutCallerIdentityEnv(env)).toBeUndefined();
+	});
 	it('round-trips the agent and tab through the environment', () => {
 		const env = buildCallerIdentityEnv('agent-1', 'tab-1');
 		expect(env).toEqual({

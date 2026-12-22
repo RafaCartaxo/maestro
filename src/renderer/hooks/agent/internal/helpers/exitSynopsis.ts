@@ -37,6 +37,8 @@ export interface SynopsisData {
 	tabId?: string;
 	lastSynopsisTime?: number;
 	messageId?: string;
+	/** Batch runs have their own history and only use messageId for activity. */
+	batchRun?: boolean;
 	recentConversation?: string;
 	evidenceThrough?: number;
 	taskDuration?: number;
@@ -67,13 +69,21 @@ export interface RunExitSynopsisDeps {
 
 /** Copy bounded, visible evidence into a fresh interactive synopsis request. */
 export function collectSynopsisEvidence(
-	logs: ReadonlyArray<Pick<LogEntry, 'source' | 'text' | 'timestamp'>>,
+	logs: ReadonlyArray<
+		Pick<LogEntry, 'source' | 'text' | 'timestamp' | 'delegated' | 'dispatchCallback'>
+	>,
 	since = 0
 ): string {
+	// A later human turn must not sweep an internal turn into its synopsis.
+	let internal = false;
+	const visible = logs.filter((log) => {
+		if (log.source === 'user') internal = !!(log.delegated || log.dispatchCallback);
+		return !internal;
+	});
 	const lines: string[] = [];
 	let remaining = 12_000;
-	for (let i = logs.length - 1; i >= 0 && remaining > 0 && lines.length < 24; i--) {
-		const log = logs[i];
+	for (let i = visible.length - 1; i >= 0 && remaining > 0 && lines.length < 24; i--) {
+		const log = visible[i];
 		if (log.timestamp <= since || !log.text?.trim()) continue;
 		if (!['user', 'ai', 'stdout', 'tool'].includes(log.source)) continue;
 		const text = log.text.trim();
@@ -119,12 +129,39 @@ export async function runExitSynopsis(
 ): Promise<void> {
 	const spawn = deps.spawnBackgroundSynopsisRef.current;
 	const addHistoryEntry = deps.addHistoryEntryRef.current;
-	if (!spawn || !addHistoryEntry) return;
+	if (!addHistoryEntry) return;
 
-	const SYNOPSIS_PROMPT = buildSynopsisPrompt(synopsisData, deps.getAutorunSynopsisPrompt);
-	const synopsisTime = synopsisData.evidenceThrough ?? Date.now();
+	const { sessionId, tabId, messageId, cwd, agentSessionId, taskDuration } = synopsisData;
+	const linked = !synopsisData.batchRun && messageId && tabId;
+	const identity = {
+		sessionId,
+		tabId,
+		agentSessionId,
+		projectPath: cwd,
+		elapsedTimeMs: taskDuration,
+		...(linked && { messageId }),
+	};
+	// An unavailable summary says nothing about task success. Never copy the
+	// prompt, transcript, provider error or auto-generated tab title here.
+	const recordUnavailable = async () => {
+		if (!linked) return;
+		await addHistoryEntry({
+			...identity,
+			type: 'USER',
+			summary: 'Work recorded (summary unavailable)',
+			synopsisUnavailable: true,
+		});
+		deps.rightPanelRef.current?.refreshHistoryPanel();
+	};
 
+	let generating = true;
 	try {
+		if (!spawn) {
+			generating = false;
+			return await recordUnavailable();
+		}
+		const SYNOPSIS_PROMPT = buildSynopsisPrompt(synopsisData, deps.getAutorunSynopsisPrompt);
+		const synopsisTime = synopsisData.evidenceThrough ?? Date.now();
 		const result = await spawn(
 			synopsisData.sessionId,
 			synopsisData.cwd,
@@ -143,18 +180,16 @@ export async function runExitSynopsis(
 				: synopsisData.sessionConfig
 		);
 
-		if (!result.success || !result.response) {
+		if (!result.success || !result.response?.trim()) {
+			generating = false;
+			await recordUnavailable();
 			if (!result.success) {
-				logger.warn(
-					'[onProcessExit] Synopsis generation failed - no history entry created',
-					undefined,
-					{
-						sessionId: synopsisData.sessionId,
-						agentSessionId: synopsisData.agentSessionId,
-						hasResponse: !!result.response,
-						error: result.error,
-					}
-				);
+				logger.warn('[onProcessExit] Synopsis generation failed', undefined, {
+					sessionId: synopsisData.sessionId,
+					agentSessionId: synopsisData.agentSessionId,
+					hasResponse: !!result.response,
+					error: result.error,
+				});
 				// Say so rather than going quiet. The usual cause is a transcript
 				// too long to resume, which repeats on every turn until the user
 				// starts a fresh tab - and the History entry they are waiting for
@@ -192,24 +227,17 @@ export async function runExitSynopsis(
 			return;
 		}
 
-		const liveAddHistoryEntry = deps.addHistoryEntryRef.current;
-		if (!liveAddHistoryEntry) return;
-
-		liveAddHistoryEntry({
+		generating = false;
+		if (!parsed.shortSummary.trim()) return await recordUnavailable();
+		const liveAddHistoryEntry = deps.addHistoryEntryRef.current ?? addHistoryEntry;
+		await liveAddHistoryEntry({
+			...identity,
 			type: 'USER',
 			summary: parsed.shortSummary,
 			fullResponse: parsed.fullSynopsis,
-			agentSessionId: synopsisData.agentSessionId,
 			usageStats: result.usageStats,
 			contextUsage: result.contextUsage,
-			sessionId: synopsisData.sessionId,
-			// Carried so main can attribute the entry to the Web Login account
-			// that started the turn - it noted the account at spawn, keyed by
-			// agent + tab, because no acting user is in scope out here.
-			tabId: synopsisData.tabId,
-			projectPath: synopsisData.cwd,
 			sessionName: synopsisData.tabName,
-			elapsedTimeMs: synopsisData.taskDuration,
 		});
 
 		persistTabNameAfterSynopsis(synopsisData);
@@ -221,6 +249,10 @@ export async function runExitSynopsis(
 		deps.rightPanelRef.current?.refreshHistoryPanel();
 	} catch (err) {
 		logger.error('[onProcessExit] Synopsis failed:', undefined, err);
+		if (generating)
+			await recordUnavailable().catch((error) =>
+				logger.error('[onProcessExit] History write failed:', undefined, error)
+			);
 	}
 }
 
