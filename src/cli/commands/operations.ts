@@ -246,9 +246,12 @@ export async function operationsSnapshot(path: string, group?: string) {
 		// Keep local evidence readable when the desktop is unavailable.
 	}
 	const replies = new Map<string, AgentRun[]>();
+
 	let ledger: AgentRun[] | undefined;
 	try {
-		ledger = readAgentRuns().sort((a, b) => a.createdAt - b.createdAt);
+		ledger = readAgentRuns({ includeDeliveryAttempts: true }).sort(
+			(a, b) => a.createdAt - b.createdAt
+		);
 		for (const run of ledger) {
 			if (
 				run.metadata?.activityKind !== 'reply' ||

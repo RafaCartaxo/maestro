@@ -299,7 +299,7 @@ export function deliveryContinuity(
 	members: DeliveryMember[],
 	agentId: string,
 	tabId: string,
-	readRuns: () => AgentRun[]
+	readRuns: (options: { includeDeliveryAttempts: true }) => AgentRun[]
 ) {
 	const owner = members.find((a) => a.id === agentId);
 	if (
@@ -311,7 +311,8 @@ export function deliveryContinuity(
 	)
 		return '';
 	const group = members.filter((a) => a.groupId === owner.groupId);
-	const requests = deliveryFlow(group, readRuns(), Date.now())
+
+	const requests = deliveryFlow(group, readRuns({ includeDeliveryAttempts: true }), Date.now())
 		.filter((r) => r.origin.agentId === agentId && r.origin.tabId !== tabId && r.tasks.length)
 		.slice(0, 3);
 	if (!requests.length) return '';
