@@ -351,6 +351,7 @@ export function setupIpcHandlers(deps: IpcBootstrapDependencies): void {
 
 	// Register AgentRun control-plane handlers (neutral run/campaign ledger).
 	registerAgentRunHandlers({
+		getDeliveryMembers: () => deps.sessionsStore.get('sessions', []),
 		getMainWindow: deps.getMainWindow,
 		getProcessManager: deps.getProcessManager,
 		settingsStore: deps.settingsStore,

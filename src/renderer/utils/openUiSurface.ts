@@ -8,6 +8,8 @@
  * produce - including the modal layer stack and Escape handling.
  */
 
+import { isWebDesktop } from './runtimeContext';
+import type { ViewMode } from '../components/AgentRunDashboard/dashboardHelpers';
 import type { CueModalData, ModalId } from '../stores/modalStore';
 import { getModalActions, useModalStore } from '../stores/modalStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -61,7 +63,12 @@ export function openUiSurface(surfaceId: string, tabId?: string): OpenUiSurfaceR
 			else actions.setCueModalOpen(true);
 			return { ok: true };
 		case 'agent-run-dashboard':
-			actions.setAgentRunDashboardOpen(true);
+			if (tab || surfaceId.trim().toLowerCase() === 'central') {
+				const initialTab = (tab?.id ?? 'deliveries') as ViewMode;
+				if (isWebDesktop() && (initialTab === 'deliveries' || initialTab === 'executions'))
+					return { ok: false, error: 'Central requires the local desktop.' };
+				useModalStore.getState().openModal('agentRunDashboard', { initialTab });
+			} else actions.setAgentRunDashboardOpen(true);
 			return { ok: true };
 		case 'usage-dashboard':
 			// The dashboard reads its initial tab from the UI store on mount, so

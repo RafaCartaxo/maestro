@@ -1020,7 +1020,7 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 					onClick={() => getModalActions().setAgentRunDashboardOpen(true)}
 					className="relative shrink-0 rounded p-1.5 hover:bg-white/5 [@media(pointer:coarse)]:p-2"
 					aria-label={`AgentRun Dashboard, ${paused} pauses or interruptions`}
-					title={`AgentRun Dashboard${shortcuts.agentRunDashboard ? ' (' + formatShortcutKeys(shortcuts.agentRunDashboard.keys) + ')' : ''} · ${paused} chat / Auto Run pauses or interruptions`}
+					title={`Central (AgentRun Dashboard)${shortcuts.agentRunDashboard ? ' (' + formatShortcutKeys(shortcuts.agentRunDashboard.keys) + ')' : ''} · ${paused} chat / Auto Run pauses or interruptions`}
 				>
 					<Activity className="h-4 w-4" style={{ color: theme.colors.textDim }} />
 					{paused > 0 && (

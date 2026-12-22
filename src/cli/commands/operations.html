@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
-		<title>Central de entregas · Maestro</title>
+		<title>Central de entregas e execuções · Maestro</title>
 		<style>
 			:root {
 				color-scheme: dark;
@@ -226,7 +226,7 @@
 			<header>
 				<div>
 					<div class="kicker">Maestro / Operação</div>
-					<h1>Central de entregas</h1>
+					<h1>Central de entregas e execuções</h1>
 				</div>
 				<div class="row">
 					<span id="stamp" class="dim" aria-live="polite">Consultando o Maestro…</span
@@ -316,10 +316,11 @@
 			}
 			const samples = [];
 			let data,
-				selected = 0,
+				selected,
+				executions = false,
 				busy = false;
 			function draw() {
-				const p = data.projects[selected] || data.projects[0];
+				const p = data.projects.find((project) => project.groupId === selected) || data.projects[0];
 				const opened = new Set(
 					[...document.querySelectorAll('details.item[open]')].map((d) => d.dataset.key)
 				);
@@ -331,7 +332,7 @@
 					b.dataset.key = 'tab' + i;
 					b.setAttribute('aria-pressed', String(p === project));
 					b.onclick = () => {
-						selected = i;
+						selected = project.groupId;
 						draw();
 					};
 				});
@@ -370,6 +371,18 @@
 				if (c.blocker) add(focus, 'p', stages[c.blocker] || c.blocker, 'gold');
 				add(focus, 'small', c.guard);
 				if (!c.ledgerAvailable) add(focus, 'p', 'Registro de tentativas indisponível', 'gold');
+				const views = add(focus, 'nav');
+				views.setAttribute('aria-label', 'Visão do grupo');
+				for (const label of ['Entregas', 'Execuções']) {
+					const button = add(views, 'button', label);
+					button.dataset.key = label;
+					button.setAttribute('aria-pressed', String(executions === (label === 'Execuções')));
+					button.onclick = () => {
+						executions = label === 'Execuções';
+						draw();
+					};
+				}
+				if (!c.requests?.length) add(focus, 'p', 'Sem pedidos com delegação neste grupo.');
 				if (c.requests?.length) {
 					const identities = {
 						confirmed: 'Vínculo confirmado',
@@ -390,12 +403,16 @@
 						merged: 'Integrada',
 						discarded: 'Descartada',
 					};
-					add(focus, 'h3', 'Pedidos recentes do grupo');
+					add(focus, 'h3', executions ? 'Execuções por pedido' : 'Pedidos recentes do grupo');
 					add(focus, 'small', 'Atividade das abas. Uma resposta encerrada não comprova entrega.');
 					for (const request of c.requests) {
 						const detail = add(focus, 'details', '', 'item');
-						detail.dataset.key =
-							p.groupId + '/' + request.origin.tabId + '/' + request.origin.messageId;
+						detail.dataset.key = JSON.stringify([
+							p.groupId,
+							request.origin.agentId,
+							request.origin.tabId,
+							request.origin.messageId,
+						]);
 						detail.open = opened.has(detail.dataset.key);
 						add(
 							detail,
@@ -409,6 +426,16 @@
 									: states[request.origin.status])
 						);
 						add(detail, 'p', request.next);
+						const jump = add(
+							detail,
+							'button',
+							executions ? 'Voltar à entrega' : 'Ver execuções do pedido'
+						);
+						jump.dataset.key = detail.dataset.key;
+						jump.onclick = () => {
+							executions = !executions;
+							draw();
+						};
 						add(detail, 'small', 'Entrega não confirmada. Consulte o plano e a decisão humana.');
 
 						for (const task of [request.origin, ...request.tasks]) {
@@ -423,7 +450,9 @@
 							add(
 								detail,
 								'small',
-								'Aba ' +
+								'Agente ' +
+									task.agentId +
+									' · Aba ' +
 									task.tabId +
 									' · Mensagem ' +
 									(task.messageId || '?') +
@@ -445,6 +474,16 @@
 									' · Falhas ' +
 									task.checksFailed
 							);
+							if (executions) {
+								if (!task.attemptRuns?.length)
+									add(detail, 'p', 'Sem tentativas com vínculo verificado.');
+								for (const run of task.attemptRuns ?? [])
+									row(
+										detail,
+										run.runId,
+										date(run.createdAt) + ' · ' + (states[run.status] || run.status)
+									);
+							}
 						}
 					}
 				}

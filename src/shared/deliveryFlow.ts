@@ -1,3 +1,4 @@
+import { redactPrompt } from './agent-run/redact';
 import type { AgentRun } from './agent-run';
 import { delegationSubject } from './agentDelegation';
 
@@ -127,10 +128,8 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 		const lastUser = tab?.agentError?.autoRetryStopped
 			? [...(tab.logs ?? [])].reverse().find((e) => e.source === 'user')
 			: undefined;
-		const last = list.reduce<AgentRun | undefined>(
-			(latest, run) => (!latest || latest.createdAt <= run.createdAt ? run : latest),
-			undefined
-		);
+		list.sort((a, b) => a.createdAt - b.createdAt);
+		const last = list.at(-1);
 		const queued =
 			messageId &&
 			agent.executionQueue?.find(
@@ -143,9 +142,7 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 			sentAt: link?.sentAt,
 			queuedAt: link?.queued ? link.sentAt : undefined,
 			queueWaitMs:
-				link?.queued && list.length
-					? Math.max(0, list.reduce((min, r) => Math.min(min, r.createdAt), Infinity) - link.sentAt)
-					: undefined,
+				link?.queued && list.length ? Math.max(0, list[0].createdAt - link.sentAt) : undefined,
 			identity: messageId ? 'confirmed' : 'unknown',
 			cancelledAt: events?.find((e) => e.kind === 'cancelled')?.at,
 			lastQuotaUntil: events?.filter((e) => e.kind === 'quota').pop()?.quotaUntil,
@@ -170,6 +167,12 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 						: 'queued'
 					: (last?.status ?? 'unknown'),
 			attempts: list.length,
+			attemptRuns: list.map(({ id, status, createdAt, updatedAt }) => ({
+				runId: id,
+				status,
+				createdAt,
+				updatedAt,
+			})),
 			updatedAt: last?.updatedAt,
 			artifacts: last?.artifacts?.length ?? 0,
 			checksPassed: last?.checks?.filter((c) => c.status === 'passed').length ?? 0,
@@ -291,6 +294,35 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 			};
 		})
 		.sort((a, b) => b.at - a.at);
+}
+
+// The same bounded projection backs the local board, CLI and desktop.
+export function recentDeliveryRequests(
+	members: DeliveryMember[],
+	groupId: string,
+	runs: AgentRun[],
+	now: number
+) {
+	if (!groupId) return [];
+	return deliveryFlow(
+		members.filter((member) => member.groupId === groupId),
+		runs,
+		now
+	)
+		.slice(0, 20)
+		.map((request) => {
+			for (const step of [request.origin, ...request.tasks]) {
+				if (request.origin.identity !== 'confirmed' || step.identity !== 'confirmed')
+					step.attemptRuns = [];
+			}
+			return request;
+		});
+}
+
+export function redactOperationValue(_key: string, value: unknown) {
+	return typeof value === 'string'
+		? (redactPrompt(value.replace(/(?:https?|wss?):\/\/[^\s]+/gi, '[link privado]')) ?? '')
+		: value;
 }
 
 // Fresh local chats get references only. No transcript text or provider output

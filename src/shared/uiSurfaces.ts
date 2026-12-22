@@ -128,11 +128,18 @@ export const UI_SURFACES: UiSurface[] = [
 	{
 		id: 'agent-run-dashboard',
 		label: 'AgentRun Dashboard',
-		aliases: ['runs', 'run-monitor'],
+		aliases: ['runs', 'run-monitor', 'central'],
+		tabs: [
+			{ id: 'deliveries', label: 'Entregas' },
+			{ id: 'executions', label: 'Execuções' },
+			{ id: 'overview', label: 'Overview' },
+			{ id: 'runs', label: 'Runs' },
+			{ id: 'campaigns', label: 'Campaigns' },
+		],
 		modal: 'agentRunDashboard',
 		description: 'Track chat, Auto Run and Cue work, queues and interruptions.',
 		shortcutId: 'agentRunDashboard',
-		commandPalette: 'AgentRun Dashboard',
+		commandPalette: 'Central (AgentRun Dashboard)',
 		click: 'the activity icon beside notifications',
 	},
 	{

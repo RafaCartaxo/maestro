@@ -96,7 +96,7 @@ export async function openModal(
 		fail(`Unknown surface "${surfaceName}". Valid surfaces: ${valid}`, options);
 	}
 
-	let tabId: string | undefined;
+	let tabId = surfaceName.trim().toLowerCase() === 'central' ? 'deliveries' : undefined;
 	if (options.tab !== undefined) {
 		const tab = resolveUiSurfaceTab(surface, options.tab);
 		if (!tab) {

@@ -11,6 +11,7 @@ export interface UseAgentRunOptions {
 	runs?: AgentRunListOptions;
 	campaigns?: CampaignListOptions;
 	loadOnMount?: boolean;
+	enabled?: boolean;
 }
 
 export interface UseAgentRunResult {
@@ -254,15 +255,16 @@ export function useAgentRun(options: UseAgentRunOptions = {}): UseAgentRunResult
 	}, []);
 
 	useEffect(() => {
-		if (options.loadOnMount === false) return;
+		if (options.enabled === false || options.loadOnMount === false) return;
 
 		void Promise.all([refreshRuns(), refreshCampaigns()]);
-	}, [options.loadOnMount, refreshRuns, refreshCampaigns]);
+	}, [options.enabled, options.loadOnMount, refreshRuns, refreshCampaigns]);
 
 	// Live push (F3): coalesce rapid updates into a single refresh so a burst of
 	// events is one re-render, not one per event (ISC-3.7). Unsubscribe on unmount
 	// leaves no dangling IPC listener (ISC-3.6).
 	useEffect(() => {
+		if (options.enabled === false) return;
 		const api = window.maestro?.agentRun;
 		if (!api?.onUpdated || !api?.onEventAppended) return;
 		let timer: ReturnType<typeof setTimeout> | null = null;
@@ -283,7 +285,7 @@ export function useAgentRun(options: UseAgentRunOptions = {}): UseAgentRunResult
 			unsubUpdated();
 			unsubEvent();
 		};
-	}, [refreshRuns, loadRunEvents]);
+	}, [options.enabled, refreshRuns, loadRunEvents]);
 
 	return {
 		runs,

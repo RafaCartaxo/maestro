@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentRun } from '../../shared/agent-run';
-import { deliveryContinuity, deliveryFlow, type DeliveryMember } from '../../shared/deliveryFlow';
+import {
+	deliveryContinuity,
+	deliveryFlow,
+	recentDeliveryRequests,
+	type DeliveryMember,
+} from '../../shared/deliveryFlow';
 
 const origin = { id: 'm', timestamp: 10, source: 'user', text: 'secret request' };
 const dispatch = {
@@ -30,6 +35,11 @@ const run: AgentRun = {
 };
 
 describe('delivery continuity', () => {
+	it('does not offer inferred text and time matches as verified attempts', () => {
+		const [request] = recentDeliveryRequests(members, 'g', [run], 100);
+		expect(request.tasks[0]).toMatchObject({ identity: 'inferred', attempts: 1, attemptRuns: [] });
+		expect(request.next).toContain('Não reenviar');
+	});
 	it('keeps an unidentified receipt uncertain even when the text and timing match', () => {
 		const link = {
 			groupId: 'g',

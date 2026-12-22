@@ -17,7 +17,11 @@ import { formatDurationHuman } from '../../shared/formatters';
 import { historySummaryLine } from '../../shared/history';
 import type { PlanUsageReport } from '../../shared/usageDashboardReads';
 import { sampleOperationsResources } from '../services/operations-resources';
-import { deliveryFlow, type DeliveryMember } from '../../shared/deliveryFlow';
+import {
+	recentDeliveryRequests,
+	redactOperationValue,
+	type DeliveryMember,
+} from '../../shared/deliveryFlow';
 import { readGroups, readHistory, readSessions } from '../services/storage';
 import { withMaestroClient } from '../services/maestro-client';
 import { resolveCliPath } from '../utils/parse';
@@ -30,7 +34,6 @@ import type { SessionInfo, UsageStats } from '../../shared/types';
 import { estimateContextUsage } from '../../main/parsers/usage-aggregator';
 import page from './operations.html?raw';
 import { readBoard, inspectProof, recordDelivery } from '../services/operations-board';
-import { redactPrompt } from '../../shared/agent-run/redact';
 
 export function boardTasks(content: string) {
 	const tasks: { done: boolean; text: string; line: number }[] = [];
@@ -435,7 +438,7 @@ export async function operationsSnapshot(path: string, group?: string) {
 			const queued = members.flatMap((a) =>
 				a.executionQueue?.length ? [{ agent: a.name, count: a.executionQueue.length }] : []
 			);
-			const requests = deliveryFlow(members, ledger ?? [], now).slice(0, 20);
+			const requests = recentDeliveryRequests(members, p.groupId, ledger ?? [], now);
 			const latest = !path && !protectedPlan && !d && !document ? requests[0] : undefined;
 			if (latest && !live.length)
 				next = queued.length
@@ -523,14 +526,7 @@ function publicSnapshot(snapshot: Awaited<ReturnType<typeof operationsSnapshot>>
 }
 
 function output(value: unknown, pretty = false) {
-	return JSON.stringify(
-		value,
-		(_key, v) =>
-			typeof v === 'string'
-				? (redactPrompt(v.replace(/(?:https?|wss?):\/\/[^\s]+/gi, '[link privado]')) ?? '')
-				: v,
-		pretty ? 2 : undefined
-	);
+	return JSON.stringify(value, redactOperationValue, pretty ? 2 : undefined);
 }
 
 export async function operations(options: {

@@ -145,7 +145,7 @@ describe('agent-run store write-safety', () => {
 });
 
 it('keeps 13 distinct reply attempts across both retention windows and replay', async () => {
-	const { deliveryFlow } = await import('../../../shared/deliveryFlow');
+	const { deliveryFlow, recentDeliveryRequests } = await import('../../../shared/deliveryFlow');
 	const attempts = Array.from({ length: 13 }, (_, i) =>
 		run({
 			id: 'reply-' + i,
@@ -191,7 +191,9 @@ it('keeps 13 distinct reply attempts across both retention windows and replay', 
 	);
 	upsertAgentRun(attempts[0]);
 	const runs = readAgentRuns({ includeDeliveryAttempts: true });
-	expect(deliveryFlow([lead, qa], runs, 5000)[0].tasks[0]).toMatchObject({
+	const [request] = recentDeliveryRequests([lead, qa], 'g', runs, 5000);
+	expect(request.tasks[0].attemptRuns.map((r) => r.runId)).toEqual(attempts.map((r) => r.id));
+	expect(request.tasks[0]).toMatchObject({
 		attempts: 13,
 		status: 'completed',
 		runId: 'reply-12',

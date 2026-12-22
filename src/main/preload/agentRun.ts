@@ -71,6 +71,10 @@ export interface AgentRunActionResponse {
 
 export function createAgentRunApi() {
 	return {
+		deliveries: (
+			groupId: string
+		): Promise<ReturnType<typeof import('../../shared/deliveryFlow').recentDeliveryRequests>> =>
+			ipcRenderer.invoke('agentRun:deliveries', groupId),
 		controlQueue: (
 			sessionId: string,
 			itemId: string,

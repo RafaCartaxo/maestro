@@ -13,6 +13,7 @@ it.each([
 		const document = new DOMParser().parseFromString(page, 'text/html');
 		const origin = {
 			agent: 'Lead',
+			agentId: 'lead',
 			tabId: 'source',
 			messageId: 'root',
 			identity,
@@ -40,7 +41,8 @@ it.each([
 		await vi.waitFor(() =>
 			expect(document.querySelector('#stamp')?.textContent).toContain('Consulta às')
 		);
-		const detail = document.querySelector('details[data-key="g/source/root"]')!;
+		const detail = document.querySelector('details.item')!;
+		expect(JSON.parse(detail.getAttribute('data-key')!)).toEqual(['g', 'lead', 'source', 'root']);
 		const rows = [...detail.querySelectorAll('.row')];
 		expect(rows.map((row) => row.querySelector('strong')?.textContent)).toEqual([
 			'Resultado desconhecido',

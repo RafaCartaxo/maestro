@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcMain } from 'electron';
 
 const { registeredHandlers, storeMocks, loggerMock } = vi.hoisted(() => ({
-	registeredHandlers: new Map<string, Function>(),
+	registeredHandlers: new Map<string, Parameters<typeof ipcMain.handle>[1]>(),
 	storeMocks: {
+		readAgentRuns: vi.fn(),
 		getAgentRun: vi.fn(),
 		getCampaign: vi.fn(),
 		listAgentRuns: vi.fn(),
@@ -21,7 +22,7 @@ const { registeredHandlers, storeMocks, loggerMock } = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
 	ipcMain: {
-		handle: vi.fn((channel: string, handler: Function) => {
+		handle: vi.fn((channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
 			registeredHandlers.set(channel, handler);
 		}),
 	},
@@ -45,6 +46,64 @@ describe('AgentRun IPC handlers', () => {
 		});
 	});
 
+	it('restricts delivery reads to the desktop and the requested group', () => {
+		const sender = {};
+		const link = {
+			groupId: 'g',
+			tabId: 'a',
+			messageId: 'parent',
+			eventId: 'event',
+			targetId: 'qa',
+			targetTabId: 'b',
+			targetMessageId: 'child',
+			at: 1,
+			sentAt: 2,
+			queued: false,
+		};
+		registerAgentRunHandlers({
+			getProcessManager: () => null,
+			settingsStore: {} as never,
+			getMainWindow: () => ({ webContents: sender }) as never,
+			getDeliveryMembers: () => [
+				{ id: 'lead', name: 'Lead', groupId: 'g', deliveryLinks: [link] },
+				{
+					id: 'qa',
+					name: 'QA',
+					groupId: 'g',
+					deliveryEvents: [
+						{ kind: 'cancelled', groupId: 'g', tabId: 'b', messageId: 'child', at: 30 },
+					],
+				},
+			],
+		});
+		const handler = registeredHandlers.get('agentRun:deliveries')!;
+		expect(() => handler({ sender: {} }, 'g')).toThrow();
+		expect(storeMocks.readAgentRuns).not.toHaveBeenCalled();
+		storeMocks.readAgentRuns.mockReturnValue(
+			Array.from({ length: 13 }, (_, i) => ({
+				id: 'reply-' + i,
+				sessionId: 'qa-ai-b',
+				tabId: 'b',
+				metadata: { activityKind: 'reply', messageId: 'child' },
+				status: i === 12 ? 'completed' : 'failed',
+				createdAt: i + 3,
+				updatedAt: i + 4,
+				prompt: 'private',
+			}))
+		);
+		expect(handler({ sender }, 'other')).toEqual([]);
+		const [request] = handler({ sender }, 'g');
+		expect(storeMocks.readAgentRuns).toHaveBeenCalledWith({ includeDeliveryAttempts: true });
+		expect(request.tasks[0]).toMatchObject({
+			status: 'cancelled',
+			technicalStatus: 'completed',
+			attempts: 13,
+		});
+		expect(request.tasks[0].attemptRuns.map((r) => r.runId)).toEqual(
+			Array.from({ length: 13 }, (_, i) => 'reply-' + i)
+		);
+		expect(JSON.stringify(request)).not.toContain('private');
+	});
 	it('registers run and campaign read/write handlers', () => {
 		expect(ipcMain.handle).toHaveBeenCalledWith('agentRun:list', expect.any(Function));
 		expect(ipcMain.handle).toHaveBeenCalledWith('agentRun:record', expect.any(Function));
