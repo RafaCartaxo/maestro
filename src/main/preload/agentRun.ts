@@ -71,6 +71,10 @@ export interface AgentRunActionResponse {
 
 export function createAgentRunApi() {
 	return {
+		centralSummary: (
+			groupId: string
+		): ReturnType<typeof import('../../cli/services/central-summary').centralSummary> =>
+			ipcRenderer.invoke('agentRun:centralSummary', groupId),
 		deliveries: (
 			groupId: string
 		): Promise<ReturnType<typeof import('../../shared/deliveryFlow').recentDeliveryRequests>> =>

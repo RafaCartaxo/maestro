@@ -42,7 +42,7 @@ interface ProjectBrief {
 	delivery?: Delivery;
 }
 
-function validBrief(p: ProjectBrief) {
+export function validBrief(p: ProjectBrief) {
 	return (
 		p &&
 		['name', 'groupId', 'owner', 'objective', 'note', 'next', 'reviewed', 'acceptance'].every(
@@ -272,34 +272,38 @@ export function inspectProof(groupId: string, d?: Delivery) {
 		const stat = statSync(file);
 		if (!stat.isFile() || stat.size > 2_000_000) return 'não verificável';
 		const raw = readFileSync(file, 'utf8').trim();
-		if (!raw) return 'vazia';
-		const result = JSON.parse(raw);
-		if (
-			!result ||
-			!['groupId', 'batch', 'task', 'revision', 'attempt', 'result'].every((k) =>
-				Object.prototype.hasOwnProperty.call(result, k)
-			)
-		)
-			return 'não verificável';
-		if (
-			result.groupId !== groupId ||
-			result.batch !== d.batch ||
-			result.task !== d.task ||
-			result.revision !== d.revision ||
-			result.attempt !== d.attempt
-		)
-			return 'incompatível';
-		switch (result.result) {
-			case 'passed':
-				return 'compatível';
-			case 'skipped':
-				return 'teste pulado';
-			case 'failed':
-				return 'falhou';
-			default:
-				return 'não verificável';
-		}
+		return compareProof(groupId, d, raw);
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'ausente' : 'não verificável';
+	}
+}
+
+export function compareProof(groupId: string, d: Delivery, raw: string) {
+	if (!raw) return 'vazia';
+	const result = JSON.parse(raw);
+	if (
+		!result ||
+		!['groupId', 'batch', 'task', 'revision', 'attempt', 'result'].every((k) =>
+			Object.prototype.hasOwnProperty.call(result, k)
+		)
+	)
+		return 'não verificável';
+	if (
+		result.groupId !== groupId ||
+		result.batch !== d.batch ||
+		result.task !== d.task ||
+		result.revision !== d.revision ||
+		result.attempt !== d.attempt
+	)
+		return 'incompatível';
+	switch (result.result) {
+		case 'passed':
+			return 'compatível';
+		case 'skipped':
+			return 'teste pulado';
+		case 'failed':
+			return 'falhou';
+		default:
+			return 'não verificável';
 	}
 }

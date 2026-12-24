@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { AgentRun, AgentRunEvent } from '../../../../shared/agent-run';
 import type { Campaign } from '../../../../shared/campaign';
 import { createMockSession } from '../../../helpers/mockSession';
@@ -18,6 +18,7 @@ import { useModalStore } from '../../../../renderer/stores/modalStore';
 import { useSessionStore } from '../../../../renderer/stores/sessionStore';
 import { useBatchStore } from '../../../../renderer/stores/batchStore';
 import type { BatchRunState, Theme } from '../../../../renderer/types';
+import { CentralBrief } from '../../../../renderer/components/AgentRunDashboard/CentralBrief';
 import { AgentRunDashboardModal } from '../../../../renderer/components/AgentRunDashboard/AgentRunDashboardModal';
 
 vi.mock('../../../../renderer/hooks/ui/useModalLayer', () => ({
@@ -257,6 +258,70 @@ beforeEach(() => {
 });
 
 describe('AgentRunDashboardModal', () => {
+	it('serializes automatic and manual refresh, preserving filters, search and selection', async () => {
+		vi.useFakeTimers();
+		const cards = ['EX-1', 'EX-2', 'EX-3'].map((id, i) => ({
+			id,
+			status: 'Open',
+			order: i < 2 ? i + 1 : undefined,
+			dependencies: [],
+			scenarios: [],
+			review: i === 0,
+			state: i === 2 ? '' : 'Pendente',
+		}));
+		const summary = { daily: true, cards, name: 'Original' };
+		const pending = Promise.withResolvers<unknown>();
+		const centralSummary = vi
+			.fn()
+			.mockResolvedValueOnce({ status: 'ready', summary })
+			.mockReturnValueOnce(pending.promise)
+			.mockResolvedValueOnce({ status: 'ready', summary: { ...summary, name: 'Updated' } })
+			.mockResolvedValue({ status: 'ready', summary: { ...summary, daily: false } });
+		Object.assign(window.maestro.agentRun, { centralSummary });
+		try {
+			const panel = render(<CentralBrief theme={theme} groupId="g" revision={0} />);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(0);
+			});
+			fireEvent.click(screen.getByText('Sem comentário · 1'));
+			expect(screen.getByRole('button', { name: /EX-3/ })).toHaveAttribute('aria-pressed', 'true');
+			fireEvent.click(screen.getByText('Conferir · 1'));
+			expect(screen.queryByRole('button', { name: /EX-3/ })).toBeNull();
+			fireEvent.click(screen.getByText('Prioridades · 2'));
+			fireEvent.click(screen.getByRole('button', { name: /EX-2/ }));
+			fireEvent.change(screen.getByLabelText('Buscar cartão'), { target: { value: 'EX-' } });
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(45000);
+			});
+			expect(centralSummary).toHaveBeenCalledTimes(2);
+			panel.rerender(<CentralBrief theme={theme} groupId="g" revision={1} />);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(15000);
+			});
+			expect(centralSummary).toHaveBeenCalledTimes(2);
+			await act(async () => {
+				pending.resolve({ status: 'missing' });
+				await vi.advanceTimersByTimeAsync(0);
+			});
+			expect(screen.getByText('Updated')).toBeInTheDocument();
+			expect(screen.getByText('Prioridades · 2')).toHaveAttribute('aria-pressed', 'true');
+			expect(screen.getByLabelText('Buscar cartão')).toHaveValue('EX-');
+			expect(screen.getByRole('button', { name: /EX-2/ })).toHaveAttribute('aria-pressed', 'true');
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(15000);
+			});
+			expect(screen.getByText('Sem comentário · indisponível')).toBeDisabled();
+			expect(screen.getByText('Conferir · indisponível')).toBeDisabled();
+			panel.unmount();
+			await vi.advanceTimersByTimeAsync(30000);
+			expect(centralSummary).toHaveBeenCalledTimes(4);
+		} finally {
+			cleanup();
+			vi.useRealTimers();
+			Reflect.deleteProperty(window.maestro.agentRun, 'centralSummary');
+		}
+	});
+
 	it('keeps the selected request across views and clears attempts on group change', async () => {
 		const step = {
 			agentId: 'lead',
@@ -304,7 +369,32 @@ describe('AgentRunDashboardModal', () => {
 				},
 			])
 			.mockResolvedValueOnce([]);
-		Object.assign(window.maestro.agentRun, { deliveries });
+		const centralSummary = vi
+			.fn()
+			.mockResolvedValueOnce({
+				status: 'ready',
+				summary: {
+					name: 'Board G',
+					revision: 'abcdef1',
+					runRevision: '7654321',
+					head: '7654321abcd',
+					validUntil: '2020-01-01T00:00:00Z',
+					proof: 'ausente',
+					cards: [
+						{ id: 'TEST-1', status: 'Open', dependencies: [], scenarios: [] },
+						{
+							id: 'TEST-2',
+							title: 'Example',
+							status: 'Done',
+							review: true,
+							dependencies: ['TEST-3'],
+							scenarios: [],
+						},
+					],
+				},
+			})
+			.mockResolvedValue({ status: 'missing' });
+		Object.assign(window.maestro.agentRun, { deliveries, centralSummary });
 		const previous = useSessionStore.getState();
 		useSessionStore.setState({
 			groups: ['g', 'other'].map((id) => ({ id, name: id, emoji: '', collapsed: false })),
@@ -318,9 +408,14 @@ describe('AgentRunDashboardModal', () => {
 			expect(agentRunApi().campaigns.list).not.toHaveBeenCalled();
 			const picker = (await screen.findByLabelText('Pedido')) as HTMLSelectElement;
 			expect(screen.getByText('Pedido other-request')).toBeInTheDocument();
+			expect(await screen.findByText('Observação vencida')).toBeInTheDocument();
+			expect(screen.getByText(/Revisões divergentes/)).toBeInTheDocument();
+			fireEvent.change(screen.getByLabelText('Buscar cartão'), { target: { value: 'example' } });
+			expect(screen.getByText(/Alerta para conferência/)).toBeInTheDocument();
 			fireEvent.change(picker, { target: { value: picker.options[2].value } });
 			fireEvent.click(screen.getByText('Ver execuções do pedido'));
 			expect(screen.getByText('Pedido parent')).toBeInTheDocument();
+			expect(screen.getByText('Dependências da referência histórica · TEST-3')).toBeInTheDocument();
 			expect(screen.getByText(/completed/)).toBeInTheDocument();
 			expect(screen.getAllByText(/^reply-/)).toHaveLength(13);
 			expect(screen.getByText('cancelled')).toBeInTheDocument();
@@ -330,12 +425,15 @@ describe('AgentRunDashboardModal', () => {
 			fireEvent.change(screen.getByLabelText('Grupo'), { target: { value: 'other' } });
 			expect(screen.queryByText('reply-0')).toBeNull();
 			expect(await screen.findByText(/Sem pedidos/)).toBeInTheDocument();
+			expect(screen.queryByText('Board G')).toBeNull();
+			expect(await screen.findByText('Grupo sem ficha no board.')).toBeInTheDocument();
 			expect(deliveries.mock.calls).toEqual([['g'], ['other']]);
 		} finally {
 			cleanup();
 			useModalStore.getState().closeModal('agentRunDashboard');
 			useSessionStore.setState(previous);
 			Reflect.deleteProperty(window.maestro.agentRun, 'deliveries');
+			Reflect.deleteProperty(window.maestro.agentRun, 'centralSummary');
 		}
 	});
 	it('addresses the exact held item from the overview', async () => {

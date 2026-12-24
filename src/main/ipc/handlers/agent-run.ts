@@ -1,3 +1,4 @@
+import { centralSummary } from '../../../cli/services/central-summary';
 import {
 	recentDeliveryRequests,
 	redactOperationValue,
@@ -60,6 +61,23 @@ function isDestructiveGateEnabled(settingsStore: { get: (key: string) => unknown
 
 export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): void {
 	const { getProcessManager, settingsStore } = deps;
+	ipcMain.handle('agentRun:centralSummary', (event, groupId: string) => {
+		const sender = deps.getMainWindow?.()?.webContents;
+		if (
+			!sender ||
+			sender !== event.sender ||
+			!event.senderFrame ||
+			event.senderFrame !== sender.mainFrame ||
+			typeof groupId !== 'string' ||
+			!groupId.trim() ||
+			groupId.length > 256
+		)
+			throw Error('Invalid delivery scope');
+		const members = deps.getDeliveryMembers?.();
+		if (!Array.isArray(members) || !members.some((member) => member?.groupId === groupId))
+			return { status: 'missing' };
+		return centralSummary(process.env.CENTRAL_BOARD, groupId, 'desktop');
+	});
 	ipcMain.handle('agentRun:deliveries', (event, groupId: string) => {
 		const sender = deps.getMainWindow?.()?.webContents;
 		if (!sender || event.sender !== sender || typeof groupId !== 'string' || !groupId)
