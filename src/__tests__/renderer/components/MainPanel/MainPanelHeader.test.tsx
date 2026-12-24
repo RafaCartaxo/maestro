@@ -516,6 +516,12 @@ describe('MainPanelHeader', () => {
 			expect(screen.queryByLabelText('Quick Actions')).not.toBeInTheDocument();
 		});
 
+		it('opens group deliveries from the visible desktop button', () => {
+			render(<MainPanelHeader {...defaultProps} />);
+			fireEvent.click(screen.getByRole('button', { name: 'Central' }));
+			expect(mockOpenModal).toHaveBeenCalledWith('agentRunDashboard', { initialTab: 'deliveries' });
+		});
+
 		it.each([390, 1200])('opens the run overview directly at %i px', (width) => {
 			setViewportWidth(width);
 			render(<MainPanelHeader {...defaultProps} />);

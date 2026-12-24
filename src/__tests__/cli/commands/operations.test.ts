@@ -1,3 +1,4 @@
+import { centralSummary } from '../../../cli/services/central-summary';
 import { JSDOM } from 'jsdom';
 import page from '../../../cli/commands/operations.html?raw';
 import { openModal } from '../../../cli/commands/open-modal';
@@ -437,6 +438,76 @@ describe('authoritative delivery board', () => {
 				at: Date.now(),
 				proof,
 			};
+			expect(await centralSummary(undefined, 'fixture')).toEqual({ status: 'unconfigured' });
+			expect(await centralSummary(board, 'absent')).toEqual({ status: 'missing' });
+			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source: '../outside.json' }]));
+			expect(await centralSummary(board, 'fixture')).toEqual({ status: 'unavailable' });
+			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source: 'source.json' }, other]));
+			writeFileSync(
+				source,
+				JSON.stringify([
+					{
+						...manual,
+						document,
+						observacaoPrumo: {
+							fontes: {
+								'git.head': '1234567',
+								'painel.head': 'abcdef1',
+								cli: 'https://private.invalid token=private',
+								central: {
+									versao: 1,
+									dailyDisponivel: true,
+									cartoes: [
+										{ id: 'EX-1', jira: 'Concluído' },
+										{
+											id: 'EX-2',
+											ordem: 1,
+											jira: 'Concluído',
+											dependeDe: ['EX-1'],
+											comentario: { estado: 'Pendente', texto: 'LOCAL_ONLY_CARD' },
+											cenarios: [
+												{ id: 'CT-01', estado: 'Independente', texto: 'LOCAL_ONLY_SCENARIO' },
+											],
+										},
+									],
+								},
+							},
+						},
+					},
+				])
+			);
+			expect(JSON.stringify(await centralSummary(board, 'fixture'))).not.toContain('LOCAL_ONLY');
+			const summary = await centralSummary(board, 'fixture', 'desktop');
+			expect(summary.summary).toMatchObject({
+				head: '1234567',
+				runRevision: 'abcdef1',
+				cards: [
+					{ id: 'EX-2', review: true, dependencies: ['EX-1'], scenarios: [{ id: 'CT-01' }] },
+					{ id: 'EX-1', review: false },
+				],
+			});
+			expect(JSON.stringify(summary)).not.toContain('private');
+			expect(summary.summary?.cards[0]).toMatchObject({
+				comment: 'LOCAL_ONLY_CARD',
+				scenarios: [{ text: 'LOCAL_ONLY_SCENARIO' }],
+			});
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			try {
+				await operations({ board, context: 'fixture', json: true });
+				expect(JSON.parse(log.mock.calls[0][0]).board.summary.cards[0]).toEqual({
+					id: 'EX-2',
+					status: 'Concluído',
+					order: 1,
+					dependencies: ['EX-1'],
+				});
+				await operations({ board, json: true });
+				expect(log).toHaveBeenCalledTimes(2);
+				expect(JSON.stringify(log.mock.calls)).not.toMatch(/LOCAL_ONLY|Independente|CT-01/);
+			} finally {
+				log.mockRestore();
+			}
+			expect(JSON.stringify(summary)).not.toContain(document);
+			writeFileSync(source, JSON.stringify([{ ...manual, document }]));
 			const stale = (await current()).version;
 			writeFileSync(
 				input,
@@ -500,12 +571,14 @@ describe('authoritative delivery board', () => {
 				writeFileSync(proof, raw);
 				const p = await current();
 				expect(p.context.proof).toBe(status);
+				expect((await centralSummary(board, 'fixture')).summary?.proof).toBe(status);
 				expect(p.context.acceptedBy).toBeUndefined();
 				expect(p.context.publication).toBeUndefined();
 			}
 			expect((await current()).next).toContain('Aguarde aceite');
 			writeFileSync(source, JSON.stringify([manual, manual]));
 			expect((await current()).conflict).toContain('duplicado');
+			expect(await centralSummary(board, 'fixture')).toEqual({ status: 'unavailable' });
 			expect((await current()).next).not.toContain('E10');
 			writeFileSync(source, 'invalid');
 			expect((await current()).conflict).toContain('indisponível');

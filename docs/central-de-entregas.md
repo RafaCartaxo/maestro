@@ -4,7 +4,7 @@ A central reúne o plano, os arquivos de evidência, o Auto Run dos agentes, as 
 
 ## Entregas e Execuções
 
-No desktop local, abra **Central · Entregas e Execuções** no menu lateral. Escolha o grupo e o pedido em **Entregas**. Use **Ver execuções do pedido** para conferir as tentativas e **Voltar à entrega** para rever o mesmo pedido. Atualize para reler as sessões salvas. O ícone de atividade, o atalho do AgentRun Dashboard e a paleta **Central (AgentRun Dashboard)** mantêm a visão geral. Overview, Runs e Campaigns continuam globais. O Histórico lateral continua independente.
+No desktop local, clique em **Central** no cabeçalho para abrir Entregas no grupo do agente atual. O menu lateral também oferece **Central · Entregas e Execuções**. Escolha o grupo e o pedido em **Entregas**. Use **Ver execuções do pedido** para conferir as tentativas e **Voltar à entrega** para rever o mesmo pedido. Atualize para reler as sessões salvas. O ícone de atividade, o atalho do AgentRun Dashboard e a paleta **Central (AgentRun Dashboard)** mantêm a visão geral. Overview, Runs e Campaigns continuam globais. O Histórico lateral continua independente.
 
 A CLI abre a mesma janela e consulta os dados sem abrir a interface.
 
@@ -15,9 +15,25 @@ maestro-cli open central --tab deliveries
 maestro-cli operations --context id-do-grupo --json
 ```
 
-Os acessos `open agent-run-dashboard`, `open runs` e `open run-monitor` continuam disponíveis. No painel de `operations --serve`, expanda um pedido e alterne entre as duas visões. O painel conserva o plano e as evidências quando há um arquivo configurado. O desktop mostra a parte observada dos pedidos, sem descobrir planos externos.
+Os acessos `open agent-run-dashboard`, `open runs` e `open run-monitor` continuam disponíveis. No painel de `operations --serve`, expanda um pedido e alterne entre as duas visões. O painel conserva o plano e as evidências quando há um arquivo configurado. O desktop continua mostrando pedidos e tentativas mesmo sem ficha ou com a fonte indisponível.
 
 No JSON de `--context`, localize o pedido em `requests` pelo grupo e pela combinação de `origin.agentId`, `origin.tabId` e `origin.messageId`. Confira os mesmos campos em cada destino de `tasks`. Tanto a origem quanto os destinos trazem `attemptRuns` com `runId`, `status`, `createdAt` e `updatedAt`, em ordem de início. O vínculo exige origem e etapa confirmadas. Uma inferência antiga pode conservar contagens e resultado técnico, mas não fornece uma lista de tentativas verificadas. Um cancelamento pode coexistir com uma tentativa concluída. Na retenção adicional, até 2.000 respostas antigas compartilham a janela global e podem ter apenas dados mínimos. Uma lista vazia não autoriza reenvio.
+
+## Board privado no desktop
+
+Defina `CENTRAL_BOARD` no ambiente do aplicativo antes de iniciar o Maestro. Use um caminho absoluto para o JSON local. A janela principal consulta o processo principal por grupo ao abrir, trocar de grupo ou clicar em **Refresh**. Enquanto a ficha está aberta, a próxima consulta começa 15 segundos após o fim da anterior. O Refresh manual aguarda a leitura em curso. A busca, o filtro e o cartão selecionado são preservados no grupo enquanto o cartão estiver no recorte. A consulta é somente leitura, sem servidor, endpoint ou descoberta automática de diretórios. Um processo já aberto conserva o ambiente de inicialização.
+
+A CLI oferece um resumo em `board.summary` quando há ficha. Para cada cartão, exporta somente `id`, `status` do Jira, `order` e `dependencies`. Os textos e estados dos comentários e cenários da Daily ficam no desktop local, fora da saída da CLI e da telemetria. A opção `--board` continua explícita na CLI.
+
+```bash
+maestro-cli operations --board "$CENTRAL_BOARD" --context id-do-grupo --json
+```
+
+- O desktop aceita uma ficha direta ou uma referência `{ "groupId": "grupo", "source": "grupo.json" }` a um arquivo irmão, sem referências encadeadas. Use arquivos JSON regulares sem links simbólicos, de até 8 MB para o índice e a fonte, e até 2 MB para a prova. Configure somente um índice confiável. O renderer solicita um grupo local com agentes e recebe campos selecionados. Caminhos de prova, documentos, evidências e histórico bruto ficam fora dessa projeção.
+- `delivery.id` identifica uma atualização. `batch`, `task` e `attempt` identificam o trabalho dentro do grupo. A revisão declarada participa da comparação da prova. `next` é a orientação da ficha. A recomendação calculada em `context.next` pode alertar sobre atividade ou prova ausente. O contador de agentes ocupados acompanha o grupo inteiro.
+- A extensão opcional `observacaoPrumo` fornece `quando`, `validaAte` e `renovar`. A validade depende de `validaAte` em ISO 8601. Em `fontes`, `rodada.id` e `rodada.estado` identificam o painel. As chaves literais `painel.head` e `git.head` indicam a revisão da rodada e o Git observado. A comparação aceita abreviações por prefixo a partir de sete caracteres hexadecimais. `cli` e `cli.aviso` são indícios independentes. Nenhum deles comprova aceite.
+- `observacaoPrumo.fontes.central` aceita `versao: 1`, `demanda`, `dia`, `dailyDisponivel`, `referencia` e `cartoes`. A lateral mostra até 500 cartões com `id`, `titulo`, `jira`, `ordem`, `grupo`, `motivo`, `dependeDe`, `comentario` e `cenarios`. O campo `dia` usa AAAA-MM-DD. A ordem, o motivo e as dependências vêm da referência histórica e não determinam prioridade ou bloqueio atual. Cada comentário tem `estado` e `texto`. Cada cenário também tem `id`. Limites por cartão de 100 cenários e 100 dependências. Campos de texto são limitados a 600 caracteres. Sem v1, as chaves `jira.*` fornecem somente identificadores, pois os valores podem ser assinaturas de cache.
+- Os filtros **Todos**, **Prioridades** (ordem histórica), **Conferir** (alerta) e **Sem comentário** (sem comentário geral do cartão) mostram os totais antes da busca. Se a Daily estiver indisponível, os dois últimos ficam desativados. Busque por cartão, título, estado, cenário ou dependência. O aviso de divergência sinaliza Jira concluído com comentário pendente, bloqueado ou reprovado no cartão ou cenário. O alerta não muda o estado do cartão. Sem comentário, não se presume reprovação. Com `dailyDisponivel: false`, os comentários e cenários são ignorados. Confira a data e o pacote antes de decidir. A Central não altera o Jira nem infere decisão a partir da Daily, da ordem ou de um teste aprovado.
 
 ## Pedidos e delegações
 

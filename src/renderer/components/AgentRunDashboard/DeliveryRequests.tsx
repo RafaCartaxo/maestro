@@ -1,3 +1,4 @@
+import { CentralBrief } from './CentralBrief';
 import { useEffect, useState } from 'react';
 import type { recentDeliveryRequests } from '../../../shared/deliveryFlow';
 import type { Theme } from '../../types';
@@ -97,6 +98,9 @@ export function DeliveryRequests({
 					</select>
 				)}
 			</div>
+			{groupId && (
+				<CentralBrief key={groupId} groupId={groupId} theme={theme} revision={revision} />
+			)}
 			{groupId && !current && (
 				<p role="status">
 					{result?.groupId !== groupId

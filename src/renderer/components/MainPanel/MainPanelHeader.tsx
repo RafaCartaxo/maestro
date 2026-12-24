@@ -1,3 +1,4 @@
+import { openUiSurface } from '../../utils/openUiSurface';
 import { useShallow } from 'zustand/react/shallow';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 // Menu + Command are rc-only: the narrow-viewport sidebar opener and the Quick
@@ -1015,6 +1016,17 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 						</div>
 					)}
 
+				{!isWebDesktop() && (
+					<button
+						type="button"
+						onClick={() => openUiSurface('central')}
+						title="Entregas e Execuções do grupo atual"
+						className="shrink-0 rounded-md border px-2 py-1 text-xs font-semibold hover:bg-white/10"
+						style={{ color: theme.colors.accent, borderColor: theme.colors.border }}
+					>
+						Central
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={() => getModalActions().setAgentRunDashboardOpen(true)}

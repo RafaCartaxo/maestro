@@ -19,6 +19,8 @@ describe('AgentRun Preload API', () => {
 		mockInvoke.mockResolvedValue([]);
 		expect(await createAgentRunApi().deliveries('g')).toEqual([]);
 		expect(mockInvoke).toHaveBeenCalledWith('agentRun:deliveries', 'g');
+		await createAgentRunApi().centralSummary('g');
+		expect(mockInvoke).toHaveBeenCalledWith('agentRun:centralSummary', 'g');
 	});
 	it('lists agent runs through IPC with filters', async () => {
 		mockInvoke.mockResolvedValue({ success: true, runs: [] });

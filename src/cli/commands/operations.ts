@@ -1,3 +1,4 @@
+import { centralSummary } from '../services/central-summary';
 import { readFileSync, statSync, lstatSync, writeFileSync, existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
@@ -549,9 +550,29 @@ export async function operations(options: {
 	if (options.context && options.serve) throw Error('Use --context sem --serve.');
 	const first = await operationsSnapshot(path, options.context);
 	if (!options.serve) {
-		console.log(
-			output(options.context ? first.projects[0].context : publicSnapshot(first), !options.json)
-		);
+		if (!options.context) {
+			console.log(output(publicSnapshot(first), !options.json));
+			return;
+		}
+		const context = first.projects[0].context;
+		const board = path ? await centralSummary(path, options.context) : undefined;
+		// Only the local desktop receives Daily comments and scenario details.
+		const summary = board?.summary;
+		const safeBoard = summary
+			? {
+					status: board.status,
+					summary: {
+						...summary,
+						cards: summary.cards.map(({ id, status, order, dependencies }) => ({
+							id,
+							status,
+							order,
+							dependencies,
+						})),
+					},
+				}
+			: board;
+		console.log(output({ ...context, board: safeBoard }, !options.json));
 		return;
 	}
 	const endpoint = options.endpoint && resolveCliPath(options.endpoint);

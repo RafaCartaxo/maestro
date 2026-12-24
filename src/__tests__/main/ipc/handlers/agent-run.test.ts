@@ -47,7 +47,7 @@ describe('AgentRun IPC handlers', () => {
 	});
 
 	it('restricts delivery reads to the desktop and the requested group', () => {
-		const sender = {};
+		const sender = { mainFrame: {} };
 		const link = {
 			groupId: 'g',
 			tabId: 'a',
@@ -75,6 +75,12 @@ describe('AgentRun IPC handlers', () => {
 					],
 				},
 			],
+		});
+		const brief = registeredHandlers.get('agentRun:centralSummary')!;
+		expect(() => brief({ sender: {}, senderFrame: sender.mainFrame }, 'g')).toThrow();
+		expect(() => brief({ sender, senderFrame: {} }, 'g')).toThrow();
+		expect(brief({ sender, senderFrame: sender.mainFrame }, 'unknown')).toEqual({
+			status: 'missing',
 		});
 		const handler = registeredHandlers.get('agentRun:deliveries')!;
 		expect(() => handler({ sender: {} }, 'g')).toThrow();
