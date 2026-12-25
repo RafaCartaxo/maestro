@@ -162,8 +162,9 @@ describe('dispatch callback service', () => {
 	it('scopes the history fallback to the dispatched tab on timeout (#2220)', async () => {
 		disposeDispatchCallbacks();
 		const getTargetOutput = vi.fn(async () => undefined);
-		initDispatchCallbacks({ enqueue, getTargetOutput });
-		armOne();
+		const onTimeout = vi.fn();
+		initDispatchCallbacks({ enqueue, getTargetOutput, onTimeout });
+		const entry = armOne();
 		getDispatchCallbackRegistry()!.noteSpawn(KEY);
 		await vi.advanceTimersByTimeAsync(61_000);
 		getDispatchCallbackRegistry()!.sweepExpired();
@@ -172,7 +173,10 @@ describe('dispatch callback service', () => {
 			tabId: 'tab-1',
 			autoRun: false,
 		});
+		expect(onTimeout).toHaveBeenCalledExactlyOnceWith(entry);
 		expect(enqueue.mock.calls[0][1]).toContain('Status: timeout');
+		expect(enqueue.mock.calls[0][1]).toContain('may still be running');
+		expect(enqueue.mock.calls[0][1]).not.toContain('has finished.');
 	});
 
 	it('still delivers when reading the target output throws', async () => {

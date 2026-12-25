@@ -363,7 +363,9 @@ describe('AgentRunDashboardModal', () => {
 				},
 				{
 					origin: { ...step, status: 'unknown', attempts: 0, attemptRuns: [] },
-					tasks: [{ ...step, agentId: 'one', tabId: 'b', messageId: 'child' }],
+					tasks: [
+						{ ...step, agentId: 'one', tabId: 'b', messageId: 'child', callbackTimedOutAt: 42 },
+					],
 					at: 1,
 					next: 'Preservar o cancelamento.',
 				},
@@ -415,6 +417,7 @@ describe('AgentRunDashboardModal', () => {
 			fireEvent.change(picker, { target: { value: picker.options[2].value } });
 			fireEvent.click(screen.getByText('Ver execuções do pedido'));
 			expect(screen.getByText('Pedido parent')).toBeInTheDocument();
+			expect(screen.getByText(/Prazo de retorno esgotado em/)).toBeInTheDocument();
 			expect(screen.getByText('Dependências da referência histórica · TEST-3')).toBeInTheDocument();
 			expect(screen.getByText(/completed/)).toBeInTheDocument();
 			expect(screen.getAllByText(/^reply-/)).toHaveLength(13);

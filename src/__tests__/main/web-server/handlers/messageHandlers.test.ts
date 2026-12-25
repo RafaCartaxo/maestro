@@ -3121,6 +3121,8 @@ describe('WebSocketMessageHandler', () => {
 				sessionId: 'session-1',
 				prompt: 'go',
 				notifyOnComplete: 'caller-1',
+				fromSessionId: 'caller-1',
+				fromTabId: 'caller-tab',
 			});
 
 			await vi.waitFor(() => {
@@ -3128,6 +3130,9 @@ describe('WebSocketMessageHandler', () => {
 				expect(response.type).toBe('new_ai_tab_with_prompt_result');
 				expect(response.success).toBe(true);
 				expect(response.callbackId).toBeTruthy();
+				expect(callbacks.noteAgentDelegation).toHaveBeenCalledWith(
+					expect.objectContaining({ callbackId: response.callbackId })
+				);
 			});
 			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-mock-123')).toBe(true);
 		});
@@ -3140,12 +3145,17 @@ describe('WebSocketMessageHandler', () => {
 				inputMode: 'ai',
 				tabId: 'tab-7',
 				notifyOnComplete: 'caller-1',
+				fromSessionId: 'caller-1',
+				fromTabId: 'caller-tab',
 			});
 
 			await vi.waitFor(() => {
 				const response = lastSend();
 				expect(response.type).toBe('command_result');
 				expect(response.callbackId).toBeTruthy();
+				expect(callbacks.noteAgentDelegation).toHaveBeenCalledWith(
+					expect.objectContaining({ callbackId: response.callbackId })
+				);
 			});
 			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-7')).toBe(true);
 		});
@@ -3243,12 +3253,17 @@ describe('WebSocketMessageHandler', () => {
 				inputMode: 'ai',
 				tabId: 'tab-9',
 				notifyOnComplete: 'caller-1',
+				fromSessionId: 'caller-1',
+				fromTabId: 'caller-tab',
 			});
 
 			await vi.waitFor(() => {
 				const response = lastSend();
 				expect(response.type).toBe('enqueue_command_result');
 				expect(response.callbackId).toBeTruthy();
+				expect(callbacks.noteAgentDelegation).toHaveBeenCalledWith(
+					expect.objectContaining({ callbackId: response.callbackId })
+				);
 			});
 			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-9')).toBe(true);
 		});

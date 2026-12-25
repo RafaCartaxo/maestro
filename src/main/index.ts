@@ -1177,6 +1177,16 @@ app
 		// delivered as a real turn in the caller's live tab via the renderer's
 		// execution queue, not as a fresh headless process.
 		initDispatchCallbacks({
+			onTimeout: (entry) =>
+				webServer?.reportDelegation({
+					kind: 'dispatch',
+					fromSessionId: entry.callerAgentId,
+					targetSessionId: entry.targetAgentId,
+					targetTabId: entry.targetTabId,
+					callbackId: entry.callbackId,
+					callbackTimedOutAt: Date.now(),
+					prompt: '',
+				}),
 			enqueue: async (agentId, prompt, tabId) => {
 				const server = webServer;
 				if (!server) return { success: false, error: 'Desktop web server unavailable' };

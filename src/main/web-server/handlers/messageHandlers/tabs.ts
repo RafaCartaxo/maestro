@@ -1004,6 +1004,7 @@ export function handleNewAITabWithPrompt(
 			});
 			if (result.success && result.tabId) {
 				noteDispatchDelegation(ctx, message, {
+					...(callbackId && { callbackId: callbackId }),
 					targetSessionId: sessionId,
 					targetTabId: result.tabId,
 					prompt,

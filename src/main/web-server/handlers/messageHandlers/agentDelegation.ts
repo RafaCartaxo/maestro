@@ -18,6 +18,7 @@ export interface DeliveredDispatch {
 	targetSessionId: string;
 	targetTabId?: string;
 	targetMessageId?: string;
+	callbackId?: string;
 	prompt: string;
 	newTab?: boolean;
 	queued?: boolean;

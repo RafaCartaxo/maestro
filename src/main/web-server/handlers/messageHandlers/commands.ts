@@ -195,6 +195,7 @@ export function handleSendCommand(
 					);
 				} else if (isAiMode) {
 					noteDispatchDelegation(ctx, message, {
+						...(sendCallbackId && { callbackId: sendCallbackId }),
 						targetSessionId: sessionId,
 						targetTabId: delivered?.tabId ?? resolvedTabId,
 						...(delivered && { targetMessageId: delivered.messageId }),

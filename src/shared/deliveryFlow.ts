@@ -33,6 +33,8 @@ export interface DeliveryLink {
 	targetTabId: string;
 	targetMessageId?: string;
 	queued: boolean;
+	callbackId?: string;
+	callbackTimedOutAt?: number;
 	eventId: string;
 	originInferred?: boolean;
 }
@@ -140,6 +142,7 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 		);
 		return {
 			sentAt: link?.sentAt,
+			callbackTimedOutAt: link?.callbackTimedOutAt,
 			queuedAt: link?.queued ? link.sentAt : undefined,
 			queueWaitMs:
 				link?.queued && list.length ? Math.max(0, list[0].createdAt - link.sentAt) : undefined,
@@ -277,6 +280,14 @@ export function deliveryFlow(members: DeliveryMember[], runs: AgentRun[], now: n
 				next = 'Preservar o cancelamento. Aguardar nova decisão.';
 			else if (steps.some((t) => t.status === 'quota' || t.status === 'queued'))
 				next = 'Conferir a fila existente. Não reenviar.';
+			else if (
+				r.tasks.some(
+					(t) =>
+						t.callbackTimedOutAt !== undefined &&
+						['unknown', 'running', 'waiting', 'fixing'].includes(t.status)
+				)
+			)
+				next = 'Prazo de retorno esgotado. Conferir a aba e a execução antes de reenviar.';
 			else if (steps.some((t) => t.identity !== 'confirmed'))
 				next = 'Vínculo incerto. Conferir os identificadores. Não reenviar.';
 			else if (steps.some((t) => t.status === 'failed' || t.checksFailed))

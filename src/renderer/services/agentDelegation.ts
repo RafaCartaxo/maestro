@@ -99,6 +99,22 @@ export function recordAgentDelegation(
 	const caller = sessions.find((s) => s.id === notice.fromSessionId);
 	const target = sessions.find((s) => s.id === notice.targetSessionId);
 	if (!caller || !target) return null;
+	if (notice.callbackTimedOutAt !== undefined) {
+		if (!notice.callbackId || !caller.groupId || caller.groupId !== target.groupId) return null;
+		updateSessionWith(caller.id, (s) => ({
+			...s,
+			deliveryLinks: s.deliveryLinks?.map((link) =>
+				link.groupId === s.groupId &&
+				link.callbackId === notice.callbackId &&
+				link.targetId === target.id &&
+				link.targetTabId === notice.targetTabId &&
+				link.callbackTimedOutAt === undefined
+					? { ...link, callbackTimedOutAt: notice.callbackTimedOutAt }
+					: link
+			),
+		}));
+		return null;
+	}
 	// Keep only the receipt's origin flag on the target, never the caller's
 	// prompt or identity. A caller tab can close before the target exits.
 	if (notice.kind === 'dispatch' && notice.targetTabId && notice.targetMessageId) {
@@ -159,6 +175,7 @@ export function recordAgentDelegation(
 					targetMessageId: notice.targetMessageId,
 					queued: !!notice.queued,
 					eventId: entry.id,
+					...(notice.callbackId && { callbackId: notice.callbackId }),
 					...(!notice.fromMessageId && { originInferred: true }),
 				};
 				const previous = caller.deliveryLinks ?? [];
