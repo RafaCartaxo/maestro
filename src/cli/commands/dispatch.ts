@@ -195,10 +195,6 @@ class DispatchRefusedError extends Error {
 	}
 }
 
-function emitErrorJson(error: string, code: string): void {
-	console.log(JSON.stringify({ success: false, error, code }, null, 2));
-}
-
 /**
  * Map a thrown dispatch/enqueue error to the stable DispatchResponse error
  * codes downstream consumers (Maestro-Discord, Cue) rely on. Shared by the
@@ -210,7 +206,7 @@ function emitErrorJson(error: string, code: string): void {
  * build that ignores `notifyOnComplete`, or an arming path that silently did
  * nothing. Reporting success here would leave the caller waiting forever for a
  * wake-up that nobody armed, so fail loudly with a dedicated code and hand back
- * the tab id so the caller can still poll or re-dispatch.
+ * the tab id so the caller can inspect the existing work without resending.
  */
 function callbackNotArmedResponse(agentId: string, tabId: string | null): DispatchResponse {
 	return {
@@ -637,7 +633,24 @@ export async function dispatch(
 	const result = await runDispatch(agentIdArg, message, options);
 
 	if (!result.success) {
-		emitErrorJson(result.error ?? 'Unknown error', result.code ?? 'UNKNOWN');
+		console.log(
+			JSON.stringify(
+				{
+					success: false,
+					error: result.error ?? 'Unknown error',
+					code: result.code ?? 'UNKNOWN',
+					...(result.code === 'CALLBACK_NOT_ARMED' && {
+						agentId: result.agentId,
+						tabId: result.tabId,
+						sessionId: result.sessionId,
+						dispatched: true,
+						next: 'Check the existing tab or queue. Do not resend the prompt.',
+					}),
+				},
+				null,
+				2
+			)
+		);
 		process.exit(1);
 		return;
 	}
@@ -652,7 +665,11 @@ export async function dispatch(
 				...(result.queued !== undefined ? { queued: result.queued } : {}),
 				...(result.queuePosition !== undefined ? { queuePosition: result.queuePosition } : {}),
 				...(result.itemId ? { itemId: result.itemId } : {}),
-				...(result.callbackId ? { callbackId: result.callbackId } : {}),
+				...(result.callbackId && {
+					callbackId: result.callbackId,
+					...(options.callbackTab && { callbackTab: options.callbackTab }),
+					next: 'Continue independent work or end this turn. Wait for the callback without polling or resending. If it times out, check the existing task first.',
+				}),
 				...(result.notifyOnComplete ? { notifyOnComplete: result.notifyOnComplete } : {}),
 				...(result.runId ? { runId: result.runId, cwd: result.cwd } : {}),
 			},

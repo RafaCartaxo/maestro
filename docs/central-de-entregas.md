@@ -46,6 +46,8 @@ maestro-cli operations --board "$CENTRAL_BOARD" --context id-do-grupo --json
 
 No desktop, a lista de pedidos e a ficha do grupo se atualizam de forma independente, 15 segundos após cada leitura. Para novas delegações no mesmo grupo com `--notify-on-complete`, a Central mostra quando o prazo de retorno expirou. A CLI expõe o instante em `requests[].tasks[].callbackTimedOutAt` (milissegundos desde a época Unix). O aviso depende do vínculo registrado e da janela de origem disponível no vencimento. Não há reconstrução de avisos antigos.
 
+Ao delegar dentro do grupo, use `--notify-on-complete <agente-de-origem> --callback-tab <aba-de-origem>`. Com `callbackId` confirmado, siga com trabalho independente ou encerre o turno. O retorno chega à aba indicada. Evite consultar a transcrição em sequência. Se receber `CALLBACK_NOT_ARMED` com `dispatched: true`, a mensagem já foi entregue. Verifique a fila ou a aba de destino indicada por `tabId`.
+
 O prazo limita a espera pelo retorno. A tarefa pode continuar executando. A Central mantém o aviso junto ao resultado posterior sem criar outra tentativa. Se o resultado ainda for desconhecido, confira `maestro-cli session show <aba>` e os artefatos antes de decidir sobre uma nova execução.
 
 Com `maestro-cli operations --serve`, a Central observa os grupos com agentes sem exigir um plano inicial. Use `maestro-cli operations --context <grupo> --json` para ler um grupo. Esse modo é somente leitura e não descobre planos externos. Quando houver um painel configurado, conserve `--board <arquivo>` para incluir decisões, pausas, provas e aceite da fonte oficial. A atividade observada nunca substitui esses registros.

@@ -260,7 +260,7 @@ maestro-cli dispatch <reviewer-agent> "review the diff on feat/x" \
 	--notify-on-complete <orchestrator-agent>
 ```
 
-The response echoes the armed callback:
+The receipt includes the callback ID and, when specified, the caller's `callbackTab`. The destination remains `tabId`. On `CALLBACK_NOT_ARMED`, `dispatched: true` means the prompt was accepted. Inspect the returned destination or queue before considering another send.
 
 ```json
 {
@@ -269,7 +269,8 @@ The response echoes the armed callback:
 	"sessionId": "tab-xyz",
 	"tabId": "tab-xyz",
 	"callbackId": "cb_01j...",
-	"notifyOnComplete": "orchestrator-..."
+	"notifyOnComplete": "orchestrator-...",
+	"next": "Continue independent work or end this turn. Wait for the callback without polling or resending. If it times out, check the existing task first."
 }
 ```
 
