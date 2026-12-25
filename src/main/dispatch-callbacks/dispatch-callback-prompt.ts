@@ -102,7 +102,12 @@ export function buildDispatchVariables(input: RenderCallbackPromptInput): Record
 export function renderCallbackPrompt(input: RenderCallbackPromptInput): string {
 	const template = input.fire.entry.callbackPrompt?.trim()
 		? input.fire.entry.callbackPrompt
-		: DEFAULT_CALLBACK_PROMPT;
+		: input.fire.status === 'timeout'
+			? DEFAULT_CALLBACK_PROMPT.replace(
+					'has finished.',
+					'reached the callback deadline. The task may still be running. Check the target tab and existing results before retrying.'
+				)
+			: DEFAULT_CALLBACK_PROMPT;
 	const vars = buildDispatchVariables(input);
 	return template.replace(/\{\{(DISPATCH_[A-Z_]+)\}\}/g, (match, name: string) =>
 		name in vars ? vars[name] : match

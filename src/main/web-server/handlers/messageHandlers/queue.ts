@@ -110,6 +110,7 @@ export function handleEnqueueCommand(
 			});
 			if (result.success && clientInputMode !== 'terminal') {
 				noteDispatchDelegation(ctx, message, {
+					...(enqueueCallbackId && { callbackId: enqueueCallbackId }),
 					targetSessionId: sessionId,
 					targetTabId: result.tabId ?? requestedTabId,
 					...(result.itemId && { targetMessageId: result.itemId }),

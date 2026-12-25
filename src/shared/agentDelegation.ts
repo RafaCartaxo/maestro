@@ -169,6 +169,8 @@ export interface AgentDelegationNotice {
 	/** The tab it landed in, when known (a `--new-tab`, a named `--tab`, a queue). */
 	targetTabId?: string;
 	targetMessageId?: string;
+	callbackId?: string;
+	callbackTimedOutAt?: number;
 	/** What was handed over. The card shows a one-line subject of it. */
 	prompt: string;
 	/** The dispatch created a fresh tab on the target. */

@@ -14,7 +14,7 @@ vi.mock('../../../cli/services/storage', () => ({
 	readSettingValue: vi.fn(() => undefined),
 }));
 
-import { runDispatch } from '../../../cli/commands/dispatch';
+import { dispatch, runDispatch } from '../../../cli/commands/dispatch';
 import { withMaestroClient } from '../../../cli/services/maestro-client';
 import { resolveAgentId } from '../../../cli/services/storage';
 
@@ -154,6 +154,54 @@ describe('dispatch --notify-on-complete', () => {
 			expect(captured[0].notifyOnComplete).toBe('caller');
 			expect(result.callbackId).toBe('cb_9');
 			expect(result.notifyOnComplete).toBe('caller');
+		});
+
+		it('guides the caller to wait for the acknowledged callback on its own tab', async () => {
+			const calls = mockSend({ tabId: 'new-tab', callbackId: 'cb_7' });
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			try {
+				await dispatch('target', 'go', {
+					newTab: true,
+					notifyOnComplete: 'caller',
+					callbackTab: 'source',
+				});
+				expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+					success: true,
+					tabId: 'new-tab',
+					callbackTab: 'source',
+					callbackId: 'cb_7',
+					next: expect.stringContaining('without polling'),
+				});
+				expect(calls).toHaveLength(1);
+			} finally {
+				log.mockRestore();
+			}
+		});
+
+		it('prints the destination even when the prompt landed without a callback', async () => {
+			const calls = mockSend({ success: true, tabId: 'existing' });
+			const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+			const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+				throw new Error('exit');
+			});
+			try {
+				await expect(
+					dispatch('target', 'go', { tab: 'existing', queue: true, notifyOnComplete: 'caller' })
+				).rejects.toThrow('exit');
+				expect(exit).toHaveBeenCalledWith(1);
+				expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+					success: false,
+					code: 'CALLBACK_NOT_ARMED',
+					dispatched: true,
+					agentId: 'target',
+					tabId: 'existing',
+					next: expect.stringContaining('Do not resend'),
+				});
+				expect(calls).toHaveLength(1);
+			} finally {
+				exit.mockRestore();
+				log.mockRestore();
+			}
 		});
 
 		it('fails with CALLBACK_NOT_ARMED when the desktop acks without a callbackId', async () => {

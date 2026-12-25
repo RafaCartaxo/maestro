@@ -120,8 +120,24 @@ describe('recordAgentDelegation / settleAgentDelegation', () => {
 		receiver.aiTabs = [createMockAITab({ id: 'destination', logs: [{ ...message, id: 'reply' }] })];
 		useSessionStore.setState({ sessions: [caller, receiver] } as never);
 		recordAgentDelegation(
-			notice({ targetTabId: 'destination', targetMessageId: 'reply', fromMessageId: 'request' })
+			notice({
+				targetTabId: 'destination',
+				targetMessageId: 'reply',
+				fromMessageId: 'request',
+				callbackId: 'cb',
+			})
 		);
+		const links = () =>
+			useSessionStore.getState().sessions.find((s) => s.id === caller.id)?.deliveryLinks;
+		recordAgentDelegation(
+			notice({ targetTabId: 'destination', callbackId: 'other', callbackTimedOutAt: 42 })
+		);
+		expect(links()?.[0].callbackTimedOutAt).toBeUndefined();
+		recordAgentDelegation(
+			notice({ targetTabId: 'destination', callbackId: 'cb', callbackTimedOutAt: 43 })
+		);
+		expect(links()).toMatchObject([{ callbackTimedOutAt: 43 }]);
+		expect(logsOf('maestro', 'caller-tab')).toHaveLength(2);
 		expect(logsOf(receiver.id, 'destination')[0].delegated).toBe(true);
 		expect(logsOf('maestro', 'caller-tab')[1].delegation).toMatchObject({
 			originMessageId: 'request',

@@ -35,6 +35,43 @@ const run: AgentRun = {
 };
 
 describe('delivery continuity', () => {
+	it('keeps the timeout separate from a later result without exposing the callback id', () => {
+		const lead = {
+			...members[0],
+			deliveryLinks: [
+				{
+					groupId: 'g',
+					tabId: 'a',
+					messageId: 'm',
+					at: 10,
+					sentAt: 20,
+					targetId: 'qa',
+					targetTabId: 'b',
+					targetMessageId: 'task',
+					queued: false,
+					eventId: 'd',
+					callbackId: 'private-callback',
+					callbackTimedOutAt: 30,
+				},
+			],
+		};
+		const read = (status: AgentRun['status']) =>
+			recentDeliveryRequests(
+				[lead, members[1]],
+				'g',
+				[{ ...run, status, checks: [], updatedAt: 40 }],
+				50
+			)[0];
+		expect(read('running').next).toContain('Prazo de retorno');
+		const done = read('completed');
+		expect(done.tasks[0]).toMatchObject({
+			callbackTimedOutAt: 30,
+			status: 'completed',
+			attempts: 1,
+		});
+		expect(done.next).not.toContain('Prazo de retorno');
+		expect(JSON.stringify(done)).not.toContain('private-callback');
+	});
 	it('does not offer inferred text and time matches as verified attempts', () => {
 		const [request] = recentDeliveryRequests(members, 'g', [run], 100);
 		expect(request.tasks[0]).toMatchObject({ identity: 'inferred', attempts: 1, attemptRuns: [] });

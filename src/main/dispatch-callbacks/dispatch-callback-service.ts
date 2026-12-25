@@ -50,6 +50,7 @@ export function selectDispatchTargetOutput(
 }
 
 export interface DispatchCallbackServiceDeps {
+	onTimeout?: (entry: DispatchCallbackFire['entry']) => void;
 	/**
 	 * Enqueue a prompt into a caller agent's tab. Resolves the same shape the
 	 * web server's enqueueCommand callback does.
@@ -97,6 +98,7 @@ export function initDispatchCallbacks(deps: DispatchCallbackServiceDeps): Dispat
 		autoRunRunningSince: (agentId) => tracker.getRunningSince(agentId),
 		onFire: (fire) => {
 			void deliverCallback(fire, deps);
+			if (fire.status === 'timeout') deps.onTimeout?.(fire.entry);
 		},
 		logger: deps.logger
 			? {

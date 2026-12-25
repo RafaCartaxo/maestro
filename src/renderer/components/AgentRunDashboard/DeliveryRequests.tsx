@@ -1,10 +1,12 @@
 import { CentralBrief } from './CentralBrief';
-import { useEffect, useState } from 'react';
-import type { recentDeliveryRequests } from '../../../shared/deliveryFlow';
+import { useState } from 'react';
+import { useCentralRead } from './useCentralRead';
 import type { Theme } from '../../types';
 import { useSessionStore } from '../../stores/sessionStore';
 import { formatTime } from './dashboardHelpers';
 import { Pill, ToolbarButton } from './dashboardPrimitives';
+
+const readRequests = (id: string) => window.maestro.agentRun.deliveries(id);
 
 export function DeliveryRequests({
 	theme,
@@ -23,29 +25,9 @@ export function DeliveryRequests({
 	);
 	const [choice, setChoice] = useState('');
 	const groupId = groups.find((g) => g.id === (choice || active))?.id;
-	const [result, setResult] = useState<{
-		groupId: string;
-		requests?: ReturnType<typeof recentDeliveryRequests>;
-	}>();
+	const result = useCentralRead(groupId, revision, readRequests);
 	const [selected, setSelected] = useState('');
-	useEffect(() => {
-		let stale = false;
-		setResult(undefined);
-		if (groupId) {
-			window.maestro.agentRun
-				.deliveries(groupId)
-				.then((requests) => {
-					if (!stale) setResult({ groupId, requests });
-				})
-				.catch(() => {
-					if (!stale) setResult({ groupId });
-				});
-		}
-		return () => {
-			stale = true;
-		};
-	}, [groupId, revision]);
-	const requests = result?.groupId === groupId ? result?.requests : undefined;
+	const requests = result?.data;
 	const options = requests?.map((request) => ({
 		request,
 		key: JSON.stringify([
@@ -138,6 +120,9 @@ export function DeliveryRequests({
 									{i ? 'Destino' : 'Origem'} · {step.agent}
 								</strong>
 								<Pill theme={theme}>{step.status}</Pill>
+								{step.callbackTimedOutAt !== undefined && (
+									<span>Prazo de retorno esgotado em {formatTime(step.callbackTimedOutAt)}</span>
+								)}
 								{step.tabRetryStopped && <span>Retomada cancelada</span>}
 							</div>
 							<p>

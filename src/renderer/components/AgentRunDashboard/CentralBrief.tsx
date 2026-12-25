@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Theme } from '../../types';
 import { useSessionStore } from '../../stores/sessionStore';
 import { DetailLine, Pill } from './dashboardPrimitives';
 import { formatTime } from './dashboardHelpers';
+import { useCentralRead } from './useCentralRead';
 
-type Snapshot = Awaited<ReturnType<typeof window.maestro.agentRun.centralSummary>>;
+const readSummary = (id: string) => window.maestro.agentRun.centralSummary(id);
 
 export function CentralBrief({
 	theme,
@@ -15,41 +16,16 @@ export function CentralBrief({
 	groupId: string;
 	revision: number;
 }) {
-	const [snapshot, setSnapshot] = useState<Snapshot>();
+	const result = useCentralRead(groupId, revision, readSummary);
+	const snapshot =
+		result?.data ?? (result ? { status: 'unavailable' as const, summary: undefined } : undefined);
 	const [search, setSearch] = useState('');
 	const [selected, setSelected] = useState('');
 	const busy = useSessionStore(
 		(s) => s.sessions.filter((a) => a.groupId === groupId && a.state === 'busy').length
 	);
-	const [now, setNow] = useState(Date.now);
+	const now = Date.now();
 	const [filter, setFilter] = useState('Todos');
-	const reading = useRef<Promise<void>>();
-	useEffect(() => {
-		let stale = false;
-		let timer: ReturnType<typeof setTimeout>;
-		const load = async () => {
-			// A manual refresh may arrive while a previous read is still in flight.
-			await reading.current;
-			if (stale) return;
-			try {
-				const response = await window.maestro.agentRun.centralSummary(groupId);
-				if (!stale) setSnapshot(response);
-			} catch {
-				if (!stale) setSnapshot({ status: 'unavailable' });
-			}
-			if (!stale) {
-				setNow(Date.now());
-				timer = setTimeout(() => {
-					reading.current = load();
-				}, 15000);
-			}
-		};
-		reading.current = load();
-		return () => {
-			stale = true;
-			clearTimeout(timer);
-		};
-	}, [groupId, revision]);
 	const b = snapshot?.summary;
 	const all = b?.cards ?? [];
 	const filters = [

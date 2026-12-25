@@ -683,6 +683,10 @@ export class WebServer {
 		this.callbackRegistry.setConsultAgentCallback(callback);
 	}
 
+	reportDelegation(notice: Parameters<NoteAgentDelegationCallback>[0]): void {
+		this.callbackRegistry.noteAgentDelegation(notice);
+	}
+
 	setNoteAgentDelegationCallback(callback: NoteAgentDelegationCallback): void {
 		this.callbackRegistry.setNoteAgentDelegationCallback(callback);
 	}
@@ -1318,7 +1322,7 @@ export class WebServer {
 			consultAgent: async (params: ConsultAgentParams): Promise<ConsultAgentResult> =>
 				this.callbackRegistry.consultAgent(params),
 			noteAgentDelegation: (notice: Parameters<NoteAgentDelegationCallback>[0]) =>
-				this.callbackRegistry.noteAgentDelegation(notice),
+				this.reportDelegation(notice),
 			enqueueCommand: async (
 				sessionId: string,
 				command: string,
