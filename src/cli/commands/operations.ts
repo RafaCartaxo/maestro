@@ -554,7 +554,7 @@ export async function operations(options: {
 			console.log(output(publicSnapshot(first), !options.json));
 			return;
 		}
-		const context = first.projects[0].context;
+		const { context, manualNext } = first.projects[0];
 		const board = path ? await centralSummary(path, options.context) : undefined;
 		// Only the local desktop receives Daily comments and scenario details.
 		const summary = board?.summary;
@@ -572,7 +572,7 @@ export async function operations(options: {
 					},
 				}
 			: board;
-		console.log(output({ ...context, board: safeBoard }, !options.json));
+		console.log(output({ ...context, manualNext, board: safeBoard }, !options.json));
 		return;
 	}
 	const endpoint = options.endpoint && resolveCliPath(options.endpoint);

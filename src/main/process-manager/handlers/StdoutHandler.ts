@@ -1,3 +1,4 @@
+import { rememberConversationResult } from './conversationResult';
 // src/main/process-manager/handlers/StdoutHandler.ts
 
 import { EventEmitter } from 'events';
@@ -814,6 +815,8 @@ export class StdoutHandler {
 				});
 			}
 		}
+
+		rememberConversationResult(managedProcess, event);
 
 		// Codex can emit multiple agent_message results in a single turn:
 		// an interim "I'm checking..." message and then the final answer.
