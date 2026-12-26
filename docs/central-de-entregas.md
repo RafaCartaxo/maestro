@@ -8,6 +8,8 @@ No desktop local, clique em **Central** no cabeçalho para abrir Entregas no gru
 
 A CLI abre a mesma janela e consulta os dados sem abrir a interface.
 
+Os exemplos usam `maestro-cli`. No RPM e no DEB, o comando é `node /opt/Maestro/resources/maestro-cli.js`.
+
 ```bash
 maestro-cli open central
 maestro-cli open central --tab executions
@@ -30,7 +32,7 @@ maestro-cli operations --board "$CENTRAL_BOARD" --context id-do-grupo --json
 ```
 
 - O desktop aceita uma ficha direta ou uma referência `{ "groupId": "grupo", "source": "grupo.json" }` a um arquivo irmão, sem referências encadeadas. Use arquivos JSON regulares sem links simbólicos, de até 8 MB para o índice e a fonte, e até 2 MB para a prova. Configure somente um índice confiável. O renderer solicita um grupo local com agentes e recebe campos selecionados. Caminhos de prova, documentos, evidências e histórico bruto ficam fora dessa projeção.
-- `delivery.id` identifica uma atualização. `batch`, `task` e `attempt` identificam o trabalho dentro do grupo. A revisão declarada participa da comparação da prova. `next` é a orientação da ficha. A recomendação calculada em `context.next` pode alertar sobre atividade ou prova ausente. O contador de agentes ocupados acompanha o grupo inteiro.
+- `delivery.id` identifica uma atualização. `batch`, `task` e `attempt` identificam o trabalho dentro do grupo. A revisão declarada participa da comparação da prova. `next` é a orientação da ficha. A recomendação calculada em `context.next` pode alertar sobre atividade ou prova ausente. Nesse caso, `context.manualNext` conserva a orientação da ficha. O contador de agentes ocupados acompanha o grupo inteiro.
 - A extensão opcional `observacaoPrumo` fornece `quando`, `validaAte` e `renovar`. A validade depende de `validaAte` em ISO 8601. Em `fontes`, `rodada.id` e `rodada.estado` identificam o painel. As chaves literais `painel.head` e `git.head` indicam a revisão da rodada e o Git observado. A comparação aceita abreviações por prefixo a partir de sete caracteres hexadecimais. `cli` e `cli.aviso` são indícios independentes. Nenhum deles comprova aceite.
 - `observacaoPrumo.fontes.central` aceita `versao: 1`, `demanda`, `dia`, `dailyDisponivel`, `referencia` e `cartoes`. A lateral mostra até 500 cartões com `id`, `titulo`, `jira`, `ordem`, `grupo`, `motivo`, `dependeDe`, `comentario` e `cenarios`. O campo `dia` usa AAAA-MM-DD. A ordem, o motivo e as dependências vêm da referência histórica e não determinam prioridade ou bloqueio atual. Cada comentário tem `estado` e `texto`. Cada cenário também tem `id`. Limites por cartão de 100 cenários e 100 dependências. Campos de texto são limitados a 600 caracteres. Sem v1, as chaves `jira.*` fornecem somente identificadores, pois os valores podem ser assinaturas de cache.
 - Os filtros **Todos**, **Prioridades** (ordem histórica), **Conferir** (alerta) e **Sem comentário** (sem comentário geral do cartão) mostram os totais antes da busca. Se a Daily estiver indisponível, os dois últimos ficam desativados. Busque por cartão, título, estado, cenário ou dependência. O aviso de divergência sinaliza Jira concluído com comentário pendente, bloqueado ou reprovado no cartão ou cenário. O alerta não muda o estado do cartão. Sem comentário, não se presume reprovação. Com `dailyDisponivel: false`, os comentários e cenários são ignorados. Confira a data e o pacote antes de decidir. A Central não altera o Jira nem infere decisão a partir da Daily, da ordem ou de um teste aprovado.
@@ -121,9 +123,9 @@ Aceite humano, commit, push e integração registrados separadamente
 
 Quando autorizado, atualize o registro manual da central com o que mudou. Use o campo note para o resultado e a pendência, next para uma ação concreta, acceptance para como validar e reviewed para a data da revisão. A central lê o arquivo novamente a cada atualização. Ela não escreve nos projetos nem altera assinaturas do Cue.
 
-## Uso no checkout
+## Configurar o painel
 
-Compile a CLI com `node scripts/build-cli.mjs`. Use `node dist/cli/maestro-cli.js list groups --json` para localizar os grupos. Guarde a configuração privada em `.maestro/central.json`. Cada entrada descreve uma entrega. O histórico e os contadores abrangem o grupo inteiro. O documento é opcional e deve ser Markdown local de até 2 MB. Use caminhos absolutos, relativos à pasta de execução ou iniciados em `~/`.
+Use `maestro-cli list groups --json` para localizar os grupos. Guarde a configuração privada em `.maestro/central.json`. Cada entrada descreve uma entrega. O histórico e os contadores abrangem o grupo inteiro. O documento é opcional e deve ser Markdown local de até 2 MB. Use caminhos absolutos, relativos à pasta de execução ou iniciados em `~/`.
 
 ```json
 [
@@ -145,8 +147,8 @@ Compile a CLI com `node scripts/build-cli.mjs`. Use `node dist/cli/maestro-cli.j
 Para obter o mesmo retrato em JSON ou servir a interface, use uma das duas opções abaixo.
 
 ```bash
-node dist/cli/maestro-cli.js operations --board .maestro/central.json --json
-node dist/cli/maestro-cli.js operations --board .maestro/central.json --serve
+maestro-cli operations --board .maestro/central.json --json
+maestro-cli operations --board .maestro/central.json --serve
 ```
 
 O servidor escuta somente em 127.0.0.1 e imprime um endereço aleatório. Abra esse endereço com `open-browser <url> --agent <id> --background`. Mantenha a URL privada. Sem arquivo de endereço, cada inicialização gera um endereço novo. Encerre o processo para encerrar o serviço.
@@ -171,7 +173,7 @@ A CLI relê a fonte a cada consulta sem cache. O servidor mantém o cache de cin
 No procedimento de abertura de chat e no playbook, configure a mesma leitura. Troque o grupo e o arquivo pelos do projeto. O campo `context` de cada projeto no JSON completo contém a mesma decisão.
 
 ```bash
-node dist/cli/maestro-cli.js operations --board .maestro/central.json --context id-do-grupo --json
+maestro-cli operations --board .maestro/central.json --context id-do-grupo --json
 ```
 
 Confira `recordId`, `version`, tarefa, tentativa, revisão do checkout, fila, arquivos e efeitos já persistidos. Se o desktop estiver indisponível, a atividade é desconhecida. Uma aba ocupada pode estar em outra tarefa. Em espera de cota, verifique a tentativa na fila antes de qualquer intervenção. Nunca reenvie com base em inatividade. A Central não envia mensagens, inicia testes, aceita ou publica entregas.
@@ -208,8 +210,8 @@ O executor autorizado registra a troca de lote ou o resultado no próprio turno,
 ```
 
 ```bash
-node dist/cli/maestro-cli.js operations --board .maestro/projetos/navegacao.json --record .maestro/evento.json
-node dist/cli/maestro-cli.js operations --board .maestro/central.json --context id-do-grupo --json
+maestro-cli operations --board .maestro/projetos/navegacao.json --record .maestro/evento.json
+maestro-cli operations --board .maestro/central.json --context id-do-grupo --json
 ```
 
 Compare o ID e a versão devolvidos com a releitura. Cada evento tem ID único e hora em milissegundos Unix. O comando bloqueia a fonte durante a escrita, compara a versão da entrada, preserva as entradas anteriores em `previous` e troca o arquivo atomicamente. Uma versão antiga ou ID repetido exige releitura antes de decidir. A versão cobre a entrada, os metadados das evidências e o conteúdo do plano e da prova estruturada até 2 MB. Releia o contexto depois de gravar os resultados e antes de registrar a entrega. Confira separadamente o Git e os efeitos externos. O histórico privado cresce com os eventos. O painel expõe só os IDs anteriores em `records`.
@@ -233,7 +235,7 @@ A Central compara os cinco campos de identidade. Apenas `passed` indica compatib
 
 ## Serviço local e recuperação
 
-No Linux com systemd de usuário, execute `npm run build:cli` e depois `scripts/central.sh`. Para abrir em segundo plano use `CENTRAL_AGENT=id-do-agente scripts/central.sh --open`. Para outra Central, defina `CENTRAL_BOARD` e uma unidade `CENTRAL_UNIT` exclusiva. Com uma fonte somente para leitura, use `CENTRAL_ENDPOINT` para guardar o endereço em um arquivo privado do Maestro. O lançador verifica a página e os contextos em `data`. O processo sobrevive ao shell e reinicia em falhas enquanto a sessão do usuário estiver disponível.
+No Linux com systemd de usuário, execute `scripts/central.sh`. O lançador usa a CLI compilada no checkout e, na falta dela, a instalada em `/opt/Maestro`. Defina `CENTRAL_CLI` para escolher outra. Para abrir em segundo plano use `CENTRAL_AGENT=id-do-agente scripts/central.sh --open`. Para outra Central, defina `CENTRAL_BOARD` e uma unidade `CENTRAL_UNIT` exclusiva. Com uma fonte somente para leitura, use `CENTRAL_ENDPOINT` para guardar o endereço em um arquivo privado do Maestro. O lançador verifica a página e os contextos em `data`. O processo sobrevive ao shell e reinicia em falhas enquanto a sessão do usuário estiver disponível.
 
 O arquivo privado `<painel>.endpoint` guarda a porta e o caminho aleatório para a mesma Central. Não o publique nem registre seu conteúdo em logs. Sem `--endpoint`, a CLI mantém endereços efêmeros. A aba sinaliza falha na próxima consulta e volta a consultar o mesmo endereço quando o serviço retorna. Após encerrar a sessão, execute o lançador novamente. Para substituir uma unidade antiga, aguarde autorização para pará-la e execute o lançador com `--open`. Para porta ocupada ou rotação, confira o processo, pare apenas a unidade correta e mova o arquivo de endereço para um local privado antes da reabertura. Feche a aba antiga após conferir a nova. A CLI recusa endereço de outro painel.
 

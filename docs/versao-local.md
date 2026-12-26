@@ -15,6 +15,14 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 - A consulta OAuth oficial do Claude fornece a leitura de cotas e inventário de resets. A consulta automática do perfil Linux padrão continua restrita à leitura direta.
 - A contagem de uso do Claude incorpora o preço de cache de uma hora e mantém a atualização progressiva de respostas repetidas no histórico.
 
+## Versão instalada e publicada
+
+- A edição vigente é a **1.0.6-5**, do commit `a7466e5e98`, publicada em [maestro-local-1.0.6-5](https://github.com/RafaCartaxo/maestro/releases/tag/maestro-local-1.0.6-5) para Linux x86_64 (RPM, DEB e AppImage). Mantenha uma única instalação por máquina.
+- No RPM e no DEB, o aplicativo fica em `/opt/Maestro`, com a CLI em `/opt/Maestro/resources/maestro-cli.js`. Use essa CLI em agentes, scripts e documentos. A CLI compilada em `dist/` serve só para desenvolver neste checkout.
+- Confira a instalação com `node /opt/Maestro/resources/maestro-cli.js version --json`. O campo `commitHash` deve corresponder à release.
+- Para o board privado, defina `CENTRAL_BOARD` no ambiente da sessão. No Linux com systemd, use um arquivo em `~/.config/environment.d/` e entre de novo na sessão. Veja a [Central de entregas](central-de-entregas.md#board-privado-no-desktop).
+- Desative a verificação de atualizações. Ela consulta o projeto original e pode substituir esta edição.
+
 ## Melhorias locais
 
 | Área                    | O que mudou                                                                                                                                                                   | Como conferir                                                                                          |
@@ -24,13 +32,15 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 | Claude Code             | A ocupação usa a última chamada válida do assistente principal. Ao abrir uma conversa antiga, o Maestro pode recuperar essa amostra do registro local.                        | Abra uma aba ociosa com histórico local e confira o anel de contexto e o ponto recuperado no Timeline. |
 | Barra de uso            | O cabeçalho mostra contexto e cotas da conta separadamente, com detalhes de tokens, atualização manual e indicação de leitura anterior.                                       | Abra os detalhes da barra e compare o contexto da conversa com as cotas de 5 horas e semanal.          |
 | Modelos e custo         | A interface usa o modelo reportado quando disponível. O custo do Codex pode ser estimado a partir das chamadas registradas e é identificado como estimativa.                  | Confira a identificação do modelo e o rótulo do custo no cabeçalho.                                    |
+| Retorno de conversas    | No Cue, `agent.completed` também reconhece o fim de uma conversa comum. Com `include_output_from: []`, o aviso funciona só como sinal, sem o texto da resposta.               | Habilite a assinatura e termine uma conversa do agente de origem. Confira um disparo em `cue list`.    |
+| Próxima ação            | Em `operations --context`, `manualNext` conserva a orientação da ficha quando `next` mostra um alerta calculado.                                                              | Compare os dois campos em um grupo com atividade em curso.                                             |
 | Instruções para agentes | O `AGENTS.md` cabe no limite de leitura informado pelo Codex e aponta para o guia completo em `CLAUDE.md`.                                                                    | Abra uma nova sessão Codex neste checkout.                                                             |
 
-## Acompanhamento do Auto Run no checkout
+## Acompanhamento do Auto Run
 
 No seletor de agentes, **Needs attention** reúne os agentes com Auto Run pausado por erro antes dos grupos Live e Idle. O selo **Auto paused** mantém o progresso. Quando o agente está ocioso, a descrição da tarefa aparece abaixo do nome se estiver disponível. Selecione o agente para consultar o erro no painel Auto Run. O histórico de Activity registra tentativas individuais e pode incluir erros já resolvidos.
 
-Use `node dist/cli/maestro-cli.js auto-run-status -a <id>` após compilar a CLI. Durante a execução, o comando mostra o documento e o progresso disponíveis. Em uma pausa por erro, informa também a tarefa e a mensagem recebidas do aplicativo. Se estiver inativo, exibe até cinco eventos recentes do agente. Cada evento mostra o resultado e a quantidade de tarefas concluídas quando registrados. Confira as datas, pois os eventos podem abranger mais de uma execução.
+Use `maestro-cli auto-run-status -a <id>`. Durante a execução, o comando mostra o documento e o progresso disponíveis. Em uma pausa por erro, informa também a tarefa e a mensagem recebidas do aplicativo. Se estiver inativo, exibe até cinco eventos recentes do agente. Cada evento mostra o resultado e a quantidade de tarefas concluídas quando registrados. Confira as datas, pois os eventos podem abranger mais de uma execução.
 
 No histórico do desktop, o detalhe de cada tentativa por documento registra o modelo e o esforço solicitados. O provedor pode escolher outros valores. O resumo de uma parada normal mostra o último avanço e o último erro registrados naquela execução, quando disponíveis. Um erro anterior pode já ter sido resolvido.
 
@@ -38,9 +48,9 @@ Antes de reiniciar, confira os arquivos produzidos e a primeira tarefa aberta. U
 
 Os prompts padrão de execução por documento e por objetivo pedem autorização específica para commit e publicação. Essa orientação não bloqueia comandos de Git. Confira também prompts personalizados e a opção de criar PR automaticamente em worktrees.
 
-## Central de acompanhamento no checkout
+## Central de acompanhamento
 
-Na compilação deste checkout, abra **AgentRun Dashboard** pelo ícone de atividade ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. O RPM 1.0.6-2 ainda usa a central anterior.
+Abra **AgentRun Dashboard** pelo ícone de atividade ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. As entregas por grupo estão na [Central de entregas](central-de-entregas.md).
 
 - **Paused** reúne pausas por erro do chat e do Auto Run. O selo no cabeçalho soma essas pausas e as interrupções do Auto Run que precisam de revisão. A configuração de retomada automática não garante que o processo será retomado. O horário de renovação aparece somente se informado.
 - **Running** mostra abas de conversa em execução, Auto Run e eventos ativos do Cue. **Waiting** soma itens da fila do chat e eventos do Cue. Um agente pode executar e aguardar trabalhos diferentes ao mesmo tempo.
@@ -56,7 +66,7 @@ Na compilação deste checkout, abra **AgentRun Dashboard** pelo ícone de ativi
 
 A retomada após reinício ainda exige revisão humana. O marcador não restaura o controlador original do Auto Run e não reconstrói execuções anteriores à instalação.
 
-## Responsividade no RPM 1.0.6-2
+## Responsividade
 
 - **Conversa e busca.** Abra as duas barras laterais. Com menos de 36 rem de largura no painel da conversa, o horário passa para cima da mensagem. Na busca, o campo e os controles podem ocupar linhas diferentes. Confira Enter e Shift+Enter com vários resultados.
 - **Compositor.** Confira uma sugestão de comando extensa e uma pergunta lateral com erro. O texto longo deve permanecer acessível por rolagem e os botões de confirmação devem continuar visíveis.
@@ -75,7 +85,7 @@ A retomada após reinício ainda exige revisão humana. O marcador não restaura
 
 ## Próximas melhorias no fluxo de manutenção
 
-- Comparar a versão do checkout, da CLI compilada e do RPM instalado antes de validar uma correção. No Fedora, use `node -p "require('./package.json').version"`, `node dist/cli/maestro-cli.js --version` e `rpm -q maestro`.
+- Comparar o commit do checkout com o da instalação antes de validar uma correção. No Fedora, use `git rev-parse HEAD`, `node /opt/Maestro/resources/maestro-cli.js version --json` e `rpm -q maestro`.
 - Verificar a disponibilidade de `g++` antes da recompilação nativa e testar a abertura de um pseudoterminal e de um banco SQLite em memória no Electron de destino.
 - Agrupar os eventos do Auto Run por execução quando houver um identificador confiável. Até lá, evite somar contagens dos cinco eventos recentes.
 
@@ -90,6 +100,8 @@ git remote add upstream https://github.com/RunMaestro/Maestro.git
 1. Busque as tags de `upstream` e revise a próxima versão estável do projeto original.
 2. Integre a tag escolhida em `maestro-local`. Atualize a seção **Base integrada** com a versão e o commit adotados e registre as mudanças que afetam o uso.
 3. Rode as verificações do repositório e o teste de inicialização do pacote Linux. Registre o commit exato e os resultados nas notas de cada versão distribuída.
-4. Publique o instalador e o código-fonte correspondente em uma release própria, com uma tag no formato `local-v<versão>-<revisão>`. Use o mesmo identificador de pacote para que a atualização substitua a instalação anterior e reaproveite o atalho do sistema.
+4. Gere os pacotes pelo workflow **Maestro local packages**. Informe em `revision` um número maior que o da última release. Sem ele, o pacote Linux sai como candidato, que o RPM considera mais antigo que qualquer release.
+5. Publique o instalador e o código-fonte correspondente em uma release própria, com a tag `maestro-local-<versão>-<revisão>`. Use o mesmo identificador de pacote para que a atualização substitua a instalação anterior e reaproveite o atalho do sistema.
+6. Após instalar, confira `commitHash`, agentes, abas e Central. Atualize **Versão instalada e publicada** e apague os pacotes e cópias locais anteriores.
 
 Os workflows de publicação oficial, promoção de branches e manutenção automática de issues são restritos ao repositório original. A CI roda em `maestro-local`.
