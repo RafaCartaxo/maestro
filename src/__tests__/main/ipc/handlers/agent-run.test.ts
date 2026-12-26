@@ -98,6 +98,11 @@ describe('AgentRun IPC handlers', () => {
 			}))
 		);
 		expect(handler({ sender }, 'other')).toEqual([]);
+		// The authenticated web interface reads the same group through the bridge event.
+		const bridge = { senderFrame: null, type: 'bridge' };
+		expect(brief(bridge, 'unknown')).toEqual({ status: 'missing' });
+		expect(handler(bridge, 'g')).toEqual(handler({ sender }, 'g'));
+		expect(() => handler({ ...bridge, sender: {} }, 'g')).toThrow();
 		const [request] = handler({ sender }, 'g');
 		expect(storeMocks.readAgentRuns).toHaveBeenCalledWith({ includeDeliveryAttempts: true });
 		expect(request.tasks[0]).toMatchObject({

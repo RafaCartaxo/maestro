@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import type React from 'react';
-import { Gauge, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Gauge, RefreshCw, Sparkles } from 'lucide-react';
 import type { Theme } from '../../../types';
 import { ShortcutHint, shortcutSuffix } from '../../ui/ShortcutHint';
 import { elevatedSurfaceStyle } from '../../../utils/elevatedSurface';
@@ -63,6 +63,11 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 	effortMenuRef,
 }: ModelEffortPillsProps) {
 	const [typedModel, setTypedModel] = useState('');
+	// A typed or retired model can be in use without being listed. Show it, so the menu
+	// always marks what the next turn runs on.
+	const modelOptions = [
+		...new Set(['', ...(currentModel ? [currentModel] : []), ...availableModels]),
+	];
 	const inheritedModel = !currentModel && reportedModel;
 
 	if (!isVisible) {
@@ -78,7 +83,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 							setModelMenuOpen(!modelMenuOpen);
 							setEffortMenuOpen(false);
 						}}
-						className="flex items-center gap-1 text-2xs px-2 py-1 rounded-full cursor-pointer transition-all opacity-60 hover:opacity-100"
+						className="flex items-center gap-1 text-2xs px-2 py-1 rounded-full cursor-pointer transition-all opacity-80 hover:opacity-100"
 						style={{
 							backgroundColor: `${theme.colors.accent}10`,
 							color: theme.colors.accent,
@@ -95,7 +100,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 					</button>
 					{modelMenuOpen && (
 						<div
-							className="absolute bottom-full left-0 mb-1 rounded z-50"
+							className="absolute bottom-full left-0 mb-1 max-w-[calc(100vw-2rem)] rounded z-50"
 							style={{
 								...elevatedSurfaceStyle(theme),
 							}}
@@ -124,25 +129,28 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 								}
 							/>
 							<div className="max-h-48 overflow-y-auto scrollbar-thin">
-								{(availableModels.includes('') ? availableModels : ['', ...availableModels]).map(
-									(model) => (
+								{modelOptions.map((model) => {
+									const selected = model === (currentModel ?? '');
+									return (
 										<button
 											key={model || '__default__'}
 											onClick={() => {
 												onModelChange(model);
 												setModelMenuOpen(false);
 											}}
-											className="w-full text-left px-3 py-1.5 text-xs font-mono whitespace-nowrap hover:bg-white/10 transition-colors"
+											className="flex w-full items-center justify-between gap-3 text-left px-3 py-1.5 text-xs font-mono whitespace-nowrap hover:bg-white/10 transition-colors"
 											style={{
-												color: model === currentModel ? theme.colors.accent : theme.colors.textMain,
-												backgroundColor:
-													model === currentModel ? 'rgba(255,255,255,0.05)' : undefined,
+												color: selected ? theme.colors.accent : theme.colors.textMain,
+												backgroundColor: selected ? 'rgba(255,255,255,0.05)' : undefined,
 											}}
 										>
-											{model || (reportedModel ? `Auto · ${reportedModel}` : 'Auto')}
+											<span className="truncate">
+												{model || (reportedModel ? `Auto · ${reportedModel}` : 'Auto')}
+											</span>
+											{selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
 										</button>
-									)
-								)}
+									);
+								})}
 							</div>
 							{/*
 							 * Escape hatch for a model discovery cannot know about: a preview or
@@ -205,7 +213,7 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 							setEffortMenuOpen(!effortMenuOpen);
 							setModelMenuOpen(false);
 						}}
-						className="flex items-center gap-1 text-2xs px-2 py-1 rounded-full cursor-pointer transition-all opacity-60 hover:opacity-100"
+						className="flex items-center gap-1 text-2xs px-2 py-1 rounded-full cursor-pointer transition-all opacity-80 hover:opacity-100"
 						style={{
 							backgroundColor: `${theme.colors.warning}10`,
 							color: theme.colors.warning,
@@ -218,31 +226,33 @@ export const ModelEffortPills = memo(function ModelEffortPills({
 					</button>
 					{effortMenuOpen && (
 						<div
-							className="absolute bottom-full left-0 mb-1 rounded z-50"
+							className="absolute bottom-full left-0 mb-1 max-w-[calc(100vw-2rem)] rounded z-50"
 							style={{
 								...elevatedSurfaceStyle(theme),
 							}}
 						>
 							<ShortcutHint theme={theme} keys={shortcutKeys ?? []} label="Try:" variant="row" />
 							<div className="max-h-48 overflow-y-auto scrollbar-thin">
-								{availableEfforts.map((effort) => (
-									<button
-										key={effort}
-										onClick={() => {
-											onEffortChange(effort);
-											setEffortMenuOpen(false);
-										}}
-										className="w-full text-left px-3 py-1.5 text-xs whitespace-nowrap hover:bg-white/10 transition-colors"
-										style={{
-											color:
-												effort === currentEffort ? theme.colors.warning : theme.colors.textMain,
-											backgroundColor:
-												effort === currentEffort ? 'rgba(255,255,255,0.05)' : undefined,
-										}}
-									>
-										{effort || '(default)'}
-									</button>
-								))}
+								{availableEfforts.map((effort) => {
+									const selected = effort === (currentEffort ?? '');
+									return (
+										<button
+											key={effort}
+											onClick={() => {
+												onEffortChange(effort);
+												setEffortMenuOpen(false);
+											}}
+											className="flex w-full items-center justify-between gap-3 text-left px-3 py-1.5 text-xs whitespace-nowrap hover:bg-white/10 transition-colors"
+											style={{
+												color: selected ? theme.colors.warning : theme.colors.textMain,
+												backgroundColor: selected ? 'rgba(255,255,255,0.05)' : undefined,
+											}}
+										>
+											<span>{effort || 'Auto effort'}</span>
+											{selected && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+										</button>
+									);
+								})}
 							</div>
 						</div>
 					)}

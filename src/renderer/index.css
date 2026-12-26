@@ -1275,13 +1275,56 @@ svg.wand-profiling-active {
 	}
 }
 
+/* The quota refresh sits in the header while there is room, then in its details. */
+.usage-refresh-inline {
+	display: none;
+}
+
 @container header (max-width: 38rem) {
+	.header-usage .usage-refresh {
+		display: none;
+	}
+	.usage-refresh-inline {
+		display: inline-flex;
+	}
 	.header-usage .usage-quota,
 	.header-auto-run > span {
 		display: none;
 	}
 	.header-auto-run {
 		padding-inline: 0.5rem;
+	}
+}
+
+@container header (max-width: 31rem) {
+	.header-central-label {
+		display: none;
+	}
+}
+
+/* Half a badge says nothing. The name keeps the space it would take. */
+@container header (max-width: 25rem) {
+	.header-git-pill {
+		display: none;
+	}
+}
+
+/* Fingers need more than the 25px boxes a mouse is fine with. */
+@media (pointer: coarse) {
+	.header-actions button,
+	.central-dialog button,
+	.central-dialog select,
+	.central-dialog summary {
+		min-height: 2.5rem;
+	}
+	.header-actions > button {
+		display: inline-flex;
+		min-width: 2.25rem;
+		align-items: center;
+		justify-content: center;
+	}
+	.central-dialog summary {
+		padding-block: 0.625rem;
 	}
 }
 
@@ -1295,8 +1338,8 @@ svg.wand-profiling-active {
 	}
 }
 
-/* Below 500px: Hide git branch text, show icon only */
-@container header (max-width: 500px) {
+/* Below 44rem: icon only. A narrower pill cut the branch name after one letter. */
+@container header (max-width: 44rem) {
 	.header-git-branch-text {
 		display: none;
 	}

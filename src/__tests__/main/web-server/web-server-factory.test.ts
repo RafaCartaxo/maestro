@@ -2184,19 +2184,21 @@ describe('web-server/web-server-factory', () => {
 			expect(entry.subscriptionId).toBe('agent-1::LegacyPipe::LegacyPipe-chain-2');
 		});
 
-		it('filters by sessionId before applying limit', async () => {
+		it('keeps the latest runs, newest first, after filtering by sessionId', async () => {
 			const getCueActivityLog = vi.fn().mockReturnValue([
 				{ ...sampleRun, runId: 'run-a', sessionId: 'agent-1' },
 				{ ...sampleRun, runId: 'run-b', sessionId: 'agent-2' },
 				{ ...sampleRun, runId: 'run-c', sessionId: 'agent-1' },
+				{ ...sampleRun, runId: 'run-d', sessionId: 'agent-1' },
 			]);
 			const createWebServer = createWebServerFactory({ ...deps, getCueActivityLog });
 			const server = createWebServer() as any;
 			const callback = server.setGetCueActivityCallback.mock.calls[0][0];
 
-			const filtered = await callback('agent-1', 1);
-			expect(filtered).toHaveLength(1);
-			expect(filtered[0].id).toBe('run-a');
+			const ids = async (limit?: number) =>
+				(await callback('agent-1', limit)).map((e: any) => e.id);
+			expect(await ids(2)).toEqual(['run-d', 'run-c']);
+			expect(await ids()).toEqual(['run-d', 'run-c', 'run-a']);
 		});
 
 		it('collapses timeout / stopped engine statuses into the web "failed" enum', async () => {
@@ -2213,7 +2215,7 @@ describe('web-server/web-server-factory', () => {
 			expect(entries.map((e: any) => e.status)).toEqual(['failed', 'failed', 'failed']);
 			// stderr should surface as `result` for non-completed runs so the
 			// dashboard can show why it failed without re-fetching stdout.
-			expect(entries[0].result).toBe('took too long');
+			expect(entries.map((e: any) => e.result)).toEqual(['oops', 'user kill', 'took too long']);
 		});
 
 		it('returns [] and warns when the dep is missing', async () => {

@@ -96,8 +96,10 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 		? ['full', 'standard', 'readonly']
 		: ['full', 'readonly'];
 
-	// A leading '' is the "(default)" entry - the agent's own configured model.
-	const modelOptions = availableModels.includes('') ? availableModels : ['', ...availableModels];
+	// A leading '' is the "Auto" entry - the agent's own configured model.
+	const modelOptions = [
+		...new Set(['', ...(currentModel ? [currentModel] : []), ...availableModels]),
+	];
 
 	return (
 		<PhoneBottomSheet
@@ -193,7 +195,7 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 				<PhoneSheetSection
 					icon={Gauge}
 					label="Effort"
-					value={currentEffort || 'default'}
+					value={currentEffort || 'Auto'}
 					accent={theme.colors.warning}
 					expanded={expanded === 'effort'}
 					onToggle={() => toggle('effort')}
@@ -203,8 +205,8 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 					{availableEfforts.map((effort) => (
 						<PhoneSheetOptionRow
 							key={effort || '__default__'}
-							label={effort || '(default)'}
-							selected={effort === currentEffort}
+							label={effort || 'Auto'}
+							selected={effort === (currentEffort ?? '')}
 							accent={theme.colors.warning}
 							onSelect={() => onEffortChange(effort)}
 							theme={theme}
@@ -228,7 +230,7 @@ export const ComposerOptionsSheet = memo(function ComposerOptionsSheet({
 						<PhoneSheetOptionRow
 							key={model || '__default__'}
 							label={model || (reportedModel ? `Auto · ${reportedModel}` : 'Auto')}
-							selected={model === currentModel}
+							selected={model === (currentModel ?? '')}
 							accent={theme.colors.accent}
 							onSelect={() => onModelChange(model)}
 							theme={theme}

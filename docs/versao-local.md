@@ -50,7 +50,7 @@ Os prompts padrão de execução por documento e por objetivo pedem autorizaçã
 
 ## Central de acompanhamento
 
-Abra **AgentRun Dashboard** pelo ícone de atividade ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. As entregas por grupo estão na [Central de entregas](central-de-entregas.md).
+Abra **AgentRun Dashboard** pelo botão **Central** ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. As entregas por grupo estão na [Central de entregas](central-de-entregas.md).
 
 - **Paused** reúne pausas por erro do chat e do Auto Run. O selo no cabeçalho soma essas pausas e as interrupções do Auto Run que precisam de revisão. A configuração de retomada automática não garante que o processo será retomado. O horário de renovação aparece somente se informado.
 - **Running** mostra abas de conversa em execução, Auto Run e eventos ativos do Cue. **Waiting** soma itens da fila do chat e eventos do Cue. Um agente pode executar e aguardar trabalhos diferentes ao mesmo tempo.

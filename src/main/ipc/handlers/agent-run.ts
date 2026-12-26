@@ -59,15 +59,24 @@ function isDestructiveGateEnabled(settingsStore: { get: (key: string) => unknown
 	return ef.pianola === true;
 }
 
+/** The authenticated web interface calls handlers with this synthetic event, never with a sender. */
+function isBridgeEvent(event: unknown): boolean {
+	const e = event as { type?: unknown; sender?: unknown } | undefined;
+	return e?.type === 'bridge' && e.sender === undefined;
+}
+
 export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): void {
 	const { getProcessManager, settingsStore } = deps;
 	ipcMain.handle('agentRun:centralSummary', (event, groupId: string) => {
+		const remote = isBridgeEvent(event);
 		const sender = deps.getMainWindow?.()?.webContents;
+		const local =
+			!!sender &&
+			sender === event.sender &&
+			!!event.senderFrame &&
+			event.senderFrame === sender.mainFrame;
 		if (
-			!sender ||
-			sender !== event.sender ||
-			!event.senderFrame ||
-			event.senderFrame !== sender.mainFrame ||
+			(!local && !remote) ||
 			typeof groupId !== 'string' ||
 			!groupId.trim() ||
 			groupId.length > 256
@@ -76,11 +85,13 @@ export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): voi
 		const members = deps.getDeliveryMembers?.();
 		if (!Array.isArray(members) || !members.some((member) => member?.groupId === groupId))
 			return { status: 'missing' };
-		return centralSummary(process.env.CENTRAL_BOARD, groupId, 'desktop');
+		// Daily comments and scenario texts stay on the local desktop.
+		return centralSummary(process.env.CENTRAL_BOARD, groupId, remote ? 'cli' : 'desktop');
 	});
 	ipcMain.handle('agentRun:deliveries', (event, groupId: string) => {
 		const sender = deps.getMainWindow?.()?.webContents;
-		if (!sender || event.sender !== sender || typeof groupId !== 'string' || !groupId)
+		const local = !!sender && event.sender === sender;
+		if ((!local && !isBridgeEvent(event)) || typeof groupId !== 'string' || !groupId)
 			throw Error('Invalid delivery scope');
 		const members = deps.getDeliveryMembers?.();
 		if (!Array.isArray(members)) throw Error('Sessions unavailable');

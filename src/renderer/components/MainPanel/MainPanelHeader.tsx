@@ -634,6 +634,12 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 						redThreshold={criticalThreshold}
 						stats={activeTab?.usageStats}
 						onTimeline={toggleContextTimeline}
+						cost={
+							costUsd === undefined || !(estimatedCost || hasCapability('supportsCostTracking'))
+								? undefined
+								: `${estimatedCost ? '≈ ' : ''}${formatCost(costUsd)}`
+						}
+						costTitle={costLabel}
 					/>
 				)}
 
@@ -1016,28 +1022,26 @@ export const MainPanelHeader = React.memo(function MainPanelHeader({
 						</div>
 					)}
 
-				{!isWebDesktop() && (
-					<button
-						type="button"
-						onClick={() => openUiSurface('central')}
-						title="Entregas e Execuções do grupo atual"
-						className="shrink-0 rounded-md border px-2 py-1 text-xs font-semibold hover:bg-white/10"
-						style={{ color: theme.colors.accent, borderColor: theme.colors.border }}
-					>
-						Central
-					</button>
-				)}
+				{/* One way into the Central. Pauses need the overview, everything else the group. */}
 				<button
 					type="button"
-					onClick={() => getModalActions().setAgentRunDashboardOpen(true)}
-					className="relative shrink-0 rounded p-1.5 hover:bg-white/5 [@media(pointer:coarse)]:p-2"
-					aria-label={`AgentRun Dashboard, ${paused} pauses or interruptions`}
-					title={`Central (AgentRun Dashboard)${shortcuts.agentRunDashboard ? ' (' + formatShortcutKeys(shortcuts.agentRunDashboard.keys) + ')' : ''} · ${paused} chat / Auto Run pauses or interruptions`}
+					onClick={() =>
+						paused > 0 ? getModalActions().setAgentRunDashboardOpen(true) : openUiSurface('central')
+					}
+					className="header-central relative flex shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold hover:bg-white/10"
+					style={{ color: theme.colors.accent, borderColor: theme.colors.border }}
+					aria-label={paused > 0 ? `Central, ${paused} pauses or interruptions` : 'Central'}
+					title={
+						paused > 0
+							? `Central · ${paused} chat / Auto Run pauses or interruptions`
+							: 'Central · Entregas e Execuções do grupo atual'
+					}
 				>
-					<Activity className="h-4 w-4" style={{ color: theme.colors.textDim }} />
+					<Activity className="h-4 w-4" aria-hidden="true" />
+					<span className="header-central-label">Central</span>
 					{paused > 0 && (
 						<span
-							className="absolute -right-1 -top-1 rounded-full px-1 text-2xs font-bold"
+							className="absolute -right-1.5 -top-1.5 rounded-full px-1 text-2xs font-bold"
 							style={{ backgroundColor: theme.colors.warning, color: theme.colors.bgMain }}
 						>
 							{paused}

@@ -4,7 +4,7 @@ A central reúne o plano, os arquivos de evidência, o Auto Run dos agentes, as 
 
 ## Entregas e Execuções
 
-No desktop local, clique em **Central** no cabeçalho para abrir Entregas no grupo do agente atual. O menu lateral também oferece **Central · Entregas e Execuções**. Escolha o grupo e o pedido em **Entregas**. Use **Ver execuções do pedido** para conferir as tentativas e **Voltar à entrega** para rever o mesmo pedido. Atualize para reler as sessões salvas. O ícone de atividade, o atalho do AgentRun Dashboard e a paleta **Central (AgentRun Dashboard)** mantêm a visão geral. Overview, Runs e Campaigns continuam globais. O Histórico lateral continua independente.
+Clique em **Central** no cabeçalho para abrir Entregas no grupo do agente atual. É a única entrada do cabeçalho, no computador e no celular. Com pausas ou interrupções, o botão mostra a contagem e abre a visão geral. O menu lateral também oferece **Central · Entregas e Execuções**. Escolha o grupo e o pedido em **Entregas**. Use **Ver execuções do pedido** para conferir as tentativas e **Voltar à entrega** para rever o mesmo pedido. Atualize para reler as sessões salvas. O atalho do AgentRun Dashboard e a paleta **Central (AgentRun Dashboard)** mantêm a visão geral. Overview, Runs e Campaigns continuam globais. O Histórico lateral continua independente.
 
 A CLI abre a mesma janela e consulta os dados sem abrir a interface.
 
@@ -25,7 +25,7 @@ No JSON de `--context`, localize o pedido em `requests` pelo grupo e pela combin
 
 Defina `CENTRAL_BOARD` no ambiente do aplicativo antes de iniciar o Maestro. Use um caminho absoluto para o JSON local. A janela principal consulta o processo principal por grupo ao abrir, trocar de grupo ou clicar em **Refresh**. Enquanto a ficha está aberta, a próxima consulta começa 15 segundos após o fim da anterior. O Refresh manual aguarda a leitura em curso. A busca, o filtro e o cartão selecionado são preservados no grupo enquanto o cartão estiver no recorte. A consulta é somente leitura, sem servidor, endpoint ou descoberta automática de diretórios. Um processo já aberto conserva o ambiente de inicialização.
 
-A CLI oferece um resumo em `board.summary` quando há ficha. Para cada cartão, exporta somente `id`, `status` do Jira, `order` e `dependencies`. Os textos e estados dos comentários e cenários da Daily ficam no desktop local, fora da saída da CLI e da telemetria. A opção `--board` continua explícita na CLI.
+A CLI oferece um resumo em `board.summary` quando há ficha. Para cada cartão, exporta somente `id`, `status` do Jira, `order` e `dependencies`. Os textos e estados dos comentários e cenários da Daily ficam no desktop local, fora da saída da CLI, do acesso pelo Maestro Web e da telemetria. A opção `--board` continua explícita na CLI.
 
 ```bash
 maestro-cli operations --board "$CENTRAL_BOARD" --context id-do-grupo --json
