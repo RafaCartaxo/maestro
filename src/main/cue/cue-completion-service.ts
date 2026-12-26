@@ -51,7 +51,12 @@ export interface CueCompletionService {
 	notifyAgentCompleted(sessionId: string, completionData?: AgentCompletionData): void;
 }
 
-function getMatchingSources(sub: CueSubscription): string[] {
+function getMatchingSources(sub: CueSubscription, preferIds = false): string[] {
+	if (preferIds && sub.source_session_ids) {
+		return Array.isArray(sub.source_session_ids)
+			? sub.source_session_ids
+			: [sub.source_session_ids];
+	}
 	return Array.isArray(sub.source_session)
 		? sub.source_session
 		: sub.source_session
@@ -93,6 +98,26 @@ function allowsSourceSub(sub: CueSubscription, triggeredBy: string | undefined):
 	return allowed.includes(triggeredBy);
 }
 
+function permitsConversationResult(
+	sub: CueSubscription,
+	ownerId: string,
+	sourceId: string
+): boolean {
+	const sources = getMatchingSources(sub, true);
+	return (
+		sub.event === 'agent.completed' &&
+		sub.enabled !== false &&
+		sub.agent_id === ownerId &&
+		sources.length === 1 &&
+		sources[0] === sourceId &&
+		getMatchingSources(sub).length === 1 &&
+		!sub.source_sub &&
+		!sub.fan_out?.length &&
+		(!sub.action || sub.action === 'prompt') &&
+		!!sub.include_output_from?.includes(sourceId)
+	);
+}
+
 export function createCueCompletionService(deps: CueCompletionServiceDeps): CueCompletionService {
 	return {
 		hasCompletionSubscribers(sessionId: string): boolean {
@@ -111,7 +136,7 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 					// trigger-source wiring in the runtime service.
 					if (view.ownershipWarning && !sub.agent_id) continue;
 
-					const sources = getMatchingSources(sub);
+					const sources = [...getMatchingSources(sub), ...getMatchingSources(sub, true)];
 					if (sources.some((src) => src === sessionId || src === completingName)) {
 						return true;
 					}
@@ -124,6 +149,7 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 		notifyAgentCompleted(sessionId: string, completionData?: AgentCompletionData): void {
 			if (!deps.enabled()) return;
 
+			const { conversationResult, ...metadata } = completionData ?? {};
 			const chainDepth = completionData?.chainDepth ?? 0;
 			if (chainDepth >= deps.maxChainDepth) {
 				deps.onLog(
@@ -137,15 +163,32 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 			const completingSession = allSessions.find((session) => session.id === sessionId);
 			const completingName = completionData?.sessionName ?? completingSession?.name ?? sessionId;
 
-			for (const [ownerSessionId, view] of deps.getSessionConfigs()) {
+			const configs = deps.getSessionConfigs();
+			if (metadata.sourceTabId && !completingSession) return;
+			const uniqueName =
+				!metadata.sourceTabId ||
+				!allSessions.some(
+					(s) => s.id !== sessionId && (s.name === completingName || s.id === completingName)
+				);
+
+			for (const [ownerSessionId, view] of configs) {
 				const config = view.config;
 				for (const sub of config.subscriptions) {
 					if (sub.event !== 'agent.completed' || sub.enabled === false) continue;
 					if (sub.agent_id && sub.agent_id !== ownerSessionId) continue;
 					if (view.ownershipWarning && !sub.agent_id) continue;
 
-					const sources = getMatchingSources(sub);
-					if (!sources.some((src) => src === sessionId || src === completingName)) continue;
+					const sources = getMatchingSources(sub, !!metadata.sourceTabId);
+					if (
+						!sources.some(
+							(src) =>
+								src === sessionId ||
+								((!metadata.sourceTabId || !sub.source_session_ids) &&
+									uniqueName &&
+									src === completingName)
+						)
+					)
+						continue;
 
 					// Narrow by `source_sub` (upstream subscription name) when configured.
 					// This is the self-loop / cross-fire guard: a chain sub that lists
@@ -191,6 +234,7 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 						const event = createCueEvent('agent.completed', sub.name, {
 							sourceSession: completingName,
 							sourceSessionId: sessionId,
+							...(metadata.sourceTabId ? { sourceTabId: metadata.sourceTabId } : {}),
 							status: completionData?.status ?? 'completed',
 							exitCode: completionData?.exitCode ?? null,
 							durationMs: completionData?.durationMs ?? 0,
@@ -202,6 +246,38 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 								? { forwardedOutputs: mergedForwarded }
 								: {}),
 						});
+
+						// A listener cannot grant itself access from another workspace.
+						// Require the same explicit edge in the source's own configuration.
+						if (
+							conversationResult &&
+							metadata.sourceTabId &&
+							metadata.status === 'completed' &&
+							metadata.exitCode === 0 &&
+							permitsConversationResult(sub, ownerSessionId, sessionId) &&
+							configs.get(sessionId)?.config.subscriptions.some(
+								(edge) =>
+									edge.name === sub.name &&
+									permitsConversationResult(edge, ownerSessionId, sessionId) &&
+									(!edge.filter ||
+										matchesFilter(
+											{
+												...event.payload,
+												sourceOutput: conversationResult.text,
+												outputTruncated: conversationResult.truncated,
+											},
+											edge.filter
+										))
+							)
+						) {
+							// Available to CUE_SOURCE_OUTPUT only. JSON, queue snapshots,
+							// forwarded outputs and subsequent phases must omit the answer.
+							Object.defineProperty(event.payload, 'sourceOutput', {
+								value: conversationResult.text,
+								enumerable: false,
+							});
+							event.payload.outputTruncated = conversationResult.truncated;
+						}
 
 						if (sub.filter && !matchesFilter(event.payload, sub.filter)) {
 							deps.onLog(
@@ -239,7 +315,7 @@ export function createCueCompletionService(deps: CueCompletionServiceDeps): CueC
 						sources,
 						sessionId,
 						completingName,
-						completionData
+						metadata
 					);
 				}
 			}

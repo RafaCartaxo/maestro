@@ -27,6 +27,8 @@ import type { CueEvent, CueEventType, CueRunStatus } from '../../shared/cue';
 
 /** Data passed with an agent completion notification for chaining */
 export interface AgentCompletionData {
+	sourceTabId?: string;
+	conversationResult?: { text: string; truncated: boolean };
 	sessionName?: string;
 	status?: CueRunStatus;
 	exitCode?: number | null;

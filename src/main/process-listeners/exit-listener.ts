@@ -1,3 +1,4 @@
+import { takeConversationResult } from '../process-manager/handlers/conversationResult';
 /**
  * Process exit listener.
  * Handles process exit events, including group chat moderator/participant exits.
@@ -621,8 +622,14 @@ export function setupExitListener(
 		// This triggers agent.completed subscriptions for completion chains.
 		if (isCueEnabled?.() && getCueEngine) {
 			const cueEngine = getCueEngine();
-			if (cueEngine?.hasCompletionSubscribers(sessionId)) {
-				cueEngine.notifyAgentCompleted(sessionId, {
+			const tab = sessionId.match(patterns.REGEX_AI_TAB_ID);
+			const sourceId = tab ? sessionId.slice(0, tab.index) : sessionId;
+			if (cueEngine?.hasCompletionSubscribers(sourceId)) {
+				const answer = tab ? takeConversationResult(processManager, sessionId) : undefined;
+				if (answer === false) return;
+				cueEngine.notifyAgentCompleted(sourceId, {
+					...(tab ? { sourceTabId: tab[1] } : {}),
+					...(answer && code === 0 && !signal ? { conversationResult: answer } : {}),
 					status: code === 0 ? 'completed' : 'failed',
 					exitCode: code,
 				});

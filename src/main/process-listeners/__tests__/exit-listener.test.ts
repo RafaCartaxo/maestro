@@ -1,3 +1,8 @@
+import {
+	rememberConversationResult,
+	withConversationResult,
+} from '../../process-manager/handlers/conversationResult';
+import type { ManagedProcess } from '../../process-manager/types';
 /**
  * Tests for exit listener.
  * Handles process exit events including group chat moderator/participant exits.
@@ -188,6 +193,84 @@ describe('Exit Listener', () => {
 			expect(mockDeps.safeSend).not.toHaveBeenCalled();
 			expect(notifyAgentCompleted).not.toHaveBeenCalled();
 			expect(hasCompletionSubscribers).not.toHaveBeenCalled();
+		});
+
+		it('routes a bounded final once by agent, preserving the compound renderer ID', () => {
+			const notifyAgentCompleted = vi.fn();
+			const hasCompletionSubscribers = vi.fn(() => true);
+			mockDeps.isCueEnabled = () => true;
+			mockDeps.getCueEngine = () =>
+				({ notifyAgentCompleted, hasCompletionSubscribers }) as unknown as ReturnType<
+					NonNullable<ProcessListenerDependencies['getCueEngine']>
+				>;
+			setupListener();
+			const id = 'agent-ai-tab-fp-123';
+			const proc = { sessionId: id, toolType: 'codex' } as ManagedProcess;
+			rememberConversationResult(proc, {
+				type: 'result',
+				text: 'private' + 'x'.repeat(5000),
+				raw: { item: { phase: 'final_answer' } },
+			});
+			withConversationResult(mockProcessManager, proc, () => eventHandlers.get('exit')!(id, 0));
+			expect(hasCompletionSubscribers).toHaveBeenCalledWith('agent');
+			withConversationResult(mockProcessManager, proc, () => eventHandlers.get('exit')!(id, 0));
+			expect(notifyAgentCompleted).toHaveBeenCalledTimes(1);
+			expect(notifyAgentCompleted).toHaveBeenCalledWith('agent', {
+				sourceTabId: 'tab',
+				status: 'completed',
+				exitCode: 0,
+				conversationResult: { text: 'x'.repeat(5000), truncated: true },
+			});
+			expect(mockDeps.safeSend).toHaveBeenCalledWith('process:exit', id, 0, undefined);
+			eventHandlers.get('exit')!(id, 0);
+			expect(notifyAgentCompleted.mock.calls[1][1]).not.toHaveProperty('conversationResult');
+		});
+
+		it('isolates concurrent spawns and drops commentary, tools, errors and interrupted turns', () => {
+			const notifyAgentCompleted = vi.fn();
+			mockDeps.isCueEnabled = () => true;
+			mockDeps.getCueEngine = () =>
+				({ notifyAgentCompleted, hasCompletionSubscribers: () => true }) as unknown as ReturnType<
+					NonNullable<ProcessListenerDependencies['getCueEngine']>
+				>;
+			setupListener();
+			const first = { sessionId: 'a-ai-one', toolType: 'claude-code' } as ManagedProcess;
+			const second = { sessionId: 'a-ai-two', toolType: 'codex' } as ManagedProcess;
+			rememberConversationResult(first, {
+				type: 'result',
+				text: 'composed',
+				raw: { subtype: 'success', result: 'only final' },
+			});
+			const result = {
+				type: 'result' as const,
+				text: 'checking',
+				raw: { type: 'item.completed', item: { type: 'agent_message' } },
+			};
+			rememberConversationResult(second, result);
+			rememberConversationResult(second, { type: 'tool_use', text: 'private' });
+			rememberConversationResult(second, { type: 'usage', raw: { type: 'turn.completed' } });
+			for (const proc of [second, first]) {
+				withConversationResult(mockProcessManager, proc, () =>
+					eventHandlers.get('exit')!(proc.sessionId, 0)
+				);
+			}
+			expect(notifyAgentCompleted.mock.calls[0][1]).not.toHaveProperty('conversationResult');
+			expect(notifyAgentCompleted.mock.calls[1][1].conversationResult.text).toBe('only final');
+			for (const [code, interrupted] of [
+				[0, false],
+				[1, false],
+				[0, true],
+			] as const) {
+				const proc = { ...second, interrupted };
+				rememberConversationResult(proc, result);
+				rememberConversationResult(proc, { type: 'usage', raw: { type: 'turn.completed' } });
+				withConversationResult(mockProcessManager, proc, () =>
+					eventHandlers.get('exit')!(proc.sessionId, code)
+				);
+			}
+			expect(notifyAgentCompleted.mock.calls[2][1].conversationResult.text).toBe('checking');
+			expect(notifyAgentCompleted.mock.calls[3][1]).not.toHaveProperty('conversationResult');
+			expect(notifyAgentCompleted.mock.calls[4][1]).not.toHaveProperty('conversationResult');
 		});
 
 		it('notifies Cue for regular (non-group-chat) session exit', () => {

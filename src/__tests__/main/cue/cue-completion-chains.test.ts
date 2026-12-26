@@ -74,7 +74,8 @@ vi.mock('crypto', () => ({
 	randomUUID: vi.fn(() => `uuid-${Math.random().toString(36).slice(2, 8)}`),
 }));
 
-import { CueEngine, type CueEngineDeps } from '../../../main/cue/cue-engine';
+import { buildCueTemplateContext } from '../../../main/cue/cue-template-context-builder';
+import { CueEngine } from '../../../main/cue/cue-engine';
 import { createMockSession, createMockConfig, createMockDeps } from './cue-test-helpers';
 
 describe('CueEngine completion chains', () => {
@@ -87,6 +88,117 @@ describe('CueEngine completion chains', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it('keeps tab answers private to the explicit source-approved prompt, even after a rename', () => {
+		const sessions = [
+			createMockSession({ id: 'src', name: 'QA' }),
+			createMockSession({ id: 'dst', name: 'Central' }),
+			createMockSession({ id: 'other', name: 'QA' }),
+		];
+		const config = createMockConfig({
+			subscriptions: [
+				{
+					name: 'private',
+					event: 'agent.completed',
+					enabled: true,
+					prompt: '{{CUE_SOURCE_OUTPUT}}',
+					agent_id: 'dst',
+					source_session: 'Old',
+					source_session_ids: 'src',
+					include_output_from: ['src'],
+					forward_output_from: ['src'],
+				},
+				{
+					name: 'status',
+					event: 'agent.completed',
+					enabled: true,
+					prompt: 'status',
+					agent_id: 'other',
+					source_session: 'src',
+				},
+				{
+					name: 'ambiguous',
+					event: 'agent.completed',
+					enabled: true,
+					prompt: 'skip',
+					agent_id: 'other',
+					source_session: 'QA',
+				},
+			],
+		});
+		mockLoadCueConfig.mockReturnValue(config);
+		const deps = createMockDeps({ getSessions: () => sessions });
+		const engine = new CueEngine(deps);
+		engine.start();
+		expect(engine.hasCompletionSubscribers('src')).toBe(true);
+		engine.notifyAgentCompleted('src', {
+			sourceTabId: 'tab',
+			status: 'completed',
+			exitCode: 0,
+			conversationResult: { text: 'secret', truncated: true },
+		});
+		const calls = vi.mocked(deps.onCueRun).mock.calls.map(([request]) => request);
+		expect(calls.map((c) => c.subscriptionName).sort()).toEqual(['private', 'status']);
+		const payload = calls.find((c) => c.sessionId === 'dst')!.event.payload;
+		expect(payload.sourceOutput).toBe('secret');
+		expect(
+			buildCueTemplateContext(
+				calls.find((c) => c.sessionId === 'dst')!.event,
+				config.subscriptions[0],
+				'run'
+			).sourceOutput
+		).toBe('secret');
+		expect(payload.sourceTabId).toBe('tab');
+		expect(payload.outputTruncated).toBe(true);
+		expect(calls.find((c) => c.sessionId === 'other')!.event.payload.sourceOutput).toBe('');
+		expect(JSON.stringify(calls)).not.toContain('secret');
+		engine.stop();
+	});
+
+	it.each([
+		['absent', undefined, ''],
+		['different tab', 'other', ''],
+		['matching tab', 'tab', 'secret'],
+	] as const)('checks the source workspace grant (%s)', (_, tab, expected) => {
+		const sessions = [
+			createMockSession({ id: 'src', projectRoot: '/src' }),
+			createMockSession({ id: 'dst', projectRoot: '/dst' }),
+		];
+		const config = createMockConfig({
+			subscriptions: [
+				{
+					name: 'private',
+					event: 'agent.completed',
+					enabled: true,
+					prompt: '{{CUE_SOURCE_OUTPUT}}',
+					agent_id: 'dst',
+					source_session: 'src',
+					include_output_from: ['src'],
+				},
+			],
+		});
+		mockLoadCueConfig.mockImplementation((root: string) =>
+			root === '/dst'
+				? config
+				: createMockConfig({
+						subscriptions: tab
+							? [{ ...config.subscriptions[0], filter: { sourceTabId: tab, sourceOutput: '!' } }]
+							: [],
+					})
+		);
+		const deps = createMockDeps({ getSessions: () => sessions });
+		const engine = new CueEngine(deps);
+		engine.start();
+		engine.notifyAgentCompleted('src', {
+			sourceTabId: 'tab',
+			status: 'completed',
+			exitCode: 0,
+			conversationResult: { text: 'secret', truncated: false },
+		});
+		expect(deps.onCueRun).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(deps.onCueRun).mock.calls[0][0].event.payload.sourceOutput).toBe(expected);
+		engine.stop();
 	});
 
 	describe('completion data in event payload', () => {

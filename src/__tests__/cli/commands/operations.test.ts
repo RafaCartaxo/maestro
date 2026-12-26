@@ -323,6 +323,43 @@ describe('operations', () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+	it('keeps manualNext alongside the human decision warning in operations --context', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'operations-context-'));
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			const board = join(dir, 'board.json');
+			const document = join(dir, 'work.md');
+			writeFileSync(document, '<!-- MAESTRO:HITL reason="Review" -->\n- [ ] Second');
+			writeFileSync(
+				board,
+				JSON.stringify([
+					{
+						groupId: 'group',
+						name: 'Demo',
+						owner: 'Editor',
+						objective: 'Demo',
+						note: 'Start',
+						reviewed: 'Today',
+						next: 'Check evidence',
+						acceptance: 'Test',
+						document,
+						evidence: [],
+					},
+				])
+			);
+			await operations({ board, context: 'group', json: true });
+			expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({
+				manualNext: 'Check evidence',
+				next: 'Aguarda decisão humana na linha 1. Review',
+				blocker: 'Aguarda decisão humana na linha 1. Review',
+				guard: expect.stringContaining('não autoriza reenvio'),
+			});
+		} finally {
+			log.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	it('keeps project evidence and summaries available offline without assuming idle', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'board-'));
 		try {
