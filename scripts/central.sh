@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Launch a previously built checkout without tying the board to this shell.
+# Launch the built checkout CLI, or the installed one, without tying the board to this shell.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 board=$(realpath "${CENTRAL_BOARD:-.maestro/central.json}")
 unit=${CENTRAL_UNIT:-maestro-central}
 endpoint="${CENTRAL_ENDPOINT:-$board.endpoint}"
-cli=$PWD/dist/cli/maestro-cli.js
+cli=${CENTRAL_CLI:-$PWD/dist/cli/maestro-cli.js}
+if [[ -z "${CENTRAL_CLI:-}" && ! -f "$cli" ]]; then
+	cli=/opt/Maestro/resources/maestro-cli.js
+fi
+if [[ ! -f "$cli" ]]; then
+	echo "CLI do Maestro não encontrada: $cli" >&2
+	exit 1
+fi
 if ! systemctl --user is-active --quiet "$unit.service"; then
 	args=()
 	if [[ -n "${MAESTRO_USER_DATA:-}" ]]; then

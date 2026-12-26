@@ -8,8 +8,10 @@ on:
         type: choice
         default: all
         options: [all, linux-x64]
-  push:
-    branches: ['integracao/central-106-3']
+      revision:
+        description: Release revision (greater than the last one). Leave empty for a Linux candidate.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -21,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.packages == 'linux-x64'
+          ${{ fromJSON(inputs.packages == 'linux-x64'
             && '[{"os":"ubuntu-22.04","target":"linux","arch":"x64"}]'
             || '[
               {"os":"windows-latest","target":"win","arch":"x64"},
@@ -57,9 +59,15 @@ jobs:
           npm_config_build_from_source: 'true'
       - name: Package without publishing or signing
         shell: bash
+        env:
+          REVISION: ${{ inputs.revision }}
         run: |
-          build_number="$GITHUB_RUN_NUMBER"
-          if [[ "$RUNNER_OS" == Linux ]]; then
+          build_number="${REVISION:-$GITHUB_RUN_NUMBER}"
+          if [[ ! "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid revision: use a positive integer" >&2
+            exit 1
+          fi
+          if [[ -z "$REVISION" && "$RUNNER_OS" == Linux ]]; then
             build_number="0.rel.${GITHUB_SHA:0:10}"
           fi
           npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never -c.buildNumber="$build_number"
