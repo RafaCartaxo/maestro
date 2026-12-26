@@ -171,10 +171,12 @@ export function registerCueCallbacks(
 		// `N` matching entries rather than `N` total of which some may be
 		// filtered out - mirroring how `cueEngine.getActivityLog(limit)`
 		// would behave without the per-session filter.
-		const limited =
+		// The log is stored oldest first. Callers expect the latest runs, newest first.
+		const limited = (
 			typeof limit === 'number' && limit > 0
-				? filteredBySession.slice(0, limit)
-				: filteredBySession;
+				? filteredBySession.slice(-limit)
+				: [...filteredBySession]
+		).reverse();
 		const entries: CueActivityEntry[] = limited.map((r) => ({
 			id: r.runId,
 			// Same identity contract as the subscriptions list - the

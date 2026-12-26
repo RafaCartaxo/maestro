@@ -5,6 +5,7 @@ import type { Theme } from '../../types';
 import { useSessionStore } from '../../stores/sessionStore';
 import { formatTime } from './dashboardHelpers';
 import { Pill, ToolbarButton } from './dashboardPrimitives';
+import { deliveryStepLabel } from '../../../shared/deliveryStage';
 
 const readRequests = (id: string) => window.maestro.agentRun.deliveries(id);
 
@@ -40,7 +41,7 @@ export function DeliveryRequests({
 	const current =
 		options?.find((o) => o.key === selected) ?? (!selected ? options?.[0] : undefined);
 	return (
-		<main className="overflow-y-auto p-5 space-y-4 text-sm">
+		<main className="overflow-y-auto p-3 space-y-4 text-sm sm:p-5">
 			<div className="flex flex-wrap gap-3">
 				<select
 					aria-label="Grupo"
@@ -61,6 +62,15 @@ export function DeliveryRequests({
 						</option>
 					))}
 				</select>
+			</div>
+			{groupId && (
+				// Kept mounted so the search and the chosen card survive a visit to Execuções.
+				<div hidden={executions}>
+					<CentralBrief key={groupId} groupId={groupId} theme={theme} revision={revision} />
+				</div>
+			)}
+			<div className="flex flex-wrap items-center gap-3">
+				<h3 className="font-semibold">Pedidos entre agentes</h3>
 				{!!options?.length && (
 					<select
 						aria-label="Pedido"
@@ -74,15 +84,12 @@ export function DeliveryRequests({
 						</option>
 						{options.map(({ key, request: r }) => (
 							<option key={key} value={key}>
-								{formatTime(r.at)} · {r.origin.agent} · {r.origin.tabId} · {r.origin.messageId}
+								{formatTime(r.at)} · {r.origin.agent}
 							</option>
 						))}
 					</select>
 				)}
 			</div>
-			{groupId && (
-				<CentralBrief key={groupId} groupId={groupId} theme={theme} revision={revision} />
-			)}
 			{groupId && !current && (
 				<p role="status">
 					{result?.groupId !== groupId
@@ -97,7 +104,7 @@ export function DeliveryRequests({
 			{current && (
 				<>
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<h3 className="font-semibold">Pedido {current.request.origin.messageId}</h3>
+						<p className="min-w-0 flex-1 basis-60">{current.request.next}</p>
 						<ToolbarButton
 							theme={theme}
 							onClick={() => {
@@ -108,7 +115,9 @@ export function DeliveryRequests({
 							{executions ? 'Voltar à entrega' : 'Ver execuções do pedido'}
 						</ToolbarButton>
 					</div>
-					<p>{current.request.next} Entrega não confirmada. Aceite desconhecido.</p>
+					<p className="text-xs" style={{ color: theme.colors.textDim }}>
+						Uma resposta encerrada não confirma a entrega nem o aceite.
+					</p>
 					{[current.request.origin, ...current.request.tasks].map((step, i) => (
 						<section
 							key={i}
@@ -119,27 +128,23 @@ export function DeliveryRequests({
 								<strong>
 									{i ? 'Destino' : 'Origem'} · {step.agent}
 								</strong>
-								<Pill theme={theme}>{step.status}</Pill>
+								<Pill theme={theme}>{deliveryStepLabel(step.status)}</Pill>
 								{step.callbackTimedOutAt !== undefined && (
 									<span>Prazo de retorno esgotado em {formatTime(step.callbackTimedOutAt)}</span>
 								)}
 								{step.tabRetryStopped && <span>Retomada cancelada</span>}
 							</div>
-							<p>
-								Agente {step.agentId} · Aba {step.tabId} · Mensagem {step.messageId || '?'} ·{' '}
-								{step.identity} · Tentativas {step.attempts}
-							</p>
 							{executions ? (
 								step.attemptRuns.length ? (
-									step.attemptRuns.map((run) => (
+									step.attemptRuns.map((run, n) => (
 										<div
 											className="flex flex-wrap justify-between gap-2 border-t py-2"
 											style={{ borderColor: theme.colors.border }}
 											key={run.runId}
 										>
-											<code>{run.runId}</code>
+											<span>Tentativa {n + 1}</span>
 											<span>
-												{formatTime(run.createdAt)} · {run.status}
+												{formatTime(run.createdAt)} · {deliveryStepLabel(run.status)}
 											</span>
 										</div>
 									))
@@ -148,11 +153,24 @@ export function DeliveryRequests({
 								)
 							) : (
 								<p>
-									Resultado técnico {step.technicalStatus ?? 'desconhecido'} · Artefatos{' '}
+									{step.attempts} {step.attempts === 1 ? 'tentativa' : 'tentativas'} · Artefatos{' '}
 									{step.artifacts} · Verificações aprovadas {step.checksPassed} · Falhas{' '}
 									{step.checksFailed}
 								</p>
 							)}
+							<details className="text-xs">
+								<summary className="cursor-pointer">Identificadores</summary>
+								<p>
+									Agente {step.agentId} · Aba {step.tabId} · Mensagem {step.messageId || '?'} ·{' '}
+									{step.identity} · Tentativas {step.attempts}
+								</p>
+								{executions &&
+									step.attemptRuns.map((run) => (
+										<code className="block break-all" key={run.runId}>
+											{run.runId}
+										</code>
+									))}
+							</details>
 						</section>
 					))}
 				</>

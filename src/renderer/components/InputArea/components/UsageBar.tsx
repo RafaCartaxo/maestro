@@ -31,6 +31,8 @@ export function UsageBar({
 	redThreshold,
 	stats,
 	onTimeline,
+	cost,
+	costTitle,
 }: {
 	session: Session;
 	theme: Theme;
@@ -42,6 +44,9 @@ export function UsageBar({
 	redThreshold: number;
 	stats?: UsageStats;
 	onTimeline: (anchor: HTMLElement) => void;
+	/** Formatted conversation cost. The header pill gives way first on a narrow window. */
+	cost?: string;
+	costTitle?: string;
 }) {
 	const id = useId();
 	const [expanded, setExpanded] = useState(false);
@@ -235,7 +240,7 @@ export function UsageBar({
 					}
 					color={failed ? theme.colors.warning : theme.colors.textMain}
 					padding="p-1.5"
-					className="shrink-0"
+					className="usage-refresh shrink-0"
 				>
 					<RefreshCw
 						size={15}
@@ -276,6 +281,14 @@ export function UsageBar({
 							Context timeline
 						</button>
 						<dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+							{cost && (
+								<div className="flex gap-1" title={costTitle}>
+									<dt>Cost</dt>
+									<dd className="tabular-nums" style={{ color: theme.colors.textMain }}>
+										{cost}
+									</dd>
+								</div>
+							)}
 							{tokenFields.map(({ label, count }) => (
 								<div key={label} className="flex gap-1">
 									<dt>{label}</dt>
@@ -292,6 +305,20 @@ export function UsageBar({
 							<strong style={{ color: theme.colors.textMain }}>
 								Account quota · {provider === 'claude-code' ? 'Claude' : 'Codex'}
 							</strong>
+							<button
+								type="button"
+								onClick={() => void refresh()}
+								disabled={!accountKey || busy}
+								className="usage-refresh-inline items-center gap-1 rounded border px-2 py-1 disabled:opacity-60"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								<RefreshCw
+									size={13}
+									className={busy ? 'motion-safe:animate-spin' : ''}
+									aria-hidden="true"
+								/>
+								Update quota
+							</button>
 						</div>
 						{profile && (profile.accountKey || profile.credential) && (
 							<dl className="mt-1 flex gap-2">

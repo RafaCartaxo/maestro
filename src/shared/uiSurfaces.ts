@@ -140,7 +140,7 @@ export const UI_SURFACES: UiSurface[] = [
 		description: 'Track chat, Auto Run and Cue work, queues and interruptions.',
 		shortcutId: 'agentRunDashboard',
 		commandPalette: 'Central (AgentRun Dashboard)',
-		click: 'the activity icon beside notifications',
+		click: 'the Central button beside notifications',
 	},
 	{
 		id: 'usage-dashboard',

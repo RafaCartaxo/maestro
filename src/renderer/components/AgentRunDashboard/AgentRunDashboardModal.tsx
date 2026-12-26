@@ -1,12 +1,13 @@
 import { DeliveryRequests } from './DeliveryRequests';
 import { selectModalData, useModalStore } from '../../stores/modalStore';
-import { isWebDesktop } from '../../utils/runtimeContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ListChecks, RefreshCw, Search, X } from 'lucide-react';
+import { ExternalLink, ListChecks, RefreshCw, Search, X } from 'lucide-react';
 import { AGENT_RUN_STATUSES, KNOWN_AGENT_RUN_PROVIDERS } from '../../../shared/agent-run';
 import type { CampaignTask } from '../../../shared/campaign';
 import type { Theme } from '../../types';
+import { notifyToast } from '../../stores/notificationStore';
+import { isWebDesktop } from '../../utils/runtimeContext';
 import { MODAL_PRIORITIES } from '../../constants/modalPriorities';
 import { useModalLayer } from '../../hooks/ui/useModalLayer';
 import { useBracketTabCycle } from '../../hooks/utils/useBracketTabCycle';
@@ -31,8 +32,13 @@ import { CampaignList } from './CampaignList';
 
 /** Tab order of the Runs / Campaigns strip, walked by Cmd/Ctrl+Shift+[ / ]. */
 const VISIT_KEY = 'maestro.agentRun.overview.lastViewed';
-const VIEW_MODES: readonly ViewMode[] = ['overview', 'runs', 'campaigns'];
-const CENTRAL_MODES: readonly ViewMode[] = [...VIEW_MODES, 'deliveries', 'executions'];
+const VIEW_MODES: readonly ViewMode[] = [
+	'deliveries',
+	'executions',
+	'overview',
+	'runs',
+	'campaigns',
+];
 
 interface AgentRunDashboardModalProps {
 	isOpen: boolean;
@@ -54,11 +60,10 @@ function AgentRunDashboardBody({
 	}, [target]);
 	const [revision, setRevision] = useState(0);
 	const scoped = viewMode === 'deliveries' || viewMode === 'executions';
-	const local = !isWebDesktop();
 	const cue = useCue({ enabled: !scoped, activityLimit: 25 });
 	useBracketTabCycle({
 		enabled: true,
-		values: local ? CENTRAL_MODES : VIEW_MODES,
+		values: VIEW_MODES,
 		active: viewMode,
 		onChange: setViewMode,
 	});
@@ -155,6 +160,21 @@ function AgentRunDashboardBody({
 		showRun,
 	]);
 
+	const [opening, setOpening] = useState(false);
+	const openInBrowser = async () => {
+		setOpening(true);
+		const result = await window.maestro.agentRun
+			.openCentral()
+			.catch((error: Error) => ({ success: false, error: error.message }));
+		setOpening(false);
+		if (!result.success)
+			notifyToast({
+				color: 'red',
+				title: 'Central',
+				message: result.error ?? 'A Central não iniciou.',
+			});
+	};
+
 	const selectRun = useCallback(
 		async (runId: string) => {
 			setMissingRunMessage(null);
@@ -193,7 +213,7 @@ function AgentRunDashboardBody({
 	return createPortal(
 		<div className="modal-overlay fixed inset-0 z-[542] flex items-center justify-center bg-black/60 p-2 sm:p-4">
 			<div
-				className="flex h-full min-w-0 w-full max-w-[1500px] flex-col overflow-y-auto [overflow-wrap:anywhere] sm:h-[86vh] sm:w-[96vw] rounded-2xl border shadow-2xl"
+				className="central-dialog flex h-full min-w-0 w-full max-w-[1500px] flex-col overflow-y-auto [overflow-wrap:anywhere] sm:h-[86vh] sm:w-[96vw] rounded-2xl border shadow-2xl"
 				style={{
 					backgroundColor: theme.colors.bgMain,
 					borderColor: theme.colors.border,
@@ -207,15 +227,28 @@ function AgentRunDashboardBody({
 					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-2">
 							<ListChecks className="h-5 w-5" style={{ color: theme.colors.accent }} />
-							<h2 className="text-base font-semibold sm:text-lg">Central (AgentRun Dashboard)</h2>
+							<h2 className="text-base font-semibold sm:text-lg">Central</h2>
 						</div>
 						<p className="mt-1 hidden text-sm md:block" style={{ color: theme.colors.textDim }}>
 							{scoped
-								? 'Entregas e Execuções mostram pedidos do grupo. Overview, Runs e Campaigns abrangem todos os agentes.'
+								? 'Ficha, pedidos e tentativas do grupo escolhido.'
 								: 'Live work and queues across agents. Open Runs for individual attempts and background tasks.'}
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
+						{!isWebDesktop() && (
+							<button
+								type="button"
+								onClick={() => void openInBrowser()}
+								disabled={opening}
+								title="Todos os grupos em uma página, também com o Maestro fechado"
+								className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm disabled:opacity-60"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								<ExternalLink className="h-4 w-4" aria-hidden="true" />
+								{opening ? 'Abrindo…' : 'Abrir no navegador'}
+							</button>
+						)}
 						<button
 							type="button"
 							onClick={scoped ? () => setRevision((r) => r + 1) : refreshAll}
@@ -230,7 +263,7 @@ function AgentRunDashboardBody({
 							type="button"
 							onClick={onClose}
 							className="rounded-md p-2 hover:bg-white/5"
-							aria-label="Close AgentRun dashboard"
+							aria-label="Close Central"
 						>
 							<X className="h-5 w-5" />
 						</button>
@@ -241,7 +274,33 @@ function AgentRunDashboardBody({
 					className="shrink-0 border-b px-3 py-2 sm:px-5 sm:py-3"
 					style={{ borderColor: theme.colors.border }}
 				>
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+						<span
+							className="hidden text-2xs uppercase tracking-wider sm:inline"
+							style={{ color: theme.colors.textDim }}
+						>
+							Grupo
+						</span>
+						<ToolbarButton
+							theme={theme}
+							active={viewMode === 'deliveries'}
+							onClick={() => setViewMode('deliveries')}
+						>
+							Entregas
+						</ToolbarButton>
+						<ToolbarButton
+							theme={theme}
+							active={viewMode === 'executions'}
+							onClick={() => setViewMode('executions')}
+						>
+							Execuções
+						</ToolbarButton>
+						<span
+							className="ml-3 hidden text-2xs uppercase tracking-wider sm:inline"
+							style={{ color: theme.colors.textDim }}
+						>
+							Todos
+						</span>
 						<ToolbarButton
 							theme={theme}
 							active={viewMode === 'overview'}
@@ -263,24 +322,6 @@ function AgentRunDashboardBody({
 						>
 							{scoped ? 'Campaigns' : `Campaigns (${filteredCampaigns.length})`}
 						</ToolbarButton>
-						{local && (
-							<>
-								<ToolbarButton
-									theme={theme}
-									active={viewMode === 'deliveries'}
-									onClick={() => setViewMode('deliveries')}
-								>
-									Entregas
-								</ToolbarButton>
-								<ToolbarButton
-									theme={theme}
-									active={viewMode === 'executions'}
-									onClick={() => setViewMode('executions')}
-								>
-									Execuções
-								</ToolbarButton>
-							</>
-						)}
 						{!scoped && viewMode !== 'overview' && (
 							<div
 								className="ml-auto flex w-full min-w-0 sm:w-[260px] items-center gap-2 rounded-md border px-2 py-1"

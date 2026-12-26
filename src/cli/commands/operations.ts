@@ -1,5 +1,5 @@
 import { centralSummary } from '../services/central-summary';
-import { readFileSync, statSync, lstatSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
@@ -35,6 +35,13 @@ import type { SessionInfo, UsageStats } from '../../shared/types';
 import { estimateContextUsage } from '../../main/parsers/usage-aggregator';
 import page from './operations.html?raw';
 import { deliveryStageLabel } from '../../shared/deliveryStage';
+import {
+	CENTRAL_BUILD_HEADER,
+	centralBuild,
+	openInBrowser,
+	readCentralEndpoint,
+	startCentral,
+} from '../services/central-launcher';
 import { readBoard, inspectProof, recordDelivery } from '../services/operations-board';
 
 export function boardTasks(content: string) {
@@ -540,7 +547,27 @@ export async function operations(options: {
 	context?: string;
 	record?: string;
 	endpoint?: string;
+	start?: boolean;
+	open?: boolean;
 }) {
+	if (options.start || options.open) {
+		if (options.serve || options.context || options.record || options.json)
+			throw Error('Use --start ou --open só com --board e --endpoint.');
+		// The desktop, the shortcut and the scripts must reach the same page.
+		const source = options.board ?? process.env.CENTRAL_BOARD;
+		try {
+			const board = source ? realpathSync(resolveCliPath(source)) : '';
+			// The server runs detached, so a broken board has to be reported from here.
+			if (board) readBoard(board);
+			const url = await startCentral(board, options.endpoint && resolveCliPath(options.endpoint));
+			if (options.open) await openInBrowser(url);
+			console.log(url);
+		} catch (error) {
+			console.error((error as Error).message);
+			process.exitCode = 1;
+		}
+		return;
+	}
 	const path = options.board ? resolveCliPath(options.board) : '';
 	if (options.record) {
 		if (!path) throw Error('Use --board com --record.');
@@ -579,29 +606,34 @@ export async function operations(options: {
 		return;
 	}
 	const endpoint = options.endpoint && resolveCliPath(options.endpoint);
-	let route = '/' + randomUUID() + '/';
-	let port = 0;
-	if (endpoint && existsSync(endpoint)) {
-		const stat = lstatSync(endpoint);
-		if (!stat.isFile() || (process.platform !== 'win32' && stat.mode & 0o077))
-			throw Error('Endpoint deve ser arquivo privado.');
-		const saved = JSON.parse(readFileSync(endpoint, 'utf8'));
-		const match = /^http:\/\/127\.0\.0\.1:(\d{1,5})(\/[a-f0-9-]{36}\/)$/.exec(saved.url);
-		if (saved.board !== path || !match || !Number(match[1]) || Number(match[1]) > 65535)
-			throw Error('Endpoint inválido ou de outra Central.');
-		port = Number(match[1]);
-		route = match[2];
-	}
+	const saved = endpoint ? readCentralEndpoint(endpoint, path) : undefined;
+	const route = saved?.route ?? '/' + randomUUID() + '/';
+	const port = saved?.port ?? 0;
+	const build = centralBuild();
 	let origin = '';
 	let cache = first;
 	let pending: Promise<typeof first> | undefined;
 	const server = createServer(async (req, res) => {
 		res.setHeader('Cache-Control', 'no-store');
 		res.setHeader('Referrer-Policy', 'no-referrer');
+		res.setHeader(CENTRAL_BUILD_HEADER, build);
 		res.setHeader(
 			'Content-Security-Policy',
 			"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 		);
+		// Browsers always send Origin on a POST, so a page cannot reach this.
+		if (
+			req.method === 'POST' &&
+			req.url === route + 'stop' &&
+			'http://' + req.headers.host === origin &&
+			!req.headers.origin
+		) {
+			res.writeHead(204, { Connection: 'close' }).end();
+			server.close();
+			server.closeIdleConnections();
+			setTimeout(() => server.closeAllConnections(), 500).unref();
+			return;
+		}
 		if (
 			req.method !== 'GET' ||
 			'http://' + req.headers.host !== origin ||

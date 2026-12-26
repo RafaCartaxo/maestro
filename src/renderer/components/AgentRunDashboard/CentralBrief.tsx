@@ -5,6 +5,7 @@ import { DetailLine, Pill } from './dashboardPrimitives';
 import { formatTime } from './dashboardHelpers';
 import { useCentralRead } from './useCentralRead';
 import { deliveryStageLabel } from '../../../shared/deliveryStage';
+import { deliveryActions, deliverySections } from '../../../shared/deliveryText';
 
 const readSummary = (id: string) => window.maestro.agentRun.centralSummary(id);
 
@@ -68,7 +69,7 @@ export function CentralBrief({
 		>
 			<div className="flex items-center gap-2 flex-wrap">
 				<strong className="mr-auto">{b?.name ?? 'Atividade do grupo'}</strong>
-				<Pill theme={theme}>{busy} em atividade no grupo</Pill>
+				{busy > 0 && <Pill theme={theme}>{busy} em atividade</Pill>}
 				{b?.stage && (
 					<Pill theme={theme}>
 						{b.stage === 'technical' && b.accepted ? 'Aceita' : deliveryStageLabel(b.stage)}
@@ -94,8 +95,15 @@ export function CentralBrief({
 				<div className="flex flex-wrap gap-4">
 					<div className="min-w-0 flex-1 basis-80 space-y-3">
 						<div className="border-l-2 pl-3" style={{ borderColor: theme.colors.accent }}>
-							<strong style={{ color: theme.colors.accent }}>Próxima ação da ficha</strong>
-							<p className="whitespace-pre-line">{b.next}</p>
+							<strong style={{ color: theme.colors.accent }}>Próxima ação</strong>
+							<dl className="mt-1 space-y-1.5">
+								{deliveryActions(b.next).map(({ who, what }, i) => (
+									<div key={i} className="sm:flex sm:gap-3">
+										{who && <dt className="shrink-0 font-semibold sm:w-40">{who}</dt>}
+										<dd className="min-w-0">{what}</dd>
+									</div>
+								))}
+							</dl>
 						</div>
 						{b.blocker && <p style={{ color: theme.colors.warning }}>Impedimento: {b.blocker}</p>}
 						<div>
@@ -104,7 +112,25 @@ export function CentralBrief({
 								Atualizada em {formatTime(b.at)} por {b.agent}
 							</p>
 						</div>
-						{b.note && <p className="whitespace-pre-line">{b.note}</p>}
+						{deliverySections(b.note).map(({ title, lines }, i) => (
+							<div key={i} className="max-w-3xl">
+								{title && (
+									<h4 className="mb-1 font-semibold" style={{ color: theme.colors.accent }}>
+										{title}
+									</h4>
+								)}
+								{lines.map(({ text, item }, line) =>
+									item ? (
+										<p key={line} className="flex gap-2 py-0.5">
+											<span aria-hidden="true">•</span>
+											<span className="min-w-0">{text}</span>
+										</p>
+									) : (
+										<p key={line}>{text}</p>
+									)
+								)}
+							</div>
+						))}
 						{b.acceptance && (
 							<p>
 								<strong>Pronta quando:</strong> {b.acceptance}

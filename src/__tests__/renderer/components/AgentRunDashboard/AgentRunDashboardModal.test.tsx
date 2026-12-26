@@ -6,6 +6,7 @@
  * internals.
  */
 
+import { useNotificationStore } from '../../../../renderer/stores/notificationStore';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -409,19 +410,18 @@ describe('AgentRunDashboardModal', () => {
 			expect(agentRunApi().list).not.toHaveBeenCalled();
 			expect(agentRunApi().campaigns.list).not.toHaveBeenCalled();
 			const picker = (await screen.findByLabelText('Pedido')) as HTMLSelectElement;
-			expect(screen.getByText('Pedido other-request')).toBeInTheDocument();
+			expect(screen.getByText('Ver execuções do pedido')).toBeInTheDocument();
 			expect(await screen.findByText('Observação vencida')).toBeInTheDocument();
 			expect(screen.getByText(/Revisões divergentes/)).toBeInTheDocument();
 			fireEvent.change(screen.getByLabelText('Buscar cartão'), { target: { value: 'example' } });
 			expect(screen.getByText(/Alerta para conferência/)).toBeInTheDocument();
 			fireEvent.change(picker, { target: { value: picker.options[2].value } });
 			fireEvent.click(screen.getByText('Ver execuções do pedido'));
-			expect(screen.getByText('Pedido parent')).toBeInTheDocument();
 			expect(screen.getByText(/Prazo de retorno esgotado em/)).toBeInTheDocument();
 			expect(screen.getByText('Dependências da referência histórica · TEST-3')).toBeInTheDocument();
-			expect(screen.getByText(/completed/)).toBeInTheDocument();
+			expect(screen.getAllByText('Tentativa 13')).toHaveLength(1);
 			expect(screen.getAllByText(/^reply-/)).toHaveLength(13);
-			expect(screen.getByText('cancelled')).toBeInTheDocument();
+			expect(screen.getByText('Cancelada')).toBeInTheDocument();
 			fireEvent.click(screen.getByText('Voltar à entrega'));
 			expect(screen.queryByText('reply-0')).toBeNull();
 			fireEvent.click(screen.getByText('Execuções'));
@@ -438,6 +438,23 @@ describe('AgentRunDashboardModal', () => {
 			Reflect.deleteProperty(window.maestro.agentRun, 'deliveries');
 			Reflect.deleteProperty(window.maestro.agentRun, 'centralSummary');
 		}
+	});
+	it('opens the page with every group in the browser and reports a failure', async () => {
+		const openCentral = vi
+			.fn()
+			.mockResolvedValueOnce({ success: true })
+			.mockResolvedValueOnce({ success: false, error: 'Board inválido' });
+		Object.assign(window.maestro.agentRun, { openCentral });
+		const toasts = () => useNotificationStore.getState().toasts.map((toast) => toast.message);
+		renderModal();
+		const button = await screen.findByRole('button', { name: 'Abrir no navegador' });
+		fireEvent.click(button);
+		await waitFor(() => expect(openCentral).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(button).toBeEnabled());
+		expect(toasts()).not.toContain('Board inválido');
+		fireEvent.click(button);
+		await waitFor(() => expect(toasts()).toContain('Board inválido'));
+		Reflect.deleteProperty(window.maestro.agentRun, 'openCentral');
 	});
 	it('addresses the exact held item from the overview', async () => {
 		const controlQueue = vi.fn().mockResolvedValue({ success: true });

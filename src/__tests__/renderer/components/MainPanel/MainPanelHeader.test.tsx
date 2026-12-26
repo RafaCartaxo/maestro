@@ -522,11 +522,10 @@ describe('MainPanelHeader', () => {
 			expect(mockOpenModal).toHaveBeenCalledWith('agentRunDashboard', { initialTab: 'deliveries' });
 		});
 
-		it.each([390, 1200])('opens the run overview directly at %i px', (width) => {
+		it.each([390, 1200])('keeps a single way into the Central at %i px', (width) => {
 			setViewportWidth(width);
 			render(<MainPanelHeader {...defaultProps} />);
-			fireEvent.click(screen.getByRole('button', { name: /AgentRun Dashboard/ }));
-			expect(mockOpenModal).toHaveBeenCalledWith('agentRunDashboard');
+			expect(screen.getAllByRole('button', { name: /Central|AgentRun/ })).toHaveLength(1);
 		});
 
 		it('opens the command palette when the Quick Actions button is clicked', () => {
@@ -551,7 +550,9 @@ describe('MainPanelHeader', () => {
 
 	it('renders cost tracker', () => {
 		render(<MainPanelHeader {...defaultProps} />);
-		expect(screen.getByText('$1.23')).toBeInTheDocument();
+		expect(document.querySelector('.header-cost-widget')).toHaveTextContent('$1.23');
+		// The usage details repeat it for windows too narrow for the pill.
+		expect(screen.getByText('Cost').nextElementSibling).toHaveTextContent('$1.23');
 	});
 
 	it('hides UUID pill and cost when file tab is active', () => {
