@@ -6,6 +6,7 @@
  * internals.
  */
 
+import { useNotificationStore } from '../../../../renderer/stores/notificationStore';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -437,6 +438,23 @@ describe('AgentRunDashboardModal', () => {
 			Reflect.deleteProperty(window.maestro.agentRun, 'deliveries');
 			Reflect.deleteProperty(window.maestro.agentRun, 'centralSummary');
 		}
+	});
+	it('opens the page with every group in the browser and reports a failure', async () => {
+		const openCentral = vi
+			.fn()
+			.mockResolvedValueOnce({ success: true })
+			.mockResolvedValueOnce({ success: false, error: 'Board inválido' });
+		Object.assign(window.maestro.agentRun, { openCentral });
+		const toasts = () => useNotificationStore.getState().toasts.map((toast) => toast.message);
+		renderModal();
+		const button = await screen.findByRole('button', { name: 'Abrir no navegador' });
+		fireEvent.click(button);
+		await waitFor(() => expect(openCentral).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(button).toBeEnabled());
+		expect(toasts()).not.toContain('Board inválido');
+		fireEvent.click(button);
+		await waitFor(() => expect(toasts()).toContain('Board inválido'));
+		Reflect.deleteProperty(window.maestro.agentRun, 'openCentral');
 	});
 	it('addresses the exact held item from the overview', async () => {
 		const controlQueue = vi.fn().mockResolvedValue({ success: true });

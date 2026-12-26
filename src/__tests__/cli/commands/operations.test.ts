@@ -4,7 +4,7 @@ import page from '../../../cli/commands/operations.html?raw';
 import { openModal } from '../../../cli/commands/open-modal';
 import { recordDelivery } from '../../../cli/services/operations-board';
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { boardTasks, operations, operationsSnapshot } from '../../../cli/commands/operations';
@@ -211,6 +211,25 @@ describe('operations', () => {
 			expect(JSON.stringify(c)).not.toContain('private');
 		} finally {
 			links.length = 0;
+		}
+	});
+	it('serves one private address that only a launcher can stop', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'central-'));
+		const endpoint = join(dir, 'address');
+		try {
+			await operations({ serve: true, endpoint });
+			await vi.waitFor(() => expect(existsSync(endpoint)).toBe(true));
+			const { url } = JSON.parse(readFileSync(endpoint, 'utf8'));
+			const page = await fetch(url);
+			expect(page.headers.get('x-central-build')).toMatch(/^[a-f0-9]{16}$/);
+			await page.text();
+			const stop = (headers = {}) => fetch(url + 'stop', { method: 'POST', headers });
+			expect((await stop({ Origin: new URL(url).origin })).status).toBe(403);
+			expect((await fetch(url + 'stop')).status).toBe(404);
+			expect((await stop()).status).toBe(204);
+			await vi.waitFor(() => expect(fetch(url)).rejects.toThrow());
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
 		}
 	});
 	it('uses Auto Run checkbox semantics and preserves source line numbers', () => {

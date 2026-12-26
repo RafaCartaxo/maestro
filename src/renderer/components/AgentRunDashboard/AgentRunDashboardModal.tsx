@@ -2,10 +2,12 @@ import { DeliveryRequests } from './DeliveryRequests';
 import { selectModalData, useModalStore } from '../../stores/modalStore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ListChecks, RefreshCw, Search, X } from 'lucide-react';
+import { ExternalLink, ListChecks, RefreshCw, Search, X } from 'lucide-react';
 import { AGENT_RUN_STATUSES, KNOWN_AGENT_RUN_PROVIDERS } from '../../../shared/agent-run';
 import type { CampaignTask } from '../../../shared/campaign';
 import type { Theme } from '../../types';
+import { notifyToast } from '../../stores/notificationStore';
+import { isWebDesktop } from '../../utils/runtimeContext';
 import { MODAL_PRIORITIES } from '../../constants/modalPriorities';
 import { useModalLayer } from '../../hooks/ui/useModalLayer';
 import { useBracketTabCycle } from '../../hooks/utils/useBracketTabCycle';
@@ -158,6 +160,21 @@ function AgentRunDashboardBody({
 		showRun,
 	]);
 
+	const [opening, setOpening] = useState(false);
+	const openInBrowser = async () => {
+		setOpening(true);
+		const result = await window.maestro.agentRun
+			.openCentral()
+			.catch((error: Error) => ({ success: false, error: error.message }));
+		setOpening(false);
+		if (!result.success)
+			notifyToast({
+				color: 'red',
+				title: 'Central',
+				message: result.error ?? 'A Central não iniciou.',
+			});
+	};
+
 	const selectRun = useCallback(
 		async (runId: string) => {
 			setMissingRunMessage(null);
@@ -219,6 +236,19 @@ function AgentRunDashboardBody({
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
+						{!isWebDesktop() && (
+							<button
+								type="button"
+								onClick={() => void openInBrowser()}
+								disabled={opening}
+								title="Todos os grupos em uma página, também com o Maestro fechado"
+								className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm disabled:opacity-60"
+								style={{ borderColor: theme.colors.border, color: theme.colors.textMain }}
+							>
+								<ExternalLink className="h-4 w-4" aria-hidden="true" />
+								{opening ? 'Abrindo…' : 'Abrir no navegador'}
+							</button>
+						)}
 						<button
 							type="button"
 							onClick={scoped ? () => setRevision((r) => r + 1) : refreshAll}

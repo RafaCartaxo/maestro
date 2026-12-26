@@ -241,9 +241,20 @@ A Central compara os cinco campos de identidade. Apenas `passed` indica compatib
 
 ## Serviço local e recuperação
 
-No Linux com systemd de usuário, execute `scripts/central.sh`. O lançador usa a CLI compilada no checkout e, na falta dela, a instalada em `/opt/Maestro`. Defina `CENTRAL_CLI` para escolher outra. Para abrir em segundo plano use `CENTRAL_AGENT=id-do-agente scripts/central.sh --open`. Para outra Central, defina `CENTRAL_BOARD` e uma unidade `CENTRAL_UNIT` exclusiva. Com uma fonte somente para leitura, use `CENTRAL_ENDPOINT` para guardar o endereço em um arquivo privado do Maestro. O lançador verifica a página e os contextos em `data`. O processo sobrevive ao shell e reinicia em falhas enquanto a sessão do usuário estiver disponível.
+A Central tem duas leituras das mesmas fichas. No aplicativo, ela mostra o grupo escolhido. No navegador, uma página reúne todos os grupos, com Auto Run, Cue, cotas e recursos da máquina.
 
-O arquivo privado `<painel>.endpoint` guarda a porta e o caminho aleatório para a mesma Central. Não o publique nem registre seu conteúdo em logs. Sem `--endpoint`, a CLI mantém endereços efêmeros. A aba sinaliza falha na próxima consulta e volta a consultar o mesmo endereço quando o serviço retorna. Após encerrar a sessão, execute o lançador novamente. Para substituir uma unidade antiga, aguarde autorização para pará-la e execute o lançador com `--open`. Para porta ocupada ou rotação, confira o processo, pare apenas a unidade correta e mova o arquivo de endereço para um local privado antes da reabertura. Feche a aba antiga após conferir a nova. A CLI recusa endereço de outro painel.
+Para abrir a página, clique em **Abrir no navegador** na janela da Central. No terminal, use:
+
+```bash
+maestro-cli operations --open     # inicia ou reaproveita e abre no navegador padrão
+maestro-cli operations --start    # faz o mesmo, sem abrir, e imprime o endereço
+```
+
+Os dois usam o painel de `--board` ou, sem ele, o de `CENTRAL_BOARD`. Sem nenhum, a página mostra os grupos observados. O serviço roda separado do aplicativo e continua com o Maestro fechado. Nesse caso, as fichas e o histórico salvo continuam visíveis e a atividade ao vivo fica indisponível. Para abrir a página em uma aba do Maestro, use `maestro-cli open-browser "$(maestro-cli operations --start)" --agent <id> --background`.
+
+O arquivo privado `<painel>.endpoint` guarda a porta e o caminho aleatório, por isso o endereço é o mesmo a cada início e pode ir para os favoritos. Ele só responde neste computador e enquanto o serviço estiver ativo. O endereço muda apenas se outro programa ocupar a porta. Não o publique nem registre em logs. Após reiniciar o computador, abra pelo botão ou pelo comando. Quando a CLI é atualizada, a próxima abertura troca o serviço antigo pelo novo no mesmo endereço.
+
+`operations --serve` continua disponível para manter o serviço em primeiro plano ou em uma unidade própria. Sem `--endpoint`, cada execução cria um endereço novo. A CLI recusa o arquivo de endereço de outro painel.
 
 ## Fontes e limites
 

@@ -17,7 +17,7 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 
 ## Versão instalada e publicada
 
-- A edição vigente é a **1.0.6-5**, do commit `a7466e5e98`, publicada em [maestro-local-1.0.6-5](https://github.com/RafaCartaxo/maestro/releases/tag/maestro-local-1.0.6-5) para Linux x86_64 (RPM, DEB e AppImage). Mantenha uma única instalação por máquina.
+- A edição vigente é a release mais recente em [Releases](https://github.com/RafaCartaxo/maestro/releases/latest), para Linux x86_64 (RPM, DEB e AppImage). A tag `maestro-local-<versão>-<revisão>` traz o número e as notas trazem o commit. Mantenha uma única instalação por máquina.
 - No RPM e no DEB, o aplicativo fica em `/opt/Maestro`, com a CLI em `/opt/Maestro/resources/maestro-cli.js`. Use essa CLI em agentes, scripts e documentos. A CLI compilada em `dist/` serve só para desenvolver neste checkout.
 - Confira a instalação com `node /opt/Maestro/resources/maestro-cli.js version --json`. O campo `commitHash` deve corresponder à release.
 - Para o board privado, defina `CENTRAL_BOARD` no ambiente da sessão. No Linux com systemd, use um arquivo em `~/.config/environment.d/` e entre de novo na sessão. Veja a [Central de entregas](central-de-entregas.md#board-privado-no-desktop).
@@ -34,6 +34,8 @@ Esta distribuição mantém mudanças locais sobre o [Maestro oficial](https://g
 | Modelos e custo         | A interface usa o modelo reportado quando disponível. O custo do Codex pode ser estimado a partir das chamadas registradas e é identificado como estimativa.                  | Confira a identificação do modelo e o rótulo do custo no cabeçalho.                                    |
 | Retorno de conversas    | No Cue, `agent.completed` também reconhece o fim de uma conversa comum. Com `include_output_from: []`, o aviso funciona só como sinal, sem o texto da resposta.               | Habilite a assinatura e termine uma conversa do agente de origem. Confira um disparo em `cue list`.    |
 | Próxima ação            | Em `operations --context`, `manualNext` conserva a orientação da ficha quando `next` mostra um alerta calculado.                                                              | Compare os dois campos em um grupo com atividade em curso.                                             |
+| Central                 | Uma só entrada no cabeçalho, ficha em seções no computador e no Maestro Web, e página com todos os grupos no navegador, também com o Maestro fechado.                         | Clique em **Central** e em **Abrir no navegador**.                                                     |
+| Atividade do Cue        | `cue activity -n N` mostra as N execuções mais recentes, da mais nova para a mais antiga.                                                                                     | Compare `cue activity -n 3` com o horário atual.                                                       |
 | Instruções para agentes | O `AGENTS.md` cabe no limite de leitura informado pelo Codex e aponta para o guia completo em `CLAUDE.md`.                                                                    | Abra uma nova sessão Codex neste checkout.                                                             |
 
 ## Acompanhamento do Auto Run
@@ -50,7 +52,7 @@ Os prompts padrão de execução por documento e por objetivo pedem autorizaçã
 
 ## Central de acompanhamento
 
-Abra **AgentRun Dashboard** pelo botão **Central** ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. As entregas por grupo estão na [Central de entregas](central-de-entregas.md).
+Abra **AgentRun Dashboard** pelo botão **Central** ao lado do sino, pela paleta ou com Ctrl+Alt+A (Option+Command+A no macOS). A CLI correspondente aceita `maestro-cli open runs`. As entregas por grupo estão na [Central de entregas](central-de-entregas.md). Na janela da Central, **Abrir no navegador** inicia a página com todos os grupos, se preciso, e a abre.
 
 - **Paused** reúne pausas por erro do chat e do Auto Run. O selo no cabeçalho soma essas pausas e as interrupções do Auto Run que precisam de revisão. A configuração de retomada automática não garante que o processo será retomado. O horário de renovação aparece somente se informado.
 - **Running** mostra abas de conversa em execução, Auto Run e eventos ativos do Cue. **Waiting** soma itens da fila do chat e eventos do Cue. Um agente pode executar e aguardar trabalhos diferentes ao mesmo tempo.
@@ -102,6 +104,6 @@ git remote add upstream https://github.com/RunMaestro/Maestro.git
 3. Rode as verificações do repositório e o teste de inicialização do pacote Linux. Registre o commit exato e os resultados nas notas de cada versão distribuída.
 4. Gere os pacotes pelo workflow **Maestro local packages**. Informe em `revision` um número maior que o da última release. Sem ele, o pacote Linux sai como candidato, que o RPM considera mais antigo que qualquer release.
 5. Publique o instalador e o código-fonte correspondente em uma release própria, com a tag `maestro-local-<versão>-<revisão>`. Use o mesmo identificador de pacote para que a atualização substitua a instalação anterior e reaproveite o atalho do sistema.
-6. Após instalar, confira `commitHash`, agentes, abas e Central. Atualize **Versão instalada e publicada** e apague os pacotes e cópias locais anteriores.
+6. Após instalar, confira `commitHash`, agentes, abas e Central. Apague os pacotes e cópias locais anteriores.
 
 Os workflows de publicação oficial, promoção de branches e manutenção automática de issues são restritos ao repositório original. A CI roda em `maestro-local`.

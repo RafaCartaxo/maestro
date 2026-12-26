@@ -4,7 +4,9 @@ import {
 	redactOperationValue,
 	type DeliveryMember,
 } from '../../../shared/deliveryFlow';
-import { ipcMain, type BrowserWindow } from 'electron';
+import { execFile } from 'node:child_process';
+import { ipcMain, shell, type BrowserWindow } from 'electron';
+import { resolveMaestroCliScriptPath } from '../../cue/cue-cli-executor';
 import { controlQueueItem } from '../../web-server/callbacks/queueCallbacks';
 import { logger } from '../../utils/logger';
 import {
@@ -65,6 +67,22 @@ function isBridgeEvent(event: unknown): boolean {
 	return e?.type === 'bridge' && e.sender === undefined;
 }
 
+/** Starts or reuses the Central page through the bundled CLI and returns its address. */
+function startCentralPage(): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile(
+			process.execPath,
+			[resolveMaestroCliScriptPath(), 'operations', '--start'],
+			{ env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 45_000 },
+			(error, stdout, stderr) => {
+				const url = stdout.trim();
+				if (!error && /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9-]{36}\/$/.test(url)) resolve(url);
+				else reject(Error(stderr.trim().split('\n').pop() || 'A Central não iniciou.'));
+			}
+		);
+	});
+}
+
 export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): void {
 	const { getProcessManager, settingsStore } = deps;
 	ipcMain.handle('agentRun:centralSummary', (event, groupId: string) => {
@@ -87,6 +105,18 @@ export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): voi
 			return { status: 'missing' };
 		// Daily comments and scenario texts stay on the local desktop.
 		return centralSummary(process.env.CENTRAL_BOARD, groupId, remote ? 'cli' : 'desktop');
+	});
+	ipcMain.handle('agentRun:openCentral', async (event) => {
+		// The page only answers on this computer, so remote access has nothing to open.
+		const sender = deps.getMainWindow?.()?.webContents;
+		if (!sender || event.sender !== sender) throw Error('Central indisponível neste acesso.');
+		try {
+			await shell.openExternal(await startCentralPage());
+			return { success: true };
+		} catch (error) {
+			logger.error('Failed to open the Central page', LOG_CONTEXT, toErrorMessage(error));
+			return { success: false, error: toErrorMessage(error) };
+		}
 	});
 	ipcMain.handle('agentRun:deliveries', (event, groupId: string) => {
 		const sender = deps.getMainWindow?.()?.webContents;

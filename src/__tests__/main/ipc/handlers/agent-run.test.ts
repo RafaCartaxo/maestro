@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ipcMain } from 'electron';
+import { ipcMain, shell } from 'electron';
+import { execFile } from 'node:child_process';
 
 const { registeredHandlers, storeMocks, loggerMock } = vi.hoisted(() => ({
 	registeredHandlers: new Map<string, Parameters<typeof ipcMain.handle>[1]>(),
@@ -20,7 +21,15 @@ const { registeredHandlers, storeMocks, loggerMock } = vi.hoisted(() => ({
 	},
 }));
 
+vi.mock('node:child_process', async (original) => ({
+	...(await original<typeof import('node:child_process')>()),
+	execFile: vi.fn(),
+}));
+vi.mock('../../../../main/cue/cue-cli-executor', () => ({
+	resolveMaestroCliScriptPath: () => '/cli.js',
+}));
 vi.mock('electron', () => ({
+	shell: { openExternal: vi.fn() },
 	ipcMain: {
 		handle: vi.fn((channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
 			registeredHandlers.set(channel, handler);
@@ -46,7 +55,7 @@ describe('AgentRun IPC handlers', () => {
 		});
 	});
 
-	it('restricts delivery reads to the desktop and the requested group', () => {
+	it('restricts delivery reads to the desktop and the requested group', async () => {
 		const sender = { mainFrame: {} };
 		const link = {
 			groupId: 'g',
@@ -82,6 +91,26 @@ describe('AgentRun IPC handlers', () => {
 		expect(brief({ sender, senderFrame: sender.mainFrame }, 'unknown')).toEqual({
 			status: 'missing',
 		});
+		// The page answers only on this computer: remote access must not start it.
+		const open = registeredHandlers.get('agentRun:openCentral')!;
+		await expect(open({ senderFrame: null, type: 'bridge' })).rejects.toThrow();
+		const run = vi.mocked(execFile);
+		const reply = (error: Error | null, stdout: string, stderr = '') =>
+			run.mockImplementationOnce(((...args: unknown[]) =>
+				(args[3] as (e: Error | null, out: string, err: string) => void)(
+					error,
+					stdout,
+					stderr
+				)) as never);
+		const url = 'http://127.0.0.1:4567/0f8fad5b-d9cb-469f-a165-70867728950e/';
+		reply(null, url + '\n');
+		await expect(open({ sender })).resolves.toEqual({ success: true });
+		expect(shell.openExternal).toHaveBeenCalledWith(url);
+		reply(null, 'https://example.com/');
+		await expect(open({ sender })).resolves.toMatchObject({ success: false });
+		reply(Error('exit 1'), '', 'Board inválido\n');
+		await expect(open({ sender })).resolves.toEqual({ success: false, error: 'Board inválido' });
+		expect(shell.openExternal).toHaveBeenCalledTimes(1);
 		const handler = registeredHandlers.get('agentRun:deliveries')!;
 		expect(() => handler({ sender: {} }, 'g')).toThrow();
 		expect(storeMocks.readAgentRuns).not.toHaveBeenCalled();
