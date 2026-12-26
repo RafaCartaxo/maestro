@@ -42,6 +42,11 @@ function label(value: unknown) {
 	return typeof value === 'string' ? value.trim().slice(0, 600) : '';
 }
 
+// Long prose written by the person or agent responsible for the group.
+function text(value: unknown) {
+	return typeof value === 'string' ? value.trim().slice(0, 4000) : '';
+}
+
 async function groupRow(file: string, groupId: string) {
 	const rows = JSON.parse(await readLocal(file, 8_000_000));
 	if (!Array.isArray(rows) || !rows.length) throw Error('Invalid board');
@@ -153,6 +158,9 @@ export async function centralSummary(
 			name: label(row.name),
 			task: label(d?.task ?? row.objective),
 			next: label(row.next),
+			note: text(row.note),
+			acceptance: text(row.acceptance),
+			accepted: label(d?.acceptedBy),
 			agent: label(d?.agent ?? row.owner),
 			stage: label(d?.stage),
 			blocker: label(d?.blocker),

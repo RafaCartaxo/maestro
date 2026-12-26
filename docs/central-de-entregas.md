@@ -70,7 +70,9 @@ O campo `missingEvidence` lista arquivos indisponíveis e `emptyEvidence` lista 
 
 Com um documento configurado, a central recalcula `next` a cada leitura. Uma interrupção explícita (`document.halt`) ou uma aprovação humana pendente (`document.gate`) tem prioridade sobre a primeira tarefa aberta. A linha indicada começa em 1. Quando todas estão marcadas, confira as evidências antes de avaliar o aceite. Se a leitura falhar ou não houver tarefas, pede conferência do documento. A orientação original fica em `manualNext`. Sem documento, prevalece a orientação manual.
 
-1. **Escolha o projeto.** A primeira aba representa a prioridade atual. Leia o objetivo, o responsável e o critério de aceite. A orientação tem data de revisão. Se o documento ou uma evidência mudou depois disso, confira a mudança antes de seguir a sugestão.
+Na página de `operations --serve`, os cartões do topo mostram cada grupo com a entrega, o estado e quem tem a próxima ação. Abaixo, a ficha segue sempre a mesma ordem: próxima ação escrita, situação, critério e conferência. O aviso automático aparece separado e não substitui a próxima ação. Lote, tentativa, revisão e registro ficam em **Detalhes técnicos**.
+
+1. **Escolha o projeto.** Leia a próxima ação, o responsável e o critério de aceite. A orientação tem data de revisão. Se o documento ou uma evidência mudou depois disso, confira a mudança antes de seguir a sugestão.
 2. **Confira o que está rodando.** Um Auto Run inativo pode coexistir com trabalho no chat. Se o serviço estiver indisponível, o painel conserva a leitura local e informa que não obteve o estado ao vivo.
 3. **Veja a primeira tarefa aberta.** Expanda o título para ler a descrição e localizar a linha. A quantidade marcada mede itens do documento. O esforço de dois itens pode ser muito diferente.
 4. **Compare o resultado com a evidência.** A presença de um arquivo confirma apenas que ele existe. Confira seu conteúdo e a verificação correspondente. Só considere aceite ou publicação quando houver registro explícito.
@@ -80,7 +82,7 @@ O painel consulta dados a cada minuto quando visível e ao voltar à aba. O bot�
 
 ### Atividade por aba
 
-Em cada agente, `status` descreve o Auto Run. `chat` reúne as abas ocupadas, com espera prevista ou com resposta registrada no arquivo atual de execuções. `tabsSampledAt` indica quando a Central consultou o desktop. Se a consulta falhar, as abas aparecem como indisponíveis. `latestCue` informa o último evento encontrado na amostra de até 100 eventos do Cue.
+Em cada agente, `status` descreve o Auto Run. `chat` reúne as abas ocupadas, com espera prevista ou com resposta registrada no arquivo atual de execuções. `tabsSampledAt` indica quando a Central consultou o desktop. Se a consulta falhar, as abas aparecem como indisponíveis. `latestCue` informa o último evento encontrado entre os até 1.000 que o Cue guarda.
 
 A Central identifica a resposta pelo agente e pela aba. Agrupa as tentativas da última mensagem pelo identificador da mensagem e ignora nomeação de abas e resumos automáticos. `executionMs` mede a duração das tentativas sem contar sobreposições. `intervalMs` mede as lacunas, incluindo a espera em curso quando há previsão de cota na fila. `totalMs` soma essas duas durações. Uma lacuna pode ter outras causas. O percentual de contexto só aparece com uma estimativa válida para a mesma sessão.
 
@@ -121,7 +123,11 @@ Próxima ação segura
 Aceite humano, commit, push e integração registrados separadamente
 ```
 
-Quando autorizado, atualize o registro manual da central com o que mudou. Use o campo note para o resultado e a pendência, next para uma ação concreta, acceptance para como validar e reviewed para a data da revisão. A central lê o arquivo novamente a cada atualização. Ela não escreve nos projetos nem altera assinaturas do Cue.
+Quando autorizado, atualize o registro manual da central com o que mudou. Use o campo note para o resultado e a pendência, next para uma ação concreta, acceptance para como validar e reviewed para a data da revisão.
+
+A página e o desktop leem uma marcação simples nesses campos. Em `note`, comece com uma frase de resumo. Uma linha terminada em dois-pontos abre uma seção, como `Feito:` ou `Ressalvas:`, e uma linha iniciada por `- ` vira item. Em `next`, escreva uma ação por linha no formato `Quem: o que fazer`. Texto corrido continua aceito.
+
+A central lê o arquivo novamente a cada atualização. Ela não escreve nos projetos nem altera assinaturas do Cue.
 
 ## Configurar o painel
 
@@ -178,7 +184,7 @@ maestro-cli operations --board .maestro/central.json --context id-do-grupo --jso
 
 Confira `recordId`, `version`, tarefa, tentativa, revisão do checkout, fila, arquivos e efeitos já persistidos. Se o desktop estiver indisponível, a atividade é desconhecida. Uma aba ocupada pode estar em outra tarefa. Em espera de cota, verifique a tentativa na fila antes de qualquer intervenção. Nunca reenvie com base em inatividade. A Central não envia mensagens, inicia testes, aceita ou publica entregas.
 
-O executor autorizado registra a troca de lote ou o resultado no próprio turno, inclusive em chat sem Auto Run. Grave um arquivo privado de entrada com a versão lida e a próxima entrada completa. Exemplo de entrega exclusiva por chat, sem documento.
+O responsável pela gravação do grupo registra a troca de lote ou o resultado no próprio turno, inclusive em chat sem Auto Run. Em um pedido delegado, o executor devolve o resultado e o responsável confere e grava. O agente que grava precisa ter acesso de escrita à pasta da ficha. Quando ela fica fora do diretório dele, inclua a pasta em **Additional Directories**, na edição do agente. Grave um arquivo privado de entrada com a versão lida e a próxima entrada completa. Exemplo de entrega exclusiva por chat, sem documento.
 
 ```json
 {
@@ -248,6 +254,6 @@ O arquivo privado `<painel>.endpoint` guarda a porta e o caminho aleatório para
 
 - **Plano e evidências** usam o documento e os arquivos declarados. Os exemplos de checkbox em blocos de código são ignorados.
 - **Histórico** mostra até 12 registros por grupo nos últimos 30 dias. As consultas são registros AGENT no mesmo período. A CLI e o navegador mostram tipos de eventos e omitem resumos, mensagens de erro e nomes de abas. O filtro de links e padrões de credenciais é preventivo. Mantenha dados privados fora dos campos de exibição.
-- **Cue** conta os eventos do grupo nos últimos 30 dias entre os 100 mais recentes do ambiente. Não some esses eventos às consultas para estimar entregas.
+- **Cue** conta os eventos do grupo nos últimos 30 dias, entre os até 1.000 que o ambiente guarda. Não some esses eventos às consultas para estimar entregas.
 - **Cotas** usam as últimas amostras disponíveis, sem expor e-mail ou chave da conta.
 - **Investigação no desktop** pode continuar em Auto Run (Ctrl + Shift + 1), History (Ctrl + Shift + H), Director’s Notes (Ctrl + Shift + O) e Usage Dashboard (Ctrl + Alt + U) nos atalhos padrão do Linux.

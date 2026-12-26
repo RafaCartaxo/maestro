@@ -34,6 +34,7 @@ import type { DesktopTabEntry } from '../../shared/desktopTabs';
 import type { SessionInfo, UsageStats } from '../../shared/types';
 import { estimateContextUsage } from '../../main/parsers/usage-aggregator';
 import page from './operations.html?raw';
+import { deliveryStageLabel } from '../../shared/deliveryStage';
 import { readBoard, inspectProof, recordDelivery } from '../services/operations-board';
 
 export function boardTasks(content: string) {
@@ -241,7 +242,8 @@ export async function operationsSnapshot(path: string, group?: string) {
 			).data?.codex;
 			activity = (
 				await client.sendCommand<{ entries?: CueActivityEntry[] }>(
-					{ type: 'get_cue_activity', limit: 100 },
+					// The desktop keeps up to 1,000 events and older builds cut this list from the start.
+					{ type: 'get_cue_activity', limit: 1000 },
 					'cue_activity'
 				)
 			).entries;
@@ -424,7 +426,8 @@ export async function operationsSnapshot(path: string, group?: string) {
 			if (!protectedPlan) {
 				if (issue && (d || live.length))
 					next =
-						issue + '. Confira a tentativa e os efeitos persistidos antes de retomar. Não reenvie.';
+						deliveryStageLabel(issue) +
+						'. Confira a tentativa e os efeitos persistidos antes de retomar. Não reenvie.';
 				else if (live.some((a) => a.state === 'chat ativo' || a.state === 'Em execução'))
 					next =
 						'Há atividade no grupo. Confira o executor e a fila antes de iniciar outra tentativa.';

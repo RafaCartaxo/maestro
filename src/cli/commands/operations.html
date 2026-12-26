@@ -138,10 +138,68 @@
 			.action p {
 				margin-top: 5px;
 			}
-			.item {
+			nav#tabs {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+				align-items: stretch;
+			}
+			nav#tabs button {
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+				text-align: left;
+				padding: 12px 15px;
+				overflow-wrap: anywhere;
+			}
+			nav#tabs button[aria-pressed='true'] {
+				background: #182d39;
+				color: inherit;
+			}
+			nav#tabs .row {
+				width: 100%;
+			}
+			.pill {
+				border: 1px solid currentColor;
+				border-radius: 20px;
+				padding: 1px 10px;
+				font-size: 12px;
+				font-weight: 600;
+			}
+			.block {
+				margin-top: 20px;
+			}
+			.block h3 {
+				margin-bottom: 6px;
+			}
+			.block h4 {
+				margin: 12px 0 4px;
+				font-size: 13px;
+				color: var(--mint);
+			}
+			.block ul {
+				margin: 0;
+				padding-left: 18px;
+			}
+			.who {
+				display: grid;
+				grid-template-columns: minmax(90px, 150px) minmax(0, 1fr);
+				gap: 12px;
+				padding: 6px 0;
+			}
+			.warn {
+				border: 1px solid currentColor;
+				border-radius: 8px;
+				padding: 9px 13px;
+				margin-top: 14px;
+			}
+			.item,
+			.more {
 				border-top: 1px solid var(--edge);
 				padding: 11px 0;
 				overflow-wrap: anywhere;
+			}
+			.more {
+				margin-top: 20px;
 			}
 			.item:last-child {
 				padding-bottom: 0;
@@ -212,6 +270,10 @@
 				main {
 					margin: 12px auto;
 				}
+				.who {
+					grid-template-columns: 1fr;
+					gap: 0;
+				}
 				nav {
 					gap: 6px;
 				}
@@ -240,6 +302,7 @@
 				<div class="stack">
 					<section id="focus" class="focus"></section>
 					<section id="plan"></section>
+					<section id="requests"></section>
 					<section id="proof"></section>
 				</div>
 				<div class="stack">
@@ -250,32 +313,24 @@
 				</div>
 			</div>
 			<details class="guide">
-				<summary>Guia rápido para pessoas e agentes</summary>
+				<summary>Como ler esta página</summary>
 				<ol>
 					<li>
-						<b>Escolha a entrega.</b> Combine o resultado esperado, o responsável e como verificar o
-						aceite. Abra uma conversa nova quando mudar o objetivo e salve antes o que outra sessão
-						precisa saber.
+						<b>Comece pelos cartões do topo.</b> Cada um mostra o grupo, a entrega, o estado e com
+						quem está a próxima ação.
 					</li>
 					<li>
-						<b>Execute.</b> Use chat para decisões e Auto Run para itens verificáveis. Um
-						responsável altera cada conjunto de arquivos. Consulte outro agente apenas para resolver
-						uma dúvida específica.
+						<b>Leia a próxima ação.</b> Ela foi escrita pelo responsável. O aviso automático só pede
+						conferência e nunca substitui essa ação.
 					</li>
 					<li>
-						<b>Registre.</b> Anote no documento a evidência, o teste, as lacunas e a próxima ação.
-						Marque o item depois de conferir o resultado. Registre aceite e publicação
-						separadamente.
+						<b>Confira os estados.</b> Em andamento é a entrega, não uma execução neste momento.
+						Pronta significa que o trabalho técnico terminou. O aceite e a publicação são
+						registrados à parte, por decisão humana.
 					</li>
 					<li>
-						<b>Retome.</b> Se houve erro, confira os arquivos parciais e a cota. Retome apenas uma
-						execução pausada. Se encerrou, revise o primeiro item aberto antes de iniciar outro
-						lote.
-					</li>
-					<li>
-						<b>Investigue.</b> No agente selecionado, use Ctrl + Shift + 1 para Auto Run e Ctrl +
-						Shift + H para History. Ctrl + Shift + O abre Director’s Notes. Ctrl + Alt + U abre o
-						consumo.
+						<b>Antes de repetir um trabalho,</b> veja se há alguém trabalhando ou na fila e quais
+						efeitos já foram gravados. A falta de resposta não autoriza reenvio.
 					</li>
 				</ol>
 			</details>
@@ -314,6 +369,53 @@
 				bar.value = v;
 				return bar;
 			}
+			const stages = {
+				planned: 'Planejada',
+				running: 'Em andamento',
+				quota: 'Espera de cota',
+				paused: 'Pausada',
+				interrupted: 'Interrompida',
+				failed: 'Falhou',
+				technical: 'Pronta, falta aceite',
+				human: 'Aguarda decisão',
+				'sem registro': 'Sem ficha',
+			};
+			function stage(c) {
+				if (c.stage === 'technical' && c.acceptedBy) return ['Aceita', 'good'];
+				return [
+					stages[c.stage] || c.stage || 'Sem ficha',
+					['running', 'technical'].includes(c.stage) ? 'good' : 'gold',
+				];
+			}
+			// One action per line, written as "Who: what".
+			function actions(text) {
+				return (text || '')
+					.split('\n')
+					.filter((line) => line.trim())
+					.map((line) => {
+						const match = /^([^:.]{2,40}):\s+(.+)$/.exec(line.trim());
+						return match ? { who: match[1], what: match[2] } : { who: '', what: line.trim() };
+					});
+			}
+			// "Title:" alone on a line starts a section and "- " starts a list item.
+			function prose(parent, text) {
+				let list;
+				for (const raw of (text || '').split('\n')) {
+					const line = raw.trim();
+					if (line.startsWith('- ')) {
+						list ??= add(parent, 'ul');
+						add(list, 'li', line.slice(2));
+						continue;
+					}
+					list = undefined;
+					if (line) add(parent, line.endsWith(':') ? 'h4' : 'p', line.replace(/:$/, ''));
+				}
+			}
+			function block(parent, title) {
+				const box = add(parent, 'div', null, 'block');
+				add(box, 'h3', title);
+				return box;
+			}
 			const samples = [];
 			let data,
 				selected,
@@ -322,13 +424,36 @@
 			function draw() {
 				const p = data.projects.find((project) => project.groupId === selected) || data.projects[0];
 				const opened = new Set(
-					[...document.querySelectorAll('details.item[open]')].map((d) => d.dataset.key)
+					[...document.querySelectorAll('details[data-key][open]')].map((d) => d.dataset.key)
 				);
 				const active = document.activeElement?.dataset?.key;
-				for (const id of ['tabs', 'focus', 'team', 'plan', 'proof', 'events', 'quota', 'host'])
+				for (const id of [
+					'tabs',
+					'focus',
+					'requests',
+					'team',
+					'plan',
+					'proof',
+					'events',
+					'quota',
+					'host',
+				])
 					el(id).replaceChildren();
 				data.projects.forEach((project, i) => {
-					const b = add(el('tabs'), 'button', project.name);
+					const b = add(el('tabs'), 'button');
+					const head = add(b, 'span', null, 'row');
+					add(head, 'strong', project.name);
+					const [label, tone] = stage(project.context);
+					add(head, 'span', label, 'pill ' + tone);
+					add(b, 'span', project.context.task);
+					const who = [
+						...new Set(
+							actions(project.manualNext)
+								.map((a) => a.who)
+								.filter(Boolean)
+						),
+					];
+					if (who.length) add(b, 'small', 'Próxima ação com ' + who.join(', '));
 					b.dataset.key = 'tab' + i;
 					b.setAttribute('aria-pressed', String(p === project));
 					b.onclick = () => {
@@ -338,40 +463,71 @@
 				});
 				const focus = el('focus');
 				const c = p.context;
-				const stages = {
-					planned: 'Planejada',
-					running: 'Em execução',
-					quota: 'Espera de cota',
-					paused: 'Pausa',
-					interrupted: 'Interrompida',
-					failed: 'Falha',
-					technical: 'Conclusão técnica declarada',
-					human: 'Decisão humana',
-				};
-				add(focus, 'div', p.name + ' / ' + c.agent, 'kicker');
+				const [label, tone] = stage(c);
+				const top = add(focus, 'div', null, 'row');
+				add(top, 'span', p.name, 'kicker');
+				add(top, 'span', label, 'pill ' + tone);
 				add(focus, 'h2', c.task);
-				row(focus, c.batch || 'Plano manual', stages[c.stage] || c.stage);
-				row(
-					focus,
-					(c.channel || 'Canal não registrado') + ' · Tentativa ' + (c.attempt ?? '?'),
-					typeof c.at === 'number' ? date(c.at) : c.at
-				);
-				row(focus, 'Revisão', c.revision || 'Não informada');
-				row(focus, c.lastProof || 'Prova', c.proof, c.proof === 'compatível' ? 'good' : 'gold');
-				row(focus, 'Aceite registrado', c.acceptedBy || 'Pendente');
-				row(focus, 'Publicação registrada', c.publication || 'Sem registro');
+				if (p.objective !== c.task) add(focus, 'p', p.objective);
 				add(
 					focus,
-					'p',
+					'small',
+					'Atualizada em ' + (typeof c.at === 'number' ? date(c.at) : c.at) + ' por ' + c.agent
+				);
+				const written = p.manualNext && p.manualNext !== p.next;
+				if (c.blocker || written) {
+					const warn = add(
+						focus,
+						'div',
+						null,
+						c.blocker && c.blocker !== 'human' ? 'warn gold' : 'warn dim'
+					);
+					if (c.blocker && c.blocker !== 'human')
+						add(warn, 'strong', stages[c.blocker] || c.blocker);
+					if (written) add(warn, 'p', 'Aviso automático: ' + p.next);
+				}
+				const box = add(focus, 'div', null, 'action');
+				add(box, 'h3', 'Próxima ação');
+				for (const { who, what } of actions(p.manualNext || p.next)) {
+					if (!who) {
+						add(box, 'p', what);
+						continue;
+					}
+					const line = add(box, 'div', null, 'who');
+					add(line, 'strong', who);
+					add(line, 'span', what);
+				}
+				prose(block(focus, 'Situação'), p.note);
+				prose(block(focus, 'Pronta quando'), p.acceptance);
+				const checks = block(focus, 'Conferência');
+				row(checks, 'Prova técnica', c.proof, c.proof === 'compatível' ? 'good' : 'gold');
+				row(checks, 'Aceite humano', c.acceptedBy || 'Pendente');
+				row(checks, 'Publicação', c.publication || 'Sem registro');
+				row(
+					checks,
+					'Agora',
 					c.activity.map((a) => a.agent + ' · ' + a.state).join(' / ') ||
-						(c.offline ? 'Desktop indisponível' : 'Sem atividade ao vivo')
+						(c.offline ? 'Desktop indisponível' : 'Ninguém trabalhando')
 				);
 				for (const q of c.queued || [])
-					row(focus, q.agent, 'Na fila do grupo · ' + q.count, 'gold');
-				if (c.blocker) add(focus, 'p', stages[c.blocker] || c.blocker, 'gold');
-				add(focus, 'small', c.guard);
-				if (!c.ledgerAvailable) add(focus, 'p', 'Registro de tentativas indisponível', 'gold');
-				const views = add(focus, 'nav');
+					row(checks, q.agent, 'Na fila do grupo · ' + q.count, 'gold');
+				const technical = add(focus, 'details', null, 'more');
+				technical.dataset.key = p.groupId + 'technical';
+				technical.open = opened.has(technical.dataset.key);
+				add(technical, 'summary', 'Detalhes técnicos').dataset.key = technical.dataset.key;
+				row(technical, 'Responsável pela entrega', p.owner);
+				row(technical, 'Lote', c.batch || 'Plano manual');
+				row(technical, 'Tentativa', c.attempt ?? '?');
+				row(technical, 'Canal', c.channel || 'Não registrado');
+				row(technical, 'Revisão', c.revision || 'Não informada');
+				row(technical, 'Arquivo de prova', c.lastProof || 'Nenhum');
+				row(technical, 'Registro', c.recordId || 'Nenhum');
+				add(technical, 'p', c.guard);
+
+				const requests = el('requests');
+				add(requests, 'h3', 'Pedidos entre agentes');
+				if (!c.ledgerAvailable) add(requests, 'p', 'Registro de tentativas indisponível', 'gold');
+				const views = add(requests, 'nav');
 				views.setAttribute('aria-label', 'Visão do grupo');
 				for (const label of ['Entregas', 'Execuções']) {
 					const button = add(views, 'button', label);
@@ -382,7 +538,7 @@
 						draw();
 					};
 				}
-				if (!c.requests?.length) add(focus, 'p', 'Sem pedidos com delegação neste grupo.');
+				if (!c.requests?.length) add(requests, 'p', 'Sem pedidos com delegação neste grupo.');
 				if (c.requests?.length) {
 					const identities = {
 						confirmed: 'Vínculo confirmado',
@@ -403,10 +559,13 @@
 						merged: 'Integrada',
 						discarded: 'Descartada',
 					};
-					add(focus, 'h3', executions ? 'Execuções por pedido' : 'Pedidos recentes do grupo');
-					add(focus, 'small', 'Atividade das abas. Uma resposta encerrada não comprova entrega.');
+					add(
+						requests,
+						'small',
+						'Atividade das abas. Uma resposta encerrada não comprova entrega.'
+					);
 					for (const request of c.requests) {
-						const detail = add(focus, 'details', '', 'item');
+						const detail = add(requests, 'details', '', 'item');
 						detail.dataset.key = JSON.stringify([
 							p.groupId,
 							request.origin.agentId,
@@ -489,34 +648,14 @@
 				}
 				const recent = p.latestAutoRun;
 				if (recent) {
-					add(focus, 'div', 'Último Auto Run do grupo · ' + date(recent.timestamp), 'dim');
-					add(
-						focus,
-						'p',
-						recent.summary,
+					row(
+						checks,
+						'Último Auto Run',
+						date(recent.timestamp) + ' · ' + recent.summary,
 						recent.success === false ? 'gold' : 'good'
-					).style.marginBottom = '12px';
+					);
 				}
 
-				add(focus, 'h2', p.objective);
-				add(focus, 'p', p.note);
-				const box = add(focus, 'div', null, 'action');
-				add(box, 'div', 'Próxima ação sugerida', 'kicker');
-				add(box, 'p', p.next);
-				if (p.manualNext && p.manualNext !== p.next) {
-					const manual = add(focus, 'details', null, 'item');
-					manual.dataset.key = p.name + 'manual';
-					manual.open = opened.has(manual.dataset.key);
-					add(manual, 'summary', 'Orientação manual da revisão');
-					add(manual, 'p', p.manualNext);
-				}
-				const gate = add(focus, 'details', null, 'item');
-				gate.dataset.key = p.name + 'acceptance';
-				gate.open = opened.has(gate.dataset.key);
-				add(gate, 'summary', 'Critério de aceite');
-				add(gate, 'p', p.acceptance);
-				if (p.version !== 'observed')
-					add(focus, 'small', 'Orientação manual · Revisada em ' + p.reviewed);
 				const plan = el('plan'),
 					tasks = p.document?.tasks;
 				plan.hidden = !p.document;
@@ -566,16 +705,27 @@
 				}
 				add(proof, 'small', 'Presença e data do arquivo. Confira o conteúdo antes de aprovar.');
 				const team = el('team');
-				add(team, 'h3', 'Execuções por agente');
+				add(team, 'h3', 'Agentes do grupo');
 				if (!p.agents.length) add(team, 'p', 'Grupo não encontrado', 'gold');
 				for (const a of p.agents) {
-					const m = add(team, 'div', null, 'item');
-					row(
-						m,
-						a.name,
-						'Auto Run · ' + a.status,
-						a.status === 'Inativo' ? 'dim' : a.status === 'Em execução' ? 'good' : 'gold'
-					);
+					const m = add(team, 'details', null, 'item');
+					m.dataset.key = 'agent' + a.id;
+					m.open = opened.has(m.dataset.key);
+					const waiting = a.chat?.find((tab) => tab.quotaRetryAt && tab.state !== 'busy');
+					const [state, tone] =
+						a.status !== 'Inativo' && a.status !== 'Indisponível'
+							? ['Auto Run · ' + a.status, a.status === 'Em execução' ? 'good' : 'gold']
+							: a.chat?.some((tab) => tab.state === 'busy')
+								? ['Trabalhando', 'good']
+								: waiting
+									? ['Espera de cota até ' + date(waiting.quotaRetryAt), 'gold']
+									: a.chat
+										? ['Livre', 'dim']
+										: ['Estado indisponível', 'gold'];
+					const head = add(m, 'summary');
+					head.dataset.key = m.dataset.key;
+					add(head, 'strong', a.name);
+					add(head, 'span', ' · ' + state, tone);
 					if (!a.chat) add(m, 'small', 'Abas indisponíveis', 'gold');
 					else {
 						add(m, 'small', 'Abas consultadas em ' + date(a.tabsSampledAt));
@@ -672,15 +822,19 @@
 						}
 					}
 				}
+				const about = add(team, 'details', null, 'more');
+				about.dataset.key = 'measures';
+				about.open = opened.has('measures');
+				add(about, 'summary', 'Sobre as medições').dataset.key = 'measures';
 				add(
-					team,
-					'small',
+					about,
+					'p',
 					'CPU e RAM incluem processos locais identificados também no chat. RSS pode contar páginas compartilhadas mais de uma vez.'
 				);
 				if (data.resourceSample)
 					add(
-						team,
-						'small',
+						about,
+						'p',
 						'Amostra ' +
 							date(data.resourceSample.sampledAt) +
 							' · ' +
@@ -741,7 +895,8 @@
 						const name = { Session: 'Janela de 5 horas', Weekly: 'Semana' }[w.name] || w.name;
 						const e = add(quota, 'div', null, 'item');
 						row(e, name, w.percent + '% usados');
-						meter(e, w.percent, 100);
+						if (w.percent >= 90) meter(e, w.percent, 100).className = 'warn';
+						else meter(e, w.percent, 100);
 						if (w.resetsAt) add(e, 'small', 'Renovação prevista · ' + date(w.resetsAt));
 					}
 				});
@@ -760,14 +915,25 @@
 				add(
 					events,
 					'p',
-					'Até 12 registros do grupo. Cue considera os 100 eventos mais recentes do ambiente.',
+					'Até 12 registros do grupo. O Cue guarda os 1.000 eventos mais recentes do ambiente.',
 					'dim'
 				);
 				if (!p.history.length) add(events, 'p', 'Sem registros locais no período.', 'item');
+				const kinds = {
+					USER: 'Conversa',
+					AUTO: 'Auto Run',
+					AGENT: 'Consulta entre agentes',
+					CUE: 'Automação do Cue',
+				};
+				const log = add(events, 'details', null, 'more');
+				log.dataset.key = 'events';
+				log.open = opened.has('events');
+				log.hidden = !p.history.length;
+				add(log, 'summary', 'Últimos ' + p.history.length + ' registros').dataset.key = 'events';
 				for (const h of p.history) {
-					const e = add(events, 'div', null, 'item');
-					add(e, 'small', date(h.timestamp) + ' · ' + h.type + ' · ' + h.agent);
-					add(e, 'div', h.summary, h.success === false ? 'gold' : '');
+					const e = add(log, 'div', null, 'item');
+					add(e, 'small', date(h.timestamp) + ' · ' + h.agent);
+					add(e, 'div', kinds[h.type] || h.type, h.success === false ? 'gold' : '');
 					if (h.type === 'AUTO' && h.completedTaskCount != null)
 						add(
 							e,
@@ -829,13 +995,16 @@
 					const alerts = el('alerts');
 					const existing = new Map([...alerts.children].map((node) => [node.dataset.group, node]));
 					for (const { groupId, name, context: c } of data.projects) {
-						const issue = [c.blocker, c.offline ? 'Desktop indisponível' : '']
+						const issue = [
+							c.blocker === 'human' ? '' : stages[c.blocker] || c.blocker,
+							c.offline ? 'Desktop indisponível' : '',
+						]
 							.filter(Boolean)
 							.join(' · ');
 						if (!issue) continue;
 						const node = existing.get(groupId) || add(alerts, 'div');
 						node.dataset.group = groupId;
-						const message = [name, c.batch, c.stage, issue].filter(Boolean).join(' · ');
+						const message = name + ' · ' + issue;
 						if (node.textContent !== message) node.textContent = message;
 						existing.delete(groupId);
 					}

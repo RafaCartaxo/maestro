@@ -4,6 +4,7 @@ import { useSessionStore } from '../../stores/sessionStore';
 import { DetailLine, Pill } from './dashboardPrimitives';
 import { formatTime } from './dashboardHelpers';
 import { useCentralRead } from './useCentralRead';
+import { deliveryStageLabel } from '../../../shared/deliveryStage';
 
 const readSummary = (id: string) => window.maestro.agentRun.centralSummary(id);
 
@@ -68,14 +69,14 @@ export function CentralBrief({
 			<div className="flex items-center gap-2 flex-wrap">
 				<strong className="mr-auto">{b?.name ?? 'Atividade do grupo'}</strong>
 				<Pill theme={theme}>{busy} em atividade no grupo</Pill>
-				{b?.stage && <Pill theme={theme}>{b.stage}</Pill>}
-				{b && (
+				{b?.stage && (
+					<Pill theme={theme}>
+						{b.stage === 'technical' && b.accepted ? 'Aceita' : deliveryStageLabel(b.stage)}
+					</Pill>
+				)}
+				{b && Number.isFinite(expiry) && (
 					<Pill theme={theme} tone={expiry <= now ? theme.colors.warning : undefined}>
-						{Number.isFinite(expiry)
-							? expiry <= now
-								? 'Observação vencida'
-								: 'Observação vigente'
-							: 'Validade não informada'}
+						{expiry <= now ? 'Observação vencida' : 'Observação vigente'}
 					</Pill>
 				)}
 			</div>
@@ -94,54 +95,66 @@ export function CentralBrief({
 					<div className="min-w-0 flex-1 basis-80 space-y-3">
 						<div className="border-l-2 pl-3" style={{ borderColor: theme.colors.accent }}>
 							<strong style={{ color: theme.colors.accent }}>Próxima ação da ficha</strong>
-							<p>{b.next}</p>
+							<p className="whitespace-pre-line">{b.next}</p>
 						</div>
-						<p className="text-xs">
-							{b.agent} · {b.task}
+						{b.blocker && <p style={{ color: theme.colors.warning }}>Impedimento: {b.blocker}</p>}
+						<div>
+							<strong>{b.task}</strong>
+							<p className="text-xs">
+								Atualizada em {formatTime(b.at)} por {b.agent}
+							</p>
+						</div>
+						{b.note && <p className="whitespace-pre-line">{b.note}</p>}
+						{b.acceptance && (
+							<p>
+								<strong>Pronta quando:</strong> {b.acceptance}
+							</p>
+						)}
+						<p className="text-xs font-medium">
+							Prova técnica {b.proof}. Aceite funcional depende da decisão por cartão.
 						</p>
-						<div className="grid grid-cols-2 gap-3">
-							<DetailLine label="Bloqueio" value={b.blocker || 'Nenhum informado'} />
-							<DetailLine
-								label="Lote / tentativa"
-								value={b.batch ? b.batch + ' · ' + b.attempt : 'Sem lote'}
-							/>
-							<DetailLine
-								label="Atualização"
-								value={b.record ? formatTime(b.at) + ' · ' + b.record : 'Sem registro'}
-							/>
-							<DetailLine
-								label="Observação / validade"
-								value={
-									[b.observed, b.validUntil || (b.renew && 'Renovar ' + b.renew)]
-										.filter(Boolean)
-										.join(' / ') || 'Sem observação'
-								}
-							/>
-						</div>
-						<div
-							className="grid grid-cols-3 gap-2 border-t pt-3"
-							style={{ borderColor: theme.colors.border }}
-						>
-							<DetailLine label="Declarada" value={b.revision || '?'} />
-							<DetailLine label="Rodada" value={b.runRevision || '?'} />
-							<DetailLine label="Git observado" value={b.head || '?'} />
-						</div>
 						{divergent && (
 							<p style={{ color: theme.colors.warning }}>
 								Revisões divergentes. Confira a revisão executada.
 							</p>
 						)}
-						<DetailLine
-							label="Painel"
-							value={[b.run, b.runStatus].filter(Boolean).join(' · ') || 'Sem rodada informada'}
-						/>
-						<DetailLine
-							label="CLI local · indício por nome"
-							value={[b.cli, b.warning].filter(Boolean).join(' · ') || 'Sem resultado informado'}
-						/>
-						<p className="text-xs font-medium">
-							Prova técnica {b.proof}. Aceite funcional depende da decisão por cartão.
-						</p>
+						<details className="space-y-3">
+							<summary className="cursor-pointer text-xs">Detalhes técnicos</summary>
+							<div className="grid grid-cols-2 gap-3">
+								<DetailLine
+									label="Lote / tentativa"
+									value={b.batch ? b.batch + ' · ' + b.attempt : 'Sem lote'}
+								/>
+								<DetailLine
+									label="Atualização"
+									value={b.record ? formatTime(b.at) + ' · ' + b.record : 'Sem registro'}
+								/>
+								<DetailLine
+									label="Observação / validade"
+									value={
+										[b.observed, b.validUntil || (b.renew && 'Renovar ' + b.renew)]
+											.filter(Boolean)
+											.join(' / ') || 'Sem observação'
+									}
+								/>
+							</div>
+							<div
+								className="grid grid-cols-3 gap-2 border-t pt-3"
+								style={{ borderColor: theme.colors.border }}
+							>
+								<DetailLine label="Declarada" value={b.revision || '?'} />
+								<DetailLine label="Rodada" value={b.runRevision || '?'} />
+								<DetailLine label="Git observado" value={b.head || '?'} />
+							</div>
+							<DetailLine
+								label="Painel"
+								value={[b.run, b.runStatus].filter(Boolean).join(' · ') || 'Sem rodada informada'}
+							/>
+							<DetailLine
+								label="CLI local · indício por nome"
+								value={[b.cli, b.warning].filter(Boolean).join(' · ') || 'Sem resultado informado'}
+							/>
+						</details>
 					</div>
 					{!!b.cards.length && (
 						<aside className="basis-64 grow min-w-0 space-y-2">
