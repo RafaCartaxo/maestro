@@ -428,6 +428,7 @@ describe('session show command', () => {
 							id: 'r',
 							tabId: 'tab',
 							prompt: 'privado',
+							inspection: { sections: [{ label: 'Nudge', text: 'Check facts' }] },
 							metadata: {
 								messageId: 'q',
 								activityKind: 'reply',
@@ -444,8 +445,8 @@ describe('session show command', () => {
 		);
 		await sessionShow('tab', { inspect: true });
 		const output = consoleSpy.mock.calls[0][0];
-		expect(JSON.parse(output).messages[0].activity[0].reconstructedPreview).toBe(
-			'Pedido\n[Complemento oculto]'
+		expect(JSON.parse(output).messages[0].activity[0].inspection.sections[0].text).toBe(
+			'Check facts'
 		);
 		expect(output).not.toContain('privado');
 	});

@@ -266,6 +266,7 @@ describe('TerminalOutput', () => {
 						checks: [],
 						reviews: [],
 						prompt: 'Sistema privado',
+						inspection: { sections: [{ label: 'Nudge', start: 1, end: 2, text: 'Check facts' }] },
 						metadata: {
 							messageId: 'queue',
 							activityKind: 'reply',
@@ -278,16 +279,16 @@ describe('TerminalOutput', () => {
 				],
 			});
 			const { container } = render(<TerminalOutput {...createDefaultProps({ session })} />);
-			const preview = await screen.findByText('Prévia reconstruída do processamento');
-			expect(preview.closest('details')?.textContent).toContain('[Complemento oculto]');
+			const preview = await screen.findByText('Nudge');
+			expect(preview.closest('details')?.textContent).toContain('Check facts');
 			expect(container.textContent).not.toContain('Sistema privado');
 			expect(container.querySelector('[data-log-id="a"]')?.textContent).toContain(
-				'Delegação recebida'
+				'Incoming delegation'
 			);
 			expect(container.querySelector('[data-log-id="b"]')?.textContent).toContain(
-				'Retorno de delegação'
+				'Delegation response'
 			);
-			expect(container.querySelector('[data-log-id="c"]')?.textContent).toContain(
+			expect(container.querySelector('[data-log-id="c"]')?.textContent).not.toContain(
 				'remetente não registrado'
 			);
 		});

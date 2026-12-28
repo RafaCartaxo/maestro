@@ -200,7 +200,20 @@ export async function handleBridgeInvoke(
 		let result = await runAsActingUser(client.user, () => handler(FAKE_EVENT, ...args));
 		if (channel === 'agentRun:list' || channel === 'agentRun:show') {
 			const response = result as { runs?: AgentRun[]; run?: AgentRun };
-			if (response?.runs) result = { ...response, runs: response.runs.map(webActivityRun) };
+			if (response?.runs)
+				result = {
+					...response,
+					runs: response.runs.map((run) => {
+						const options = args[0] as { inspect?: boolean; tabId?: string } | undefined;
+						const safe = webActivityRun(run);
+						return options?.inspect === true &&
+							options.tabId &&
+							run.tabId === options.tabId &&
+							run.inspection
+							? { ...safe, inspection: run.inspection }
+							: safe;
+					}),
+				};
 			else if (response?.run) result = { ...response, run: webActivityRun(response.run) };
 		}
 		send(client, {

@@ -10,7 +10,7 @@
  * Event: 'maestro:remoteCommand' custom DOM event
  */
 
-import { requestPosition } from '../../../shared/messageInspection';
+import { promptLayout } from '../../../shared/messageInspection';
 import { useEffect, useMemo, useCallback } from 'react';
 import type { Session, SessionState, LogEntry, CustomAICommand } from '../../types';
 import {
@@ -205,7 +205,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 
 			logger.info('[Remote] Processing remote command via event:', undefined, {
 				sessionId,
-				command: command.substring(0, 50),
+				commandCharacters: command.length,
 				webInputMode,
 				requestedTabId,
 			});
@@ -501,11 +501,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 						description: matchingCommand.description,
 					};
 
-					logger.info(
-						'[Remote] Substituted prompt (first 100 chars):',
-						undefined,
-						promptToSend.substring(0, 100)
-					);
+					logger.info('[Remote] Substituted prompt length:', undefined, promptToSend.length);
 				} else {
 					// Unknown slash command - route the error log to the targeted
 					// tab (not whichever tab happens to be active) so the caller
@@ -604,7 +600,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 					hasAppendSystemPrompt: !!appendSystemPrompt,
 					command: commandToUse,
 					args: spawnArgs,
-					prompt: promptToSend.substring(0, 100),
+					promptCharacters: promptToSend.length,
 					imageCount: remoteImages?.length ?? 0,
 				});
 
@@ -735,9 +731,15 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 							messageId,
 							kind: 'reply',
 							userTextCharacters: command.length,
-							...(!customEvent.detail.dispatchCallback &&
-								!commandMetadata &&
-								requestPosition(processedPrompt, promptToSend)),
+							...promptLayout(
+								processedPrompt,
+								promptToSend,
+								{
+									'New session message': agentPrompt.length - promptToSend.length,
+									'Consultation instructions': processedPrompt.length - agentPrompt.length,
+								},
+								customEvent.detail.dispatchCallback
+							),
 						},
 						toolType: session.toolType,
 						cwd: session.cwd,

@@ -93,8 +93,8 @@ it('uses structured receipt flags, never sender claims from the text', () => {
 	];
 	const history = setup([{ id: 'agent', aiTabs: [{ id: 'tab', logs }] }])('tab');
 	expect(history?.messages).toMatchObject([
-		{ origin: 'Pedido · remetente não registrado' },
-		{ origin: 'Delegação recebida', activityMessageId: 'q' },
-		{ origin: 'Retorno de delegação' },
+		{ origin: undefined },
+		{ origin: 'Incoming delegation', activityMessageId: 'q' },
+		{ origin: 'Delegation response' },
 	]);
 });

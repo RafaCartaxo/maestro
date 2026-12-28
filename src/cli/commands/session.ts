@@ -1,3 +1,4 @@
+import { maskSecrets } from '../../shared/agent-run/redact';
 // Session inspection commands - read-only access to desktop conversation state
 // for external pollers (Maestro-Discord, Cue follow-ups, etc.).
 //
@@ -13,7 +14,7 @@
 // CLI fails loudly with `MAESTRO_NOT_RUNNING` so callers can react rather than
 // silently get back stale data.
 
-import { indexMessageRuns, processingPreview } from '../../shared/messageInspection';
+import { indexMessageRuns } from '../../shared/messageInspection';
 import type { AgentRun } from '../../shared/agent-run';
 import { withMaestroClient } from '../services/maestro-client';
 import { formatRelativeTime } from '../../shared/formatters';
@@ -353,21 +354,22 @@ export async function sessionShow(tabId: string, options: SessionShowOptions): P
 		if (options.inspect) {
 			const reply = await withMaestroClient((client) =>
 				client.sendCommand<{ ok: boolean; result?: { success: boolean; runs?: AgentRun[] } }>(
-					{ type: 'bridge.invoke', channel: 'agentRun:list', args: [{ tabId }] },
+					{ type: 'bridge.invoke', channel: 'agentRun:list', args: [{ tabId, inspect: true }] },
 					'bridge.response'
 				)
 			);
 			if (!reply.ok || !reply.result?.success) throw new Error('Message activity unavailable');
 			const runs = indexMessageRuns(reply.result.runs ?? [], tabId);
 			payload.messages = payload.messages.map((message) => {
-				if (message.source !== 'user') return message;
+				if (message.source !== 'user') return { ...message, content: maskSecrets(message.content) };
 				const attempts = runs.get(message.activityMessageId ?? message.id) ?? [];
 				return {
 					...message,
+					content: maskSecrets(message.content),
 					activity: attempts.map((run) => ({
 						id: run.id,
 						kind: run.metadata?.activityKind,
-						reconstructedPreview: processingPreview(message.content, run.metadata),
+						inspection: run.inspection,
 					})),
 				};
 			});

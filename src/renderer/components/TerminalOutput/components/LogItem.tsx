@@ -1,3 +1,4 @@
+import { maskSecrets } from '../../../../shared/agent-run/redact';
 import { messageOrigin } from '../../../../shared/messageInspection';
 import React, { useRef, useCallback, memo } from 'react';
 import {
@@ -187,7 +188,7 @@ export const LogItem = memo(
 		}, [isExpanded, log.id, onToggleExpanded, scrollContainerRef]);
 
 		// Strip command echo from terminal output
-		let textToProcess = log.text;
+		let textToProcess = isAIMode && log.source === 'user' ? maskSecrets(log.text) : log.text;
 		if (isTerminal && log.source !== 'user' && lastUserCommand) {
 			if (textToProcess.startsWith(lastUserCommand)) {
 				textToProcess = textToProcess.slice(lastUserCommand.length);
@@ -1220,14 +1221,11 @@ export const LogItem = memo(
 							</span>
 						)}
 					</div>
-					{isAIMode && isUserMessage && (
-						<div className="mt-2 text-xs [overflow-wrap:anywhere]">
-							{messageOrigin(log)}
-							{!messageRuns?.length && ' · Processamento não registrado'}
-						</div>
+					{isAIMode && isUserMessage && messageOrigin(log) && (
+						<div className="mt-2 text-xs [overflow-wrap:anywhere]">{messageOrigin(log)}</div>
 					)}
 					{isAIMode && isUserMessage && messageRuns?.length ? (
-						<MessageActivity runs={messageRuns} text={log.text} />
+						<MessageActivity runs={messageRuns} />
 					) : null}
 				</div>
 			</div>
@@ -1241,6 +1239,7 @@ export const LogItem = memo(
 			prevProps.messageRuns === nextProps.messageRuns &&
 			prevProps.log.text === nextProps.log.text &&
 			prevProps.log.delegated === nextProps.log.delegated &&
+			prevProps.log.delegatedFrom === nextProps.log.delegatedFrom &&
 			prevProps.log.dispatchCallback === nextProps.log.dispatchCallback &&
 			prevProps.log.delivered === nextProps.log.delivered &&
 			prevProps.log.readOnly === nextProps.log.readOnly &&

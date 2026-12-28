@@ -1,3 +1,4 @@
+import { inspectRun } from '../../agent-run/messageInspection';
 import { centralSummary } from '../../../cli/services/central-summary';
 import {
 	recentDeliveryRequests,
@@ -162,13 +163,24 @@ export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): voi
 				offset?: number;
 				tabId?: string;
 				messageId?: string;
+				inspect?: boolean;
 			}
 		) => {
 			try {
-				const { campaign, ...storeOptions } = options ?? {};
+				const { campaign, inspect, ...storeOptions } = options ?? {};
 				return {
 					success: true,
-					runs: listAgentRuns({ ...storeOptions, ...(campaign ? { campaignId: campaign } : {}) }),
+					runs: listAgentRuns({
+						...storeOptions,
+						...(campaign ? { campaignId: campaign } : {}),
+					}).map((run) =>
+						inspect === true &&
+						storeOptions.tabId &&
+						run.tabId === storeOptions.tabId &&
+						run.metadata?.messageId
+							? { ...run, prompt: undefined, inspection: inspectRun(run.id) }
+							: run
+					),
 				};
 			} catch (error) {
 				logger.error(`Failed to list agent runs: ${toErrorMessage(error)}`, LOG_CONTEXT);
@@ -179,7 +191,7 @@ export function registerAgentRunHandlers(deps: AgentRunHandlerDependencies): voi
 
 	ipcMain.handle('agentRun:record', async (_event, run: AgentRun) => {
 		try {
-			const saved = upsertAgentRun(run);
+			const saved = upsertAgentRun(run.inspection ? { ...run, inspection: undefined } : run);
 			broadcastRunUpdated(saved);
 			return { success: true, run: saved };
 		} catch (error) {

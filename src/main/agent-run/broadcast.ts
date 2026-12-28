@@ -15,9 +15,10 @@
 import type { AgentRun, AgentRunEvent } from '../../shared/agent-run';
 
 // A captured prompt can contain a system envelope, private attachments or
-// hidden instructions. The browser's message activity only needs metadata.
+// hidden instructions. A shared push never includes private inspection data.
 export function webActivityRun(run: AgentRun): AgentRun {
-	return run?.metadata?.messageId ? { ...run, prompt: undefined } : run;
+	if (run?.metadata?.messageId) return { ...run, prompt: undefined, inspection: undefined };
+	return run?.inspection ? { ...run, inspection: undefined } : run;
 }
 
 export interface AgentRunSink {

@@ -1,3 +1,4 @@
+import { noteCallbackRequest } from '../agent-run/messageInspection';
 /**
  * Wires the dispatch-callback registry to the rest of the main process:
  * Auto Run finality in, prompt delivery out.
@@ -176,7 +177,7 @@ async function deliverCallback(
 		if (!output) output = captured;
 	}
 
-	const prompt = renderCallbackPrompt({ fire, output });
+	const prompt = renderCallbackPrompt({ fire, output }, noteCallbackRequest);
 
 	await enqueueCallback(entry, prompt, deps);
 }

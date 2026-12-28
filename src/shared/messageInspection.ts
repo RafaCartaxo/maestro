@@ -1,71 +1,87 @@
 import type { AgentRun } from './agent-run';
-import { redactPrompt } from './agent-run/redact';
-import { hasEmbeddedSystemPrompt, stripEmbeddedSystemPrompt } from './embeddedSystemPrompt';
+import { maskSecrets } from './agent-run/redact';
 
-export function messageOrigin(entry: { delegated?: boolean; dispatchCallback?: boolean }) {
-	if (entry.dispatchCallback === true) return 'Retorno de delegação';
-	if (entry.delegated === true) return 'Delegação recebida';
-	return 'Pedido · remetente não registrado';
+export function messageOrigin(entry: {
+	delegated?: boolean;
+	delegatedFrom?: string;
+	dispatchCallback?: boolean;
+}) {
+	if (entry.dispatchCallback === true) return 'Delegation response';
+	if (entry.delegated === true)
+		return entry.delegatedFrom
+			? 'Delegated by ' + maskSecrets(entry.delegatedFrom)
+			: 'Incoming delegation';
+	return undefined;
 }
 
-// A provider user role does not identify the sender. A bare rule may be part of
-// Markdown or separate private additions. Never guess which side is the request.
+export interface PromptRange {
+	label: string;
+	start: number;
+	end: number;
+}
+
+export interface MessageInspection {
+	uncertain?: boolean;
+	restricted?: boolean;
+	origin?: string;
+	sections: (PromptRange & { text: string; separate?: boolean })[];
+}
+
+// Measurements come from the operations that prepended or appended each part.
+// A repeated request (even one identical to the nudge) has an exact position.
+export function promptLayout(
+	prompt: string,
+	request: string,
+	additions: Record<string, number>,
+	callback = false
+) {
+	const ranges: PromptRange[] = [];
+	let offset = 0;
+	for (const label of [
+		'Transferred context',
+		'New session message',
+		'Agent context',
+		'Request',
+		'Nudge',
+		'Read-only instructions',
+		'Consultation instructions',
+	]) {
+		const size = label === 'Request' ? request.length : additions[label];
+		if (!size) continue;
+		if (!Number.isSafeInteger(size) || size < 0) return {};
+		ranges.push({
+			label: label === 'Request' && callback ? 'Delegation response' : label,
+			start: offset,
+			end: offset + size,
+		});
+		offset += size;
+	}
+	const body = ranges.find((r) => r.label === 'Request' || r.label === 'Delegation response');
+	if (!body || offset !== prompt.length || prompt.slice(body.start, body.end) !== request)
+		return {};
+	return { requestStart: body.start, requestEnd: body.end, ranges };
+}
+
 export function inspectTranscriptMessage<
 	T extends { type: string; role?: string; content: string },
->(message: T) {
+>(
+	message: T,
+	record?: { start: number; end: number; inspection: MessageInspection }
+): T & { inspection?: MessageInspection } {
 	if (message.type !== 'user' && message.role !== 'user') return message;
-	const embedded = hasEmbeddedSystemPrompt(message.content);
-	const body = stripEmbeddedSystemPrompt(message.content);
-	// These markers only suppress ambiguous content. None establishes authorship.
-	const mixed =
-		/^(?:---\r?$|# Maestro System Context\b|\[Maestro(?:\]| dispatch callback\]))/m.test(body) ||
-		/^(?:# AGENTS\.md instructions|<environment_context>|<user_instructions>|<INSTRUCTIONS>)/m.test(
-			body
-		) ||
-		body.startsWith('You are being consulted by another agent in Maestro.') ||
-		body.startsWith('You are receiving a hand-off in Maestro.');
+	const content = message.content;
+	if (record && record.start >= 0 && record.end <= content.length && record.start < record.end) {
+		return {
+			...message,
+			content: maskSecrets(content.slice(record.start, record.end)),
+			inspection: record.inspection,
+		};
+	}
 	return {
 		...message,
-		content: mixed ? '[Texto misto oculto]' : (redactPrompt(body) ?? ''),
-		inspection: { embedded, mixed, origin: messageOrigin({}) },
+		content: maskSecrets(content),
+		inspection: { uncertain: true, sections: [] },
 	};
-}
-
-// Only record positions, never a second copy of the prompt or its private parts.
-export function requestPosition(prompt: string, request?: string) {
-	if (!request) return {};
-	const start = prompt.indexOf(request);
-	if (start < 0 || start !== prompt.lastIndexOf(request)) return {};
-	return { requestStart: start, requestEnd: start + request.length };
-}
-
-// Reconstruct only the layout from the correlated chat entry, never run.prompt.
-export function processingPreview(text: string, metadata?: Record<string, unknown>) {
-	const { requestStart, requestEnd, promptCharacters, activityKind, systemPromptDelivery } =
-		metadata ?? {};
-	if (
-		activityKind !== 'reply' ||
-		!text ||
-		typeof requestStart !== 'number' ||
-		typeof requestEnd !== 'number' ||
-		typeof promptCharacters !== 'number' ||
-		!Number.isSafeInteger(requestStart) ||
-		!Number.isSafeInteger(promptCharacters) ||
-		requestStart < 0 ||
-		requestEnd - requestStart !== text.length ||
-		requestEnd > promptCharacters
-	)
-		return null;
-	return [
-		systemPromptDelivery === 'embedded' && '[Sistema incorporado]',
-		systemPromptDelivery === 'session-history' && '[Sistema no histórico]',
-		systemPromptDelivery === 'separate' && '[Sistema separado]',
-		requestStart > 0 && '[Contexto anterior oculto]',
-		redactPrompt(text),
-		requestEnd < promptCharacters && '[Complemento oculto]',
-	]
-		.filter(Boolean)
-		.join('\n');
 }
 
 export function indexMessageRuns(

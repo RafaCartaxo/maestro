@@ -1,41 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { embedSystemPromptInPrompt } from '../../shared/embeddedSystemPrompt';
 import { prependNewSessionMessageOnFirstTurn } from '../../shared/newSessionMessage';
-import { inspectTranscriptMessage, requestPosition } from '../../shared/messageInspection';
+import {
+	inspectTranscriptMessage,
+	messageOrigin,
+	promptLayout,
+} from '../../shared/messageInspection';
+import { renderCallbackPrompt } from '../../main/dispatch-callbacks/dispatch-callback-prompt';
 
 describe('message inspection', () => {
-	it('records only the visible range before system embedding and on resume', () => {
-		const first = prependNewSessionMessageOnFirstTurn('Pedido', 'Privado', null);
-		const resumed = prependNewSessionMessageOnFirstTurn('Pedido', 'Privado', 'session');
-		expect(requestPosition(first, 'Pedido')).toEqual({ requestStart: 14, requestEnd: 20 });
-		expect(requestPosition(resumed, 'Pedido')).toEqual({ requestStart: 0, requestEnd: 6 });
-		expect(requestPosition('Pedido Pedido', 'Pedido')).toEqual({});
-		expect(requestPosition('outro', 'Pedido')).toEqual({});
+	const request = 'Pedido\n\n---\n\nMarkdown';
+	const nudged = request + '\n\n---\n\n' + request;
+	const first = prependNewSessionMessageOnFirstTurn(nudged, 'Initial', null);
+	it('tracks repeated text by assembly position, including resume', () => {
+		const layout = promptLayout(first, request, {
+			'New session message': first.length - nudged.length,
+			Nudge: nudged.length - request.length,
+		});
+		expect(layout.ranges?.map((r) => r.label)).toEqual(['New session message', 'Request', 'Nudge']);
+		expect(first.slice(layout.requestStart, layout.requestEnd)).toBe(request);
+		expect(
+			promptLayout(prependNewSessionMessageOnFirstTurn(request, 'Initial', 's'), request, {})
+				.requestStart
+		).toBe(0);
+		expect(promptLayout(first, request, {})).toEqual({});
+	});
+	it('keeps Markdown, nudge, embedded context and real callbacks intact without proof', () => {
+		const callback = renderCallbackPrompt({
+			fire: { entry: { prompt: request }, status: 'success' },
+			output: 'Done',
+		} as Parameters<typeof renderCallbackPrompt>[0]);
 		for (const content of [
-			embedSystemPromptInPrompt('Sistema', first),
-			'Pedido\n\n---\n\nPrivado',
+			request,
+			nudged,
+			embedSystemPromptInPrompt('System', first),
+			callback,
+			'<environment_context>\nPedido',
 		]) {
-			const result = inspectTranscriptMessage({ type: 'user', content });
-			expect(result.content).toBe('[Texto misto oculto]');
-			expect(JSON.stringify(result)).not.toContain('Privado');
+			const view = inspectTranscriptMessage({ type: 'user', content });
+			expect(view.content).toBe(content);
+			expect(view.inspection).toEqual({ uncertain: true, sections: [] });
 		}
-	});
-	it.each([
-		'<environment_context>',
-		'# AGENTS.md instructions',
-		'[Maestro dispatch callback]',
-		'You are being consulted by another agent in Maestro.',
-		'You are receiving a hand-off in Maestro.',
-	])('withholds automatic context without assigning a sender for %s', (marker) => {
-		const view = inspectTranscriptMessage({ type: 'user', content: marker + '\nprivado' });
-		expect(view.content).toBe('[Texto misto oculto]');
-		expect(view).toMatchObject({ inspection: { origin: 'Pedido · remetente não registrado' } });
-	});
-	it('keeps provider answers intact and filters only user content', () => {
-		const content = embedSystemPromptInPrompt('Sistema', 'Pedido token=abc');
-		expect(inspectTranscriptMessage({ type: 'assistant', content }).content).toBe(content);
-		expect(inspectTranscriptMessage({ type: 'message', role: 'user', content }).content).toBe(
-			'Pedido [redacted]'
+		expect(promptLayout(callback, callback, {}, true).ranges?.[0].label).toBe(
+			'Delegation response'
 		);
+	});
+	it('masks credentials without cutting long requests', () => {
+		const content = 'token=abc ' + 'x'.repeat(8000) + ' "password": "two words" END';
+		expect(inspectTranscriptMessage({ type: 'message', role: 'user', content }).content).toBe(
+			'[redacted] ' + 'x'.repeat(8000) + ' "[redacted] END'
+		);
+	});
+	it('labels confirmed receipts only', () => {
+		expect(messageOrigin({})).toBeUndefined();
+		expect(messageOrigin({ delegated: true, delegatedFrom: 'Ada' })).toBe('Delegated by Ada');
+		expect(messageOrigin({ delegated: true, dispatchCallback: true })).toBe('Delegation response');
 	});
 });

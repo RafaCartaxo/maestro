@@ -1,5 +1,5 @@
 import { inspectTranscriptMessage } from '../../../../shared/messageInspection';
-import ReactMarkdown from 'react-markdown';
+import { PromptSections } from '../../PromptSections';
 import React from 'react';
 import type { Theme } from '../../../types';
 import type { SessionMessage } from '../../../hooks/agent/useSessionViewer';
@@ -41,29 +41,9 @@ export const SessionMessageBubble = React.memo(function SessionMessageBubble({
 					}}
 				>
 					<div className="whitespace-pre-wrap break-words [&_pre]:overflow-x-auto [&_li]:ml-4 [&_ul]:list-disc [&_ol]:list-decimal [&_h1]:font-bold [&_h2]:font-bold [&_p+p]:mt-2">
-						{isUser && view.content ? (
-							<ReactMarkdown skipHtml disallowedElements={['img', 'a']} unwrapDisallowed>
-								{view.content}
-							</ReactMarkdown>
-						) : (
-							view.content || '[No content]'
-						)}
+						{view.content || '[No content]'}
 					</div>
-					{view.inspection && (
-						<details className="mt-2 text-xs">
-							<summary className="cursor-pointer py-1">Transcrição · origem e contexto</summary>
-							<p>{view.inspection.origin}</p>
-							<p>
-								{view.inspection.embedded
-									? 'Contexto de sistema incorporado e oculto.'
-									: 'Sem envelope de sistema identificado.'}
-							</p>
-							{view.inspection.mixed && (
-								<p>Não foi possível separar o pedido do contexto automático.</p>
-							)}
-							<p>Registro do provedor. Pode conter cortes e ocultações.</p>
-						</details>
-					)}
+					<PromptSections inspection={view.inspection} />
 					<div
 						className="text-2xs mt-2 opacity-60"
 						style={{

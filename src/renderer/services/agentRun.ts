@@ -3,6 +3,7 @@ import type { Campaign, CampaignStatus } from '../../shared/campaign';
 import { createIpcMethod } from './ipcWrapper';
 
 export interface AgentRunListOptions {
+	inspect?: boolean;
 	status?: AgentRunStatus;
 	campaign?: string;
 	messageId?: string;
