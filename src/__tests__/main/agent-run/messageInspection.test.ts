@@ -20,9 +20,9 @@ vi.mock('../../../shared/userDataDir', () => ({ resolveUserDataDir: () => dir })
 it.each(['embedded', 'separate'] as const)(
 	'binds %s context to exact persisted turns only',
 	(delivery) => {
-		const request = 'Pedido\n---\nMarkdown',
+		const request = 'Pedido\n---\nMarkdown ' + 'abcd'.repeat(10),
 			nudged = request + '\n\n---\n\nNudge token=secret';
-		const input = prependNewSessionMessageOnFirstTurn(nudged, 'Initial', null);
+		const input = prependNewSessionMessageOnFirstTurn(nudged, '    Initial\n\n---\n\n', null);
 		const system = 'System',
 			prompt = delivery === 'embedded' ? embedSystemPromptInPrompt(system, input) : input;
 		const config = {
@@ -59,6 +59,15 @@ it.each(['embedded', 'separate'] as const)(
 			'New session message',
 			'Nudge',
 		]);
+		expect(record?.inspection.sections[1]).toMatchObject({
+			text: '    Initial\n\n---\n\n',
+			end: prompt.indexOf(request),
+		});
+		expect(inspectRun(delivery)?.sections[2]).toMatchObject({
+			text: 'Nudge [redacted]',
+			start: prompt.indexOf(request) + request.length,
+			end: prompt.length,
+		});
 		expect(JSON.stringify(inspectRun(delivery))).not.toContain('secret');
 		expect(transcriptRecord('codex', '/project', 'other', prompt)).toBeUndefined();
 		expect(transcriptRecord('codex', '/project', 'session', prompt + '!')).toBeUndefined();

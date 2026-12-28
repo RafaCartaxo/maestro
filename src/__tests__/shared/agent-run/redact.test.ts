@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactPrompt } from '../../../shared/agent-run/redact';
+import { maskSecrets, redactPrompt } from '../../../shared/agent-run/redact';
 
 /**
  * redactPrompt scrubs secret-shaped substrings to [redacted] and caps length
@@ -99,4 +99,23 @@ describe('redactPrompt - absent input', () => {
 	it('returns undefined for an empty string', () => {
 		expect(redactPrompt('')).toBeUndefined();
 	});
+});
+
+it('keeps standalone hex and prose only on display and search paths', () => {
+	const commit = 'abcd'.repeat(10);
+	const visible = [commit, '01'.repeat(32), 'deadbeef'.repeat(12), 'Token: renovado em 21/12'].join(
+		'\n'
+	);
+	expect(maskSecrets(visible)).toBe(visible);
+	expect(redactPrompt(visible)).toBe('[redacted]\n[redacted]\n[redacted]\n[redacted] em 21/12');
+	for (const value of [
+		'token=' + commit,
+		'Token: aBcD1234_abc',
+		'password: hunter2',
+		'Bearer foo+/bar==',
+		'sk-' + commit,
+		'ghp_' + commit,
+		'-----BEGIN RSA PRIVATE KEY-----\nprivate\n-----END RSA PRIVATE KEY-----',
+	])
+		expect(maskSecrets(value)).toBe(PLACEHOLDER);
 });

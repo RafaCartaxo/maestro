@@ -450,6 +450,22 @@ describe('BaseSessionStorage', () => {
 			expect(results).toEqual([]);
 		});
 
+		it('searches visible hashes and status text without indexing token values', async () => {
+			const storage = new TestSessionStorage();
+			storage.sessions = [makeSession('s-1')];
+			const visible = ['ab12'.repeat(10), 'cd34'.repeat(16), 'Token: renovado em 21/12'];
+			const secret = 'fe98'.repeat(10);
+			storage.searchableMessages.set('s-1', [
+				{ role: 'user', textContent: visible.join(' ') + ' token=' + secret },
+			]);
+			for (const query of visible) {
+				const matches = await storage.searchSessions('/test', query, 'user');
+				expect(matches[0].matchPreview).toContain(query);
+				expect(matches[0].matchPreview).not.toContain(secret);
+			}
+			expect(await storage.searchSessions('/test', secret, 'user')).toEqual([]);
+		});
+
 		it('finds matches in user messages', async () => {
 			const storage = new TestSessionStorage();
 			storage.sessions = [makeSession('s-1')];

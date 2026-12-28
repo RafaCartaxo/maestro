@@ -31,7 +31,36 @@ function makeMsg(overrides: Partial<SessionMessage> = {}): SessionMessage {
 }
 
 describe('SessionMessageBubble', () => {
-	it('preserves ambiguous Markdown as inert text', () => {
+	it('formats confirmed requests and sections with inert literal references', () => {
+		const content =
+			'# Pedido\n\n**Resumo**\n\n- `<b>`\n\n<img src="x">\n\n[site](javascript:alert(1)) ![foto](https://example.invalid/a)\n\n[ref][id]\n\n[id]: https://example.invalid/b\n\n~~~\n  **code**\n~~~';
+		const { container } = render(
+			<SessionMessageBubble
+				message={makeMsg({
+					type: 'user',
+					content,
+					inspection: {
+						sections: [{ label: 'Nudge', start: 0, end: content.length, text: content }],
+					},
+				})}
+				index={0}
+				theme={theme}
+			/>
+		);
+		expect(container.querySelectorAll('h1, strong, li, pre')).toHaveLength(8);
+		expect(container.querySelector('img, a, b')).toBeNull();
+		for (const literal of [
+			'<img src="x">',
+			'[site](javascript:alert(1))',
+			'![foto](https://example.invalid/a)',
+			'[ref][id]',
+			'[id]: https://example.invalid/b',
+			'  **code**',
+		]) {
+			expect(container.textContent?.split(literal)).toHaveLength(3);
+		}
+	});
+	it('formats legacy Markdown without dropping uncertain context or activating links', () => {
 		const { container } = render(
 			<SessionMessageBubble
 				message={makeMsg({
@@ -43,7 +72,8 @@ describe('SessionMessageBubble', () => {
 				theme={theme}
 			/>
 		);
-		expect(container.textContent).toContain('**Resumo**');
+		expect(container.querySelector('strong')?.textContent).toBe('Resumo');
+		expect(container.textContent).toContain('![externa](https://example.invalid/a)');
 		expect(container.querySelector('img')).toBeNull();
 		expect(container.textContent).toContain('Sistema privado');
 		expect(container.textContent).toContain('Original transcript');
