@@ -204,6 +204,20 @@ export function handleSendCommand(
 				}
 			})
 			.catch((error) => {
+				if (error?.code === 'DISPATCH_UNCERTAIN') {
+					ctx.send(client, {
+						type: 'command_result',
+						success: false,
+						sessionId,
+						tabId: resolvedTabId,
+						callbackId: sendCallbackId,
+						code: error.code,
+						error:
+							'Delivery uncertain. Check the target tab and callback before taking further action.',
+						requestId: message.requestId,
+					});
+					return;
+				}
 				cancelArmedCallback();
 				ctx.reportHandlerError(
 					client,

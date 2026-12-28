@@ -375,3 +375,24 @@ it('reads quota retries only for the dispatched tab', async () => {
 	expect(await server.getQuotaRetry('a', 'other')).toBeUndefined();
 	expect(await server.getQuotaRetry('other', 't')).toBeUndefined();
 });
+
+it('matches a live queue item by agent, tab and item id', async () => {
+	const server = new WebServer(0);
+	const item = {
+		id: 'q',
+		tabId: 't',
+		timestamp: 1,
+		type: 'message' as const,
+		targetMissing: false,
+	};
+	server.setListQueueCallback(async () => ({
+		success: true,
+		queues: [{ sessionId: 'a', name: 'A', state: 'busy', items: [item] }],
+	}));
+	expect(await server.isDispatchQueued('a', 't', 'q')).toBe(true);
+	expect(await server.isDispatchQueued('a', 't', 'other')).toBe(false);
+	expect(await server.isDispatchQueued('a', 'other', 'q')).toBe(false);
+	expect(await server.isDispatchQueued('other', 't', 'q')).toBe(false);
+	item.targetMissing = true;
+	expect(await server.isDispatchQueued('a', 't', 'q')).toBe(false);
+});

@@ -3137,6 +3137,23 @@ describe('WebSocketMessageHandler', () => {
 			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-mock-123')).toBe(true);
 		});
 
+		it('M8 preserves the callback when delivery is uncertain', async () => {
+			vi.mocked(callbacks.executeCommand!).mockRejectedValue(
+				Object.assign(new Error(), { code: 'DISPATCH_UNCERTAIN' })
+			);
+			handler.handleMessage(client, {
+				type: 'send_command',
+				sessionId: 'session-1',
+				command: 'go',
+				inputMode: 'ai',
+				tabId: 'tab-7',
+				notifyOnComplete: 'caller-1',
+			});
+			await vi.waitFor(() => expect(lastSend().code).toBe('DISPATCH_UNCERTAIN'));
+			expect(lastSend().callbackId).toBeTruthy();
+			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-7')).toBe(true);
+		});
+
 		it('arms a callback on send_command for an explicit tab', async () => {
 			handler.handleMessage(client, {
 				type: 'send_command',
@@ -3265,7 +3282,9 @@ describe('WebSocketMessageHandler', () => {
 					expect.objectContaining({ callbackId: response.callbackId })
 				);
 			});
-			expect(getDispatchCallbackRegistry()!.hasArmedFor('session-1', 'tab-9')).toBe(true);
+			expect(getDispatchCallbackRegistry()!.get(String(lastSend().callbackId))?.queueItemId).toBe(
+				'item-1'
+			);
 		});
 
 		it('rejects an unknown callback agent BEFORE creating the new tab', async () => {

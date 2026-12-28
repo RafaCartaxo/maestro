@@ -54,6 +54,7 @@ export function selectDispatchTargetOutput(
 
 export interface DispatchCallbackServiceDeps {
 	isActive?: (id: string) => boolean;
+	isQueued?: DispatchCallbackRegistryDeps['isQueued'];
 	getQuotaRetry?: DispatchCallbackRegistryDeps['getQuotaRetry'];
 	onTimeout?: (entry: DispatchCallbackFire['entry']) => void;
 	/**
@@ -101,6 +102,7 @@ export function initDispatchCallbacks(deps: DispatchCallbackServiceDeps): Dispat
 
 	registry = new DispatchCallbackRegistry({
 		isActive: deps.isActive,
+		isQueued: deps.isQueued,
 		getQuotaRetry: deps.getQuotaRetry,
 		onProgress: (entry, message) => {
 			void enqueueCallback(

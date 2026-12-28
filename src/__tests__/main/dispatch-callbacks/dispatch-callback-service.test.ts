@@ -43,6 +43,43 @@ describe('dispatch callback service', () => {
 		expect(enqueue.mock.calls[1][1]).toContain('timeout');
 		expect(registry.list()).toHaveLength(0);
 	});
+	it.each([true, false])(
+		'M9 waits once for the exact queued message, then completes=%s',
+		async (starts) => {
+			const isQueued = vi.fn().mockResolvedValue(true);
+			const registry = initDispatchCallbacks({ enqueue, isQueued, isActive: () => true });
+			const entry = armOne(1000);
+			entry.queueItemId = 'item-1';
+			registry.noteSpawn(KEY, 'other');
+			registry.noteExit(KEY, 0);
+			await vi.advanceTimersByTimeAsync(120000);
+			expect(enqueue).toHaveBeenCalledTimes(1);
+			expect(enqueue.mock.calls[0][1]).toContain('aguarda na fila');
+			expect(isQueued).toHaveBeenCalledWith('target', 'tab-1', 'item-1');
+			isQueued.mockResolvedValue(false);
+			if (starts) {
+				registry.noteSpawn(KEY, 'item-1');
+				registry.noteExit(KEY, 0);
+			}
+			await vi.advanceTimersByTimeAsync(120000);
+			expect(enqueue).toHaveBeenCalledTimes(2);
+			expect(enqueue.mock.calls[1][1]).toContain(starts ? 'completed' : 'timeout');
+			expect(registry.list()).toHaveLength(0);
+		}
+	);
+	it('M9 tolerates a failed read and dequeue before spawn', async () => {
+		const isQueued = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(false);
+		const registry = initDispatchCallbacks({ enqueue, isQueued });
+		armOne(1000).queueItemId = 'q';
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(enqueue).not.toHaveBeenCalled();
+		registry.noteSpawn(KEY, 'q');
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		expect(enqueue.mock.calls[0][1]).toContain('completed');
+	});
+
 	it('times out an absent target even if another process is active', async () => {
 		initDispatchCallbacks({ enqueue, isActive: () => true });
 		armOne(3600000);

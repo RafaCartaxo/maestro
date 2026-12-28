@@ -71,7 +71,7 @@ export interface UseRemoteHandlersDeps {
  * How long the remote AI spawn may run before delivery is acked anyway.
  *
  * Kept comfortably inside the main side's `REMOTE_COMMAND_RECEIPT_TIMEOUT_MS`
- * (3000ms, `src/main/web-server/callbacks/commandCallbacks.ts`) so a slow spawn
+ * (6000ms, `src/main/web-server/callbacks/commandCallbacks.ts`) so a slow spawn
  * is acked as handover rather than timing the caller out, while a spawn that
  * rejects quickly - a missing or misconfigured agent binary, typically inside a
  * few milliseconds - still reports the failure honestly.

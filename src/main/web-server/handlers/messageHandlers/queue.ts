@@ -95,6 +95,10 @@ export function handleEnqueueCommand(
 		.enqueueCommand(sessionId, command ?? '', clientInputMode, requestedTabId, images, background)
 		.then((result) => {
 			if (!result.success) cancelArmedCallback();
+			else if (enqueueCallbackId && result.queued && result.itemId) {
+				const entry = getDispatchCallbackRegistry()?.get(enqueueCallbackId);
+				if (entry?.state === 'pending') entry.queueItemId = result.itemId;
+			}
 			ctx.send(client, {
 				type: 'enqueue_command_result',
 				success: result.success,

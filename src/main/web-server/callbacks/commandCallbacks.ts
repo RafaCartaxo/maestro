@@ -22,7 +22,7 @@ interface RemoteCommandReceipt {
 
 /** How long to wait for the renderer's delivery receipt before giving up.
  *  Bounded so a hung renderer cannot wedge a CLI `dispatch` call. */
-const REMOTE_COMMAND_RECEIPT_TIMEOUT_MS = 3000;
+const REMOTE_COMMAND_RECEIPT_TIMEOUT_MS = 6000;
 
 /**
  * Reduce a receipt reason to its leading code for logging.
@@ -145,7 +145,7 @@ export function registerCommandCallbacks(
 			// This is delivery, not execution: the renderer acks as soon as it
 			// hands the prompt to the spawn/queue logic. An old renderer build
 			// simply ignores the extra response channel and falls through to
-			// the timeout below, which is why the fallback resolves `false`.
+			// the timeout below, which leaves delivery uncertain.
 			const receipt = await requestFromRenderer<RemoteCommandReceipt>(
 				targetWindow,
 				'remote:executeCommand',
@@ -159,10 +159,16 @@ export function registerCommandCallbacks(
 			if (!receipt.accepted) {
 				logger.warn(
 					receipt.timedOut
-						? `[Web → Renderer] No delivery receipt within ${REMOTE_COMMAND_RECEIPT_TIMEOUT_MS}ms for session ${sessionId} - reporting dispatch as failed`
+						? `[Web → Renderer] No delivery receipt within ${REMOTE_COMMAND_RECEIPT_TIMEOUT_MS}ms for session ${sessionId} - delivery uncertain`
 						: `[Web → Renderer] Renderer rejected command for session ${sessionId}: ${receiptReasonCode(receipt.reason)}`,
 					'WebServer'
 				);
+			}
+			// A delayed main loop can run the deadline before an already sent IPC receipt.
+			if (receipt.timedOut || receipt.reason === 'malformed-receipt') {
+				throw Object.assign(new Error('Delivery could not be confirmed'), {
+					code: 'DISPATCH_UNCERTAIN',
+				});
 			}
 			if (receipt.accepted && receipt.tabId && receipt.messageId)
 				onDelivered?.(receipt.tabId, receipt.messageId);
@@ -173,7 +179,7 @@ export function registerCommandCallbacks(
 	// Cross-agent consult (`maestro-cli ask`). Forwarded to the renderer, which
 	// owns the consult path a typed `@mention` uses - the hidden tab on the
 	// target, the resumed provider session, the History attribution. The wait is
-	// the whole turn, so the timeout is the caller's, not the 3s delivery receipt
+	// the whole turn, so the timeout is the caller's, not the 6s delivery receipt
 	// the dispatch path uses: here we are waiting for an ANSWER, not for the
 	// renderer to accept a prompt.
 	server.setConsultAgentCallback(async (params) => {

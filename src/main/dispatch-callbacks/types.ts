@@ -74,6 +74,8 @@ export interface DispatchCallbackEntry extends DispatchCallbackRegistration {
 	processSessionId: string;
 	createdAt: number;
 	expiresAt: number;
+	queueItemId?: string;
+	queueProgressSent?: boolean;
 	progressSent?: boolean;
 	state: DispatchCallbackState;
 	/** Wall-clock ms when the dispatched process started (set on spawn). */

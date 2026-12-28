@@ -1178,6 +1178,10 @@ app
 		// execution queue, not as a fresh headless process.
 		initDispatchCallbacks({
 			isActive: (id) => !!processManager?.get(id),
+			isQueued: async (agent, tab, itemId) => {
+				if (!webServer) throw new Error('Queue unavailable');
+				return webServer.isDispatchQueued(agent, tab, itemId);
+			},
 			getQuotaRetry: async (agent, tab) => {
 				if (!webServer) throw new Error('Queue unavailable');
 				return webServer.getQuotaRetry(agent, tab);

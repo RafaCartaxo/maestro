@@ -625,6 +625,7 @@ export type EnqueueCommandCallback = (
  * inspection (`maestro-cli queue list`). Tracks the renderer QueuedItem shape.
  */
 export interface QueuedItemSnapshot {
+	targetMissing?: boolean;
 	quotaRetryAt?: number;
 	retrySchedule?: { reason: string; at: number };
 	id: string;

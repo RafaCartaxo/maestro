@@ -24,7 +24,7 @@ vi.mock('../../../cli/services/storage', () => ({
 }));
 
 import { dispatch, runDispatch } from '../../../cli/commands/dispatch';
-import { withMaestroClient } from '../../../cli/services/maestro-client';
+import { CommandTimeoutError, withMaestroClient } from '../../../cli/services/maestro-client';
 import { resolveAgentId, readSettingValue } from '../../../cli/services/storage';
 import { isolateAgentEnv } from '../../helpers/agentEnvIsolation';
 import { CALLER_AGENT_ID_ENV_VAR, CALLER_TAB_ID_ENV_VAR } from '../../../shared/agentDelegation';
@@ -103,6 +103,38 @@ describe('dispatch command', () => {
 			expect(output.code).toBe('DISPATCH_REFUSED');
 			expect(output.error).toContain('mid-turn');
 			expect(processExitSpy).toHaveBeenCalledWith(1);
+		});
+
+		it('M8 treats a missing WebSocket result as uncertain', async () => {
+			vi.mocked(resolveAgentId).mockReturnValue('agent-abc-123');
+			vi.mocked(withMaestroClient).mockRejectedValueOnce(new CommandTimeoutError('command_result'));
+			expect(await runDispatch('agent-abc', 'go', { tab: 't' })).toMatchObject({
+				success: false,
+				code: 'DISPATCH_UNCERTAIN',
+				tabId: 't',
+			});
+		});
+
+		it('M8 reports uncertainty with the callback and verification target', async () => {
+			vi.mocked(resolveAgentId).mockReturnValue('agent-abc-123');
+			vi.mocked(withMaestroClient).mockImplementation(async (action) =>
+				action({
+					sendCommand: async () => ({
+						success: false,
+						code: 'DISPATCH_UNCERTAIN',
+						callbackId: 'cb1',
+						tabId: 't',
+					}),
+				} as never)
+			);
+			await dispatch('agent-abc', 'go', { tab: 't' });
+			expect(JSON.parse(consoleSpy.mock.calls[0][0])).toMatchObject({
+				success: false,
+				code: 'DISPATCH_UNCERTAIN',
+				callbackId: 'cb1',
+				tabId: 't',
+				next: expect.stringContaining('tab'),
+			});
 		});
 
 		it('passes through the desktop code on a refusal (e.g. SESSION_NOT_FOUND)', async () => {

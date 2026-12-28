@@ -12,11 +12,14 @@ import type { ProcessManager } from '../process-manager';
 import { getDispatchCallbackRegistry } from '../dispatch-callbacks';
 
 export function setupDispatchCallbackListener(processManager: ProcessManager): void {
-	processManager.on('spawn', (config: { sessionId?: string }) => {
-		const sessionId = config?.sessionId;
-		if (!sessionId) return;
-		getDispatchCallbackRegistry()?.noteSpawn(sessionId);
-	});
+	processManager.on(
+		'spawn',
+		(config: { sessionId?: string; activity?: { messageId?: string } }) => {
+			const sessionId = config?.sessionId;
+			if (!sessionId) return;
+			getDispatchCallbackRegistry()?.noteSpawn(sessionId, config.activity?.messageId);
+		}
+	);
 
 	// The dispatched turn's reply, for {{DISPATCH_OUTPUT}}. `data` carries the
 	// same display text the renderer appends to the tab's transcript.

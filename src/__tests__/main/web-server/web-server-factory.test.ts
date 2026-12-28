@@ -1293,7 +1293,21 @@ describe('web-server/web-server-factory', () => {
 			);
 		});
 
-		it('resolves false when no receipt arrives within the window', async () => {
+		it('M8 accepts the receipt after a 4.7s main loop stall', async () => {
+			vi.useFakeTimers();
+			try {
+				const server = createWebServerFactory(deps)();
+				const callback = vi.mocked(server.setExecuteCommandCallback).mock.calls[0][0];
+				const result = callback('session-1', 'go', 'ai', 'tab-7');
+				await vi.advanceTimersByTimeAsync(4700);
+				answerReceipt(true);
+				await expect(result).resolves.toBe(true);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('reports uncertainty when no receipt arrives within the window', async () => {
 			vi.useFakeTimers();
 			try {
 				const createWebServer = createWebServerFactory(deps);
@@ -1305,9 +1319,9 @@ describe('web-server/web-server-factory', () => {
 				const resultPromise = callback('session-1', 'test command', 'ai');
 				// No renderer answer at all - an old build that ignores the receipt
 				// channel, or a wedged one. Must not hang the CLI, must not lie.
-				await vi.advanceTimersByTimeAsync(3000);
-
-				await expect(resultPromise).resolves.toBe(false);
+				const check = expect(resultPromise).rejects.toMatchObject({ code: 'DISPATCH_UNCERTAIN' });
+				await vi.advanceTimersByTimeAsync(6000);
+				await check;
 				await vi.advanceTimersByTimeAsync(60000);
 				expect(
 					vi
@@ -1323,7 +1337,7 @@ describe('web-server/web-server-factory', () => {
 			}
 		});
 
-		it('resolves false when the renderer answers with a malformed receipt', async () => {
+		it('reports uncertainty when the renderer answers with a malformed receipt', async () => {
 			const createWebServer = createWebServerFactory(deps);
 			const server = createWebServer();
 
@@ -1341,7 +1355,7 @@ describe('web-server/web-server-factory', () => {
 				'sure thing'
 			);
 
-			await expect(resultPromise).resolves.toBe(false);
+			await expect(resultPromise).rejects.toMatchObject({ code: 'DISPATCH_UNCERTAIN' });
 		});
 
 		it('does not log raw command text at info level (info shows length only)', async () => {

@@ -695,6 +695,16 @@ export class WebServer {
 		this.callbackRegistry.setEnqueueCommandCallback(callback);
 	}
 
+	async isDispatchQueued(agent: string, tab: string, itemId: string) {
+		const result = await this.callbackRegistry.listQueue(agent);
+		if (!result.success) throw new Error(result.error || 'Queue unavailable');
+		return result.queues.some(
+			(q) =>
+				q.sessionId === agent &&
+				q.items.some((item) => item.id === itemId && item.tabId === tab && !item.targetMissing)
+		);
+	}
+
 	async getQuotaRetry(agent: string, tab: string) {
 		const result = await this.callbackRegistry.listQueue(agent);
 		if (!result.success) throw new Error(result.error || 'Queue unavailable');
