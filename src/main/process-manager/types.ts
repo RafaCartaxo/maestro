@@ -42,6 +42,7 @@ export interface ProcessConfig {
 	sshRemoteHost?: string;
 	querySource?: 'user' | 'auto';
 	tabId?: string;
+	appendSystemPrompt?: string;
 	activityInput?: {
 		promptCharacters: number;
 		systemPromptCharacters: number;

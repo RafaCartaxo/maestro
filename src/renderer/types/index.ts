@@ -248,6 +248,7 @@ export interface LogEntry {
 	queuedItemId?: string;
 	dispatchCallback?: boolean;
 	delegated?: boolean;
+	delegatedFrom?: string;
 	activityMessageId?: string;
 	// For user messages - tracks if message was sent in read-only mode
 	readOnly?: boolean;
@@ -493,6 +494,7 @@ export interface QueuedItem {
 	/** Custom callbacks are independent turns and cannot be combined. */
 	dispatchCallback?: boolean | 'custom';
 	delegated?: boolean;
+	delegatedFrom?: string;
 	id: string; // Unique item ID
 	timestamp: number; // When it was queued (for ordering)
 	tabId: string; // Target tab for this item

@@ -3,6 +3,7 @@ import type { AgentRun, AgentRunEvent, AgentRunStatus } from '../../shared/agent
 import type { Campaign, CampaignStatus } from '../../shared/campaign';
 
 export interface AgentRunListOptions {
+	inspect?: boolean;
 	status?: AgentRunStatus;
 	campaign?: string;
 	messageId?: string;

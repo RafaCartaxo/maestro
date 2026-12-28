@@ -106,7 +106,7 @@ describe('agentSessions IPC handlers', () => {
 	describe('agentSessions:list', () => {
 		it('should return sessions from storage', async () => {
 			const mockSessions = [
-				{ sessionId: 'session-1', projectPath: '/test', firstMessage: 'Hello' },
+				{ sessionId: 'session-1', projectPath: '/test', firstMessage: 'Hello token=private' },
 				{ sessionId: 'session-2', projectPath: '/test', firstMessage: 'Hi' },
 			];
 
@@ -123,7 +123,10 @@ describe('agentSessions IPC handlers', () => {
 			const result = await handler!({} as any, 'claude-code', '/test');
 
 			expect(mockStorage.listSessions).toHaveBeenCalledWith('/test', undefined);
-			expect(result).toEqual(mockSessions);
+			expect(result).toEqual([
+				{ ...mockSessions[0], firstMessage: 'Hello [redacted]' },
+				mockSessions[1],
+			]);
 		});
 
 		it('should return empty array when no storage available', async () => {
@@ -224,10 +227,10 @@ describe('agentSessions IPC handlers', () => {
 			const read = handlers.get('agentSessions:read')!;
 			const result = await read({} as any, 'codex', '/test', 'id', { inspect: true });
 			expect(result.messages[0]).toMatchObject({
-				content: 'Pedido',
-				inspection: { embedded: true },
+				content,
+				inspection: { uncertain: true },
 			});
-			expect(JSON.stringify(result)).not.toContain('Privado');
+			expect(JSON.stringify(result)).toContain('Privado');
 			expect(page.messages[0].content).toBe(content);
 		});
 		it('should return session messages from storage', async () => {
@@ -300,7 +303,7 @@ describe('agentSessions IPC handlers', () => {
 				{
 					sessionId: 'session-1',
 					matchType: 'title' as const,
-					matchPreview: 'Hello...',
+					matchPreview: 'Hello... token=123',
 					matchCount: 1,
 				},
 			];
@@ -318,7 +321,7 @@ describe('agentSessions IPC handlers', () => {
 			const result = await handler!({} as any, 'claude-code', '/test', 'hello', 'all');
 
 			expect(mockStorage.searchSessions).toHaveBeenCalledWith('/test', 'hello', 'all', undefined);
-			expect(result).toEqual(mockResults);
+			expect(result).toEqual([{ ...mockResults[0], matchPreview: 'Hello... [redacted]' }]);
 		});
 
 		it('should return empty array when no storage available', async () => {

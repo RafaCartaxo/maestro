@@ -15,10 +15,25 @@ export function useMessageRuns(tabId?: string): ReadonlyMap<string, AgentRun[]> 
 		let disposed = false;
 		const unsubscribe = window.maestro.agentRun.onUpdated?.((run) => {
 			if (run.tabId !== tabId || typeof run.metadata?.messageId !== 'string') return;
-			setRuns((current) => [...current.filter((entry) => entry.id !== run.id), run]);
+			setRuns((current) => [
+				...current.filter((entry) => entry.id !== run.id),
+				{ ...run, inspection: current.find((entry) => entry.id === run.id)?.inspection },
+			]);
+			// Pushes are shared. Fetch private sections through the authenticated read.
+			void agentRunService
+				.list({ tabId, messageId: run.metadata.messageId, inspect: true })
+				.then((snapshot) => {
+					if (disposed) return;
+					const inspection = snapshot.find((entry) => entry.id === run.id)?.inspection;
+					if (inspection)
+						setRuns((current) =>
+							current.map((entry) => (entry.id === run.id ? { ...entry, inspection } : entry))
+						);
+				})
+				.catch(() => {});
 		});
 
-		void agentRunService.list({ tabId }).then(
+		void agentRunService.list({ tabId, inspect: true }).then(
 			(snapshot) => {
 				if (disposed || snapshot.length === 0) return;
 				setRuns((current) => {

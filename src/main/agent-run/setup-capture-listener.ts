@@ -1,3 +1,4 @@
+import { captureInspection } from './messageInspection';
 import * as path from 'node:path';
 /**
  * Wire the AgentRunCaptureService to the ProcessManager lifecycle (F1).
@@ -74,6 +75,7 @@ export function setupAgentRunCapture(
 	const trackedSessions = new Map<
 		string,
 		{
+			bindInspection?: (session: string) => void;
 			model?: string;
 			codex?: { start: number; sessionId?: string; accountDir?: string; local: boolean };
 		}
@@ -106,6 +108,7 @@ export function setupAgentRunCapture(
 		});
 		if (run && config.activity) {
 			trackedSessions.set(config.sessionId, {
+				bindInspection: captureInspection(config, run.id),
 				...(config.toolType === 'codex' && {
 					codex: {
 						start: run.createdAt,
@@ -127,6 +130,7 @@ export function setupAgentRunCapture(
 	});
 
 	processManager.on('session-id', (processId, agentSessionId) => {
+		trackedSessions.get(processId)?.bindInspection?.(agentSessionId);
 		const codex = trackedSessions.get(processId)?.codex;
 		if (codex) codex.sessionId = agentSessionId;
 	});

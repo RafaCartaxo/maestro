@@ -1,3 +1,5 @@
+import { maskSecrets } from '../../shared/agent-run/redact';
+import { sessionPreview, transcriptRecord } from '../agent-run/messageInspection';
 /**
  * Base Session Storage
  *
@@ -212,13 +214,24 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 			}
 
 			// Title match: check session metadata (sessionName / firstMessage) independently
-			const titleText = (session.sessionName || session.firstMessage || '').toLowerCase();
+			const title = maskSecrets(
+				session.sessionName ||
+					sessionPreview(
+						this.agentId,
+						projectPath,
+						session.sessionId,
+						session.firstMessage,
+						!!sshConfig
+					) ||
+					''
+			);
+			const titleText = title.toLowerCase();
 			const titleMatch = titleText.includes(searchLower);
 			let matchPreview = '';
 
 			if (titleMatch) {
 				matchPreview = BaseSessionStorage.extractMatchPreview(
-					session.sessionName || session.firstMessage || '',
+					title,
 					titleText,
 					searchLower,
 					query.length
@@ -229,13 +242,20 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 			let assistantMatches = 0;
 
 			for (const msg of messages) {
-				const textLower = msg.textContent.toLowerCase();
+				const record =
+					msg.role === 'user' && !sshConfig
+						? transcriptRecord(this.agentId, projectPath, session.sessionId, msg.textContent)
+						: undefined;
+				const text = maskSecrets(
+					record ? msg.textContent.slice(record.start, record.end) : msg.textContent
+				);
+				const textLower = text.toLowerCase();
 
 				if (msg.role === 'user' && textLower.includes(searchLower)) {
 					userMatches++;
 					if (!matchPreview && (searchMode === 'user' || searchMode === 'all')) {
 						matchPreview = BaseSessionStorage.extractMatchPreview(
-							msg.textContent,
+							text,
 							textLower,
 							searchLower,
 							query.length
@@ -247,7 +267,7 @@ export abstract class BaseSessionStorage implements AgentSessionStorage {
 					assistantMatches++;
 					if (!matchPreview && (searchMode === 'assistant' || searchMode === 'all')) {
 						matchPreview = BaseSessionStorage.extractMatchPreview(
-							msg.textContent,
+							text,
 							textLower,
 							searchLower,
 							query.length

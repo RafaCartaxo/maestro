@@ -99,7 +99,10 @@ export function buildDispatchVariables(input: RenderCallbackPromptInput): Record
  * template (not iterative re-scanning), so agent output containing a literal
  * `{{DISPATCH_...}}` cannot inject another variable.
  */
-export function renderCallbackPrompt(input: RenderCallbackPromptInput): string {
+export function renderCallbackPrompt(
+	input: RenderCallbackPromptInput,
+	onRequest?: (prompt: string, start: number, end: number) => void
+): string {
 	const template = input.fire.entry.callbackPrompt?.trim()
 		? input.fire.entry.callbackPrompt
 		: input.fire.status === 'timeout'
@@ -109,7 +112,24 @@ export function renderCallbackPrompt(input: RenderCallbackPromptInput): string {
 				)
 			: DEFAULT_CALLBACK_PROMPT;
 	const vars = buildDispatchVariables(input);
-	return template.replace(/\{\{(DISPATCH_[A-Z_]+)\}\}/g, (match, name: string) =>
-		name in vars ? vars[name] : match
+	let delta = 0;
+	let startAt = 0,
+		endAt = 0;
+	let count = 0;
+	const prompt = template.replace(
+		/\{\{(DISPATCH_[A-Z_]+)\}\}/g,
+		(match, name: string, offset: number) => {
+			const value = name in vars ? vars[name] : match;
+			if (name === 'DISPATCH_PROMPT' && value) {
+				const start = offset + delta;
+				startAt = start;
+				endAt = start + value.length;
+				count++;
+			}
+			delta += String(value).length - match.length;
+			return value;
+		}
 	);
+	if (count === 1) onRequest?.(prompt, startAt, endAt);
+	return prompt;
 }

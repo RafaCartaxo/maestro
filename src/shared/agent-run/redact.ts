@@ -15,14 +15,15 @@ const MAX_PROMPT_CHARS = AGENT_RUN_PROMPT_MAX_CHARS;
 /** Secret-shaped patterns replaced with a fixed placeholder. */
 const SECRET_PATTERNS: readonly RegExp[] = [
 	// Common provider key prefixes: sk-..., ghp_..., github_pat_..., xoxb-..., AKIA...
-	/\b(sk|rk)-[A-Za-z0-9]{16,}\b/g,
+	/\b(sk|rk)-[A-Za-z0-9_-]{16,}\b/g,
+	/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g,
+	/\b(?:api[_-]?key|secret|token|password|passwd|pwd|access_token|refresh_token|client_secret)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|\S+)/gi,
 	/\bghp_[A-Za-z0-9]{20,}\b/g,
 	/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
 	/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
 	/\bAKIA[0-9A-Z]{16}\b/g,
 	// Bearer tokens and key=value secrets.
 	/\bBearer\s+[A-Za-z0-9._-]{16,}\b/gi,
-	/\b(api[_-]?key|secret|token|password|passwd|pwd)\s*[:=]\s*\S+/gi,
 	// Long base64/hex blobs that look like credentials.
 	/\b[A-Fa-f0-9]{40,}\b/g,
 ];
@@ -35,11 +36,16 @@ const PLACEHOLDER = '[redacted]';
  */
 export function redactPrompt(prompt: string | undefined): string | undefined {
 	if (!prompt) return undefined;
+	return clipLedgerPrompt(maskSecrets(prompt));
+}
+
+/** Transcript reads must preserve the entire request, including its tail. */
+export function maskSecrets(prompt: string): string {
 	let out = prompt;
 	for (const pattern of SECRET_PATTERNS) {
 		out = out.replace(pattern, PLACEHOLDER);
 	}
-	return clipLedgerPrompt(out);
+	return out;
 }
 
 /** Cap a ledger prompt at the stored length, marking how much was cut. */

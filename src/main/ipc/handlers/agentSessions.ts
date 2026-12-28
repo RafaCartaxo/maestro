@@ -1,3 +1,8 @@
+import { findStoredAiTab } from '../../stores/deferred-session-content';
+import type { StoredSession } from '../../stores/types';
+import { getActingUser } from '../../web-server/auth/acting-user';
+import { transcriptRecord, sessionPreview } from '../../agent-run/messageInspection';
+import { maskSecrets } from '../../../shared/agent-run/redact';
 /**
  * Agent Sessions IPC Handlers
  *
@@ -22,9 +27,9 @@ import fs from 'fs/promises';
 import { logger } from '../../utils/logger';
 import { withIpcErrorLogging } from '../../utils/ipcHandler';
 import { createSafeSend } from '../../utils/safe-send';
-import { inspectTranscriptMessage } from '../../../shared/messageInspection';
+import { inspectTranscriptMessage, messageOrigin } from '../../../shared/messageInspection';
 import { getSessionStorage, hasSessionStorage, getAllSessionStorages } from '../../agents';
-import { getSshRemoteById as getSshRemoteByIdFromStore } from '../../stores';
+import { getSessionsStore, getSshRemoteById as getSshRemoteByIdFromStore } from '../../stores';
 import { calculateModelCost } from '../../utils/pricing';
 import {
 	loadGlobalStatsCache,
@@ -338,7 +343,20 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					`Listed ${sessions.length} sessions for agent ${agentId} at ${projectPath}${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
 				);
-				return sessions;
+				return sessions.map((s) =>
+					typeof s.firstMessage === 'string'
+						? {
+								...s,
+								firstMessage: sessionPreview(
+									agentId,
+									projectPath,
+									s.sessionId,
+									s.firstMessage,
+									!!sshRemoteId
+								),
+							}
+						: s
+				);
 			}
 		)
 	);
@@ -381,7 +399,23 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					`Listed paginated sessions for agent ${agentId}: ${result.sessions.length} of ${result.totalCount}${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
 				);
-				return result;
+				return {
+					...result,
+					sessions: result.sessions.map((s) =>
+						typeof s.firstMessage === 'string'
+							? {
+									...s,
+									firstMessage: sessionPreview(
+										agentId,
+										projectPath,
+										s.sessionId,
+										s.firstMessage,
+										!!sshRemoteId
+									),
+								}
+							: s
+					),
+				};
 			}
 		)
 	);
@@ -433,9 +467,45 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					`Read ${result.messages.length} messages for session ${sessionId} (agent: ${agentId})${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
 				);
-				if (options?.inspect)
-					return { ...result, messages: result.messages.map(inspectTranscriptMessage) };
-				return result;
+				if (!options?.inspect && !getActingUser()) return result;
+				let sessions: StoredSession[] | undefined;
+				return {
+					...result,
+					messages: result.messages.map((m) => {
+						if (m.type !== 'user' && m.role !== 'user')
+							return options?.inspect ? { ...m, content: maskSecrets(m.content) } : m;
+						const record = sshRemoteId
+							? undefined
+							: transcriptRecord(agentId, projectPath, sessionId, m.content);
+						if (!options?.inspect && !record?.inspection.restricted) return m;
+						// Delegation receipts can arrive after spawn. Match only the exact
+						// persisted tab and log, never text, order or provider role.
+						if (record?.tabId && !record.inspection.restricted && !record.inspection.origin) {
+							sessions ??= getSessionsStore().get('sessions', []);
+							for (const session of sessions) {
+								const tab = findStoredAiTab(session, record.tabId);
+								if (!tab) continue;
+								for (const log of tab.logs ?? []) {
+									const receipt = log as typeof log &
+										Parameters<typeof messageOrigin>[0] & {
+											activityMessageId?: string;
+											queuedItemId?: string;
+										};
+									if (
+										log.source === 'user' &&
+										(receipt.activityMessageId ?? receipt.queuedItemId ?? log.id) ===
+											record.messageId
+									) {
+										record.inspection.origin = messageOrigin(receipt);
+										break;
+									}
+								}
+								break;
+							}
+						}
+						return inspectTranscriptMessage(m, record);
+					}),
+				};
 			}
 		)
 	);
@@ -471,10 +541,12 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					? await storage.searchSessions(projectPath, query, searchMode, sshConfig, configDir)
 					: await storage.searchSessions(projectPath, query, searchMode, sshConfig);
 				logger.info(
-					`Found ${results.length} matching sessions for query "${query}" (agent: ${agentId})${sshRemoteId ? ' (remote via SSH)' : ''}`,
+					`Found ${results.length} matching sessions (agent: ${agentId})${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
 				);
-				return results;
+				return results.map((r) =>
+					r.matchPreview ? { ...r, matchPreview: maskSecrets(r.matchPreview) } : r
+				);
 			}
 		)
 	);

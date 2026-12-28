@@ -140,12 +140,9 @@ export async function handleProcessSpawn(
 		hasAgentSessionId: !!config.agentSessionId,
 		hasPrompt: !!config.prompt,
 		promptLength: config.prompt?.length,
-		// On Windows, show prompt preview to help debug truncation issues
 		promptPreview:
 			config.prompt && isWindows()
 				? {
-						first50: config.prompt.substring(0, 50),
-						last50: config.prompt.substring(Math.max(0, config.prompt.length - 50)),
 						containsHash: config.prompt.includes('#'),
 						containsNewline: config.prompt.includes('\n'),
 					}
@@ -744,7 +741,7 @@ export async function handleProcessSpawn(
 		...(config.permissionMode && { permissionMode: config.permissionMode }),
 		...(config.modelId && { modelId: config.modelId }),
 		...(config.prompt && {
-			prompt: config.prompt.length > 500 ? config.prompt.substring(0, 500) + '...' : config.prompt,
+			promptCharacters: config.prompt.length,
 		}),
 		...(config.appendSystemPrompt && {
 			systemPromptDelivery: agent?.capabilities?.supportsAppendSystemPrompt

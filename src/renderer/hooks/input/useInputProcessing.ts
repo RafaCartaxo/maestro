@@ -1,4 +1,4 @@
-import { requestPosition } from '../../../shared/messageInspection';
+import { promptLayout } from '../../../shared/messageInspection';
 import { useCallback, useRef } from 'react';
 import type {
 	Session,
@@ -1707,7 +1707,7 @@ export function useInputProcessing(deps: UseInputProcessingDeps): UseInputProces
 								messageId,
 								kind: 'reply',
 								userTextCharacters: effectiveInputValue.length,
-								...requestPosition(effectivePrompt, effectiveInputValue),
+								...promptLayout(effectivePrompt, effectiveInputValue, additions),
 								additions,
 							},
 							toolType: freshSession.toolType,

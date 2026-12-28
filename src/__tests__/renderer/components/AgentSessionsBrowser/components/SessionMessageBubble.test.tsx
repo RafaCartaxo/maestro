@@ -31,7 +31,7 @@ function makeMsg(overrides: Partial<SessionMessage> = {}): SessionMessage {
 }
 
 describe('SessionMessageBubble', () => {
-	it('renders opening Markdown without loading external images or revealing the wrapper', () => {
+	it('preserves ambiguous Markdown as inert text', () => {
 		const { container } = render(
 			<SessionMessageBubble
 				message={makeMsg({
@@ -43,11 +43,10 @@ describe('SessionMessageBubble', () => {
 				theme={theme}
 			/>
 		);
-		expect(container.querySelector('h1')?.textContent).toBe('Pedido');
-		expect(container.querySelector('strong')?.textContent).toBe('Resumo');
+		expect(container.textContent).toContain('**Resumo**');
 		expect(container.querySelector('img')).toBeNull();
-		expect(container.textContent).not.toContain('Sistema privado');
-		expect(container.querySelector('details')?.textContent).toContain('remetente não registrado');
+		expect(container.textContent).toContain('Sistema privado');
+		expect(container.textContent).toContain('Original transcript');
 	});
 	it('user messages have justify-end class', () => {
 		const { container } = render(

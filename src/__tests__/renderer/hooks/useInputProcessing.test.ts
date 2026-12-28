@@ -1201,6 +1201,34 @@ describe('useInputProcessing', () => {
 			vi.useRealTimers();
 		});
 
+		it('measures opening instructions and nudge around repeated Markdown without changing the spawn', async () => {
+			const request = 'Check\n\n---\n\nMarkdown';
+			const session = createMockSession({
+				nudgeMessage: request,
+				newSessionMessage: 'First',
+				aiTabs: [createMockTab({ agentSessionId: null })],
+			});
+			const deps = createDeps({
+				activeSession: session,
+				sessionsRef: { current: [session] },
+				inputValue: request,
+			});
+			const { result } = renderHook(() => useInputProcessing(deps));
+			await act(async () => {
+				await result.current.processInput();
+			});
+			const spawn = vi.mocked(window.maestro.process.spawn).mock.calls[0][0];
+			expect(spawn.prompt).toBe(['First', request, request].join('\n\n---\n\n'));
+			expect(spawn.activity?.ranges?.map(({ label }) => label)).toEqual([
+				'New session message',
+				'Request',
+				'Nudge',
+			]);
+			expect(spawn.prompt?.slice(spawn.activity?.requestStart, spawn.activity?.requestEnd)).toBe(
+				request
+			);
+		});
+
 		it('leaves the draft text and staged images alone (replay)', async () => {
 			const deps = createDeps({
 				inputValue: 'my unsent draft',

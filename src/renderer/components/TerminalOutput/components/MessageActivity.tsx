@@ -1,4 +1,4 @@
-import { processingPreview } from '../../../../shared/messageInspection';
+import { PromptSections } from '../../PromptSections';
 import { useMemo, useRef } from 'react';
 import { useLiveBlockEnter } from '../../../hooks/ui/useLiveBlockEnter';
 import type { AgentRun, MessageRunActivity } from '../../../../shared/agent-run';
@@ -76,7 +76,7 @@ function describeUsage(run: AgentRun): string[] {
 	return usage;
 }
 
-export function MessageActivity({ runs, text }: { runs: AgentRun[]; text: string }) {
+export function MessageActivity({ runs }: { runs: AgentRun[] }) {
 	const runsRef = useRef<HTMLUListElement>(null);
 	const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
 	useLiveBlockEnter(runsRef, 'message-activity', runIds);
@@ -89,17 +89,13 @@ export function MessageActivity({ runs, text }: { runs: AgentRun[]; text: string
 				Activity ({runs.length}){running > 0 ? ` · ${running} running` : ''}
 				{problems > 0 ? ` · ${problems} with errors` : ''}
 			</summary>
-			<p className="mt-1">
-				O texto acima é o registro do chat. Contexto automático oculto. A atividade descreve o
-				processamento, sem reproduzir o envio integral.
-			</p>
 			<ul ref={runsRef} className="mt-1 grid grid-cols-1 gap-2 border-l border-current/20 pl-3">
 				{runs.map((run) => {
 					const kind = run.metadata?.activityKind as MessageRunActivity['kind'] | undefined;
 					const usage = describeUsage(run);
 					const input = describeInput(run.metadata);
 					const duration = run.metadata?.durationMs;
-					const preview = processingPreview(text, run.metadata);
+
 					return (
 						<li key={run.id} data-live-block-id={run.id}>
 							<div className="font-medium">
@@ -108,14 +104,7 @@ export function MessageActivity({ runs, text }: { runs: AgentRun[]; text: string
 								{run.model ? ` · ${run.model}` : ''} · {run.status.replace(/_/g, ' ')}
 								{typeof duration === 'number' ? ` · ${formatTurnDuration(duration)}` : ''}
 							</div>
-							{preview ? (
-								<div className="mt-1 whitespace-pre-wrap">
-									<strong>Prévia reconstruída do processamento</strong>
-									<div>{preview}</div>
-								</div>
-							) : (
-								kind === 'reply' && <div>Trecho processado indisponível</div>
-							)}
+							<PromptSections inspection={run.inspection} />
 							{input.length > 0 && <div className="opacity-75">{input.join(' · ')}</div>}
 							{usage.length > 0 ? (
 								<div className="opacity-75">{usage.join(' · ')}</div>

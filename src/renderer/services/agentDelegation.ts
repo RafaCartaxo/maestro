@@ -115,14 +115,15 @@ export function recordAgentDelegation(
 		}));
 		return null;
 	}
-	// Keep only the receipt's origin flag on the target, never the caller's
-	// prompt or identity. A caller tab can close before the target exits.
+	// A confirmed receipt may name the caller inside the same group.
+	const delegatedFrom =
+		caller.groupId && caller.groupId === target.groupId ? caller.name : undefined;
 	if (notice.kind === 'dispatch' && notice.targetTabId && notice.targetMessageId) {
 		updateSessionWith(target.id, (session) => ({
 			...session,
 			executionQueue: session.executionQueue.map((item) =>
 				item.tabId === notice.targetTabId && item.id === notice.targetMessageId
-					? { ...item, delegated: true }
+					? { ...item, delegated: true, delegatedFrom }
 					: item
 			),
 			aiTabs: session.aiTabs.map((targetTab) =>
@@ -133,7 +134,7 @@ export function recordAgentDelegation(
 							logs: targetTab.logs.map((log) =>
 								log.source === 'user' &&
 								(log.activityMessageId ?? log.queuedItemId ?? log.id) === notice.targetMessageId
-									? { ...log, delegated: true }
+									? { ...log, delegated: true, delegatedFrom }
 									: log
 							),
 						}

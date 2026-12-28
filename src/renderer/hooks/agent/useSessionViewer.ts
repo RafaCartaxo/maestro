@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger';
  */
 export interface SessionMessage {
 	type: string;
-	inspection?: { embedded: boolean; mixed: boolean; origin: string };
+	inspection?: import('../../../shared/messageInspection').MessageInspection;
 	role?: string;
 	content: string;
 	timestamp: string;

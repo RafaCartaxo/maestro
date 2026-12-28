@@ -866,7 +866,7 @@ session
 session
 	.command('show <tab-id>')
 	.description('Print conversation history for a desktop tab')
-	.option('--inspect', 'Include reconstructed previews from correlated activity (JSON)')
+	.option('--inspect', 'Include available message additions from correlated activity (JSON)')
 	.option(
 		'--since <timestamp>',
 		'Only return messages after this timestamp (ISO-8601 or epoch ms/sec)'

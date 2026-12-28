@@ -14,7 +14,7 @@
  * Can be used outside React via useAgentStore.getState().
  */
 
-import { requestPosition } from '../../shared/messageInspection';
+import { promptLayout } from '../../shared/messageInspection';
 import { create } from 'zustand';
 import type {
 	Session,
@@ -531,18 +531,16 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 				// A queued message that is the tab's FIRST turn opens a new provider
 				// session, so it carries the New Session Message like a typed one does.
 				// A message queued behind a running turn resumes, and gets nothing.
-				const effectivePrompt = withMentionTurnNotes(
-					takePendingMergedContext(
-						sessionId,
-						targetTab.id,
-						prependNewSessionMessageOnFirstTurn(
-							item.agentContext ? `${item.agentContext}\n\n---\n\n${messagePrompt}` : messagePrompt,
-							session.newSessionMessage,
-							tabAgentSessionId
-						)
-					),
-					mentionDispatch
+				const contextual = item.agentContext
+					? `${item.agentContext}\n\n---\n\n${messagePrompt}`
+					: messagePrompt;
+				const initial = prependNewSessionMessageOnFirstTurn(
+					contextual,
+					session.newSessionMessage,
+					tabAgentSessionId
 				);
+				const merged = takePendingMergedContext(sessionId, targetTab.id, initial);
+				const effectivePrompt = withMentionTurnNotes(merged, mentionDispatch);
 
 				// NOTE: The user-visible log entry for this message is appended by the
 				// caller that dequeued the item (e.g. useAgentListeners onExit,
@@ -576,12 +574,18 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 						activity: {
 							messageId: item.activityMessageId ?? item.id,
 							kind: item.activityMessageId ? 'continuation' : 'reply',
-							...(!item.agentContext && {
-								userTextCharacters: item.text?.length ?? 0,
-								...(!item.dispatchCallback &&
-									!item.activityMessageId &&
-									requestPosition(effectivePrompt, item.text)),
-							}),
+							...(!item.agentContext && { userTextCharacters: item.text?.length ?? 0 }),
+							...promptLayout(
+								effectivePrompt,
+								messagePrompt,
+								{
+									'Agent context': contextual.length - messagePrompt.length,
+									'New session message': initial.length - contextual.length,
+									'Transferred context': merged.length - initial.length,
+									'Consultation instructions': effectivePrompt.length - merged.length,
+								},
+								Boolean(item.dispatchCallback)
+							),
 						},
 					}),
 					toolType: session.toolType,

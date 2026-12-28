@@ -111,12 +111,15 @@ export interface MessageRunActivity {
 	messageId: string;
 	kind: 'reply' | 'synopsis' | 'tab-naming' | 'consult' | 'continuation';
 	userTextCharacters?: number;
+	ranges?: import('../messageInspection').PromptRange[];
 	requestStart?: number;
 	requestEnd?: number;
 	additions?: Record<string, number>;
 }
 
 export interface AgentRun {
+	/** Only populated on a private inspection response. */
+	inspection?: import('../messageInspection').MessageInspection;
 	id: string;
 	createdAt: number;
 	updatedAt: number;
