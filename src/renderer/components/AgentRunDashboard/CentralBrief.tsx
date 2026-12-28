@@ -72,15 +72,32 @@ export function CentralBrief({
 				{busy > 0 && <Pill theme={theme}>{busy} em atividade</Pill>}
 				{b?.stage && (
 					<Pill theme={theme}>
-						{b.stage === 'technical' && b.accepted
-							? 'Aceita'
-							: (b.failureLabel ?? deliveryStageLabel(b.stage))}
+						{b.failureLabel ??
+							(b.stage === 'technical' && b.accepted ? 'Aceita' : deliveryStageLabel(b.stage))}
 					</Pill>
 				)}
 				{b && Number.isFinite(expiry) && (
 					<Pill theme={theme} tone={expiry <= now ? theme.colors.warning : undefined}>
-						{expiry <= now ? 'Observação vencida' : 'Observação vigente'}
+						{expiry <= now
+							? b.observer
+								? 'Ficha vencida'
+								: 'Observação vencida'
+							: 'Observação vigente'}
 					</Pill>
+				)}
+				{b?.observer === null ? (
+					<Pill theme={theme} tone={theme.colors.warning}>
+						Observador inválido
+					</Pill>
+				) : (
+					b?.observer &&
+					(Date.parse(b.observer.validUntil) <= now ? (
+						<Pill theme={theme} tone={theme.colors.warning}>
+							Observador sem atualização
+						</Pill>
+					) : (
+						<Pill theme={theme}>Observador ativo</Pill>
+					))
 				)}
 			</div>
 			{!b ? (

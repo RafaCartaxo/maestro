@@ -29,8 +29,8 @@ interface Delivery {
 	at: number;
 }
 
-export function failureLabel(d?: Delivery) {
-	if (d?.stage !== 'failed') return undefined;
+export function failureLabel(d?: Delivery, proof?: string) {
+	if (!d || (d.stage !== 'failed' && proof !== 'falhou')) return undefined;
 	switch (d.failureDisposition) {
 		case 'new':
 			return 'Falha nova';

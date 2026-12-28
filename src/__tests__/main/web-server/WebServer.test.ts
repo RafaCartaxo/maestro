@@ -351,6 +351,7 @@ describe('WebServer origin policy', () => {
 
 it('reads quota retries only for the dispatched tab', async () => {
 	const server = new WebServer(0);
+	await expect(server.getQuotaRetry('a', 't')).rejects.toThrow();
 	server.setListQueueCallback(async () => ({
 		success: true,
 		queues: [

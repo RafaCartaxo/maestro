@@ -98,6 +98,8 @@ function defaultGenerateId(): string {
 
 export class DispatchCallbackRegistry {
 	private entries = new Map<string, DispatchCallbackEntry>();
+	private readonly checking = new WeakSet<DispatchCallbackEntry>();
+	private readonly missingRetry = new WeakSet<DispatchCallbackEntry>();
 	private graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	/** processSessionId -> last observed spawn time (see SPAWN_LOOKBACK_MS). */
 	private recentSpawns = new Map<string, number>();
@@ -201,6 +203,7 @@ export class DispatchCallbackRegistry {
 				entry.state === 'quota' ||
 				(entry.state === 'grace' && !this.graceTimers.has(entry.callbackId))
 			) {
+				this.missingRetry.delete(entry);
 				entry.expiresAt = now + entry.timeoutMs;
 				entry.output = undefined;
 				entry.exitCode = undefined;
@@ -299,11 +302,14 @@ export class DispatchCallbackRegistry {
 	}
 
 	private async checkRetry(entry: DispatchCallbackEntry) {
+		if (this.checking.has(entry)) return;
+		this.checking.add(entry);
 		const waiting = entry.state === 'quota';
 		const startedAt = entry.startedAt;
 		const retry = await this.deps
 			.getQuotaRetry?.(entry.targetAgentId, entry.targetTabId)
-			.catch(() => undefined);
+			.catch(() => null);
+		this.checking.delete(entry);
 		// A new attempt, cancellation or disposal can race the renderer reply.
 		if (
 			this.entries.get(entry.callbackId) !== entry ||
@@ -312,6 +318,16 @@ export class DispatchCallbackRegistry {
 			this.graceTimers.has(entry.callbackId)
 		)
 			return;
+		if (retry === null) {
+			this.missingRetry.delete(entry);
+			return;
+		}
+		// Dequeue precedes spawn. Confirm absence on the next sweep.
+		if (waiting && !retry && !this.missingRetry.has(entry)) {
+			this.missingRetry.add(entry);
+			return;
+		}
+		this.missingRetry.delete(entry);
 		if (!retry) {
 			this.fire(entry, waiting ? 'timeout' : entry.exitCode === 0 ? 'completed' : 'failed');
 			return;
@@ -347,15 +363,18 @@ export class DispatchCallbackRegistry {
 		const now = this.now();
 		for (const entry of [...this.entries.values()]) {
 			if (this.isTerminal(entry)) continue;
-			if (entry.expiresAt > now || (entry.state === 'grace' && this.deps.getQuotaRetry)) continue;
+			if (entry.state === 'grace' && this.deps.getQuotaRetry) {
+				if (!this.graceTimers.has(entry.callbackId)) void this.checkRetry(entry);
+				continue;
+			}
+			if (entry.expiresAt > now) continue;
 			if (entry.state === 'quota') {
 				void this.checkRetry(entry);
 				continue;
 			}
 			if (
-				entry.timeoutMs === DEFAULT_CALLBACK_TIMEOUT_MS &&
-				((entry.state === 'armed' && this.deps.isActive?.(entry.processSessionId)) ||
-					(entry.state === 'awaiting-autorun' && this.shouldAwaitAutoRun(entry)))
+				(entry.state === 'armed' && this.deps.isActive?.(entry.processSessionId)) ||
+				(entry.state === 'awaiting-autorun' && this.shouldAwaitAutoRun(entry))
 			) {
 				if (!entry.progressSent) {
 					entry.progressSent = true;

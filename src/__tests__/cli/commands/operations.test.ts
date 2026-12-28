@@ -134,7 +134,10 @@ describe('operations', () => {
 			const data = JSON.parse(log.mock.calls[1][0]);
 			expect(data.projects[0].context.requests).toEqual(context.requests);
 			Object.assign(data.projects[0].context, {
-				stage: 'failed',
+				stage: 'technical',
+				acceptedBy: 'Demo',
+				proof: 'falhou',
+				blocker: 'failed',
 				failureLabel: 'Falha conhecida',
 				observer: { checked: '2020-01-01T00:00:00Z', validUntil: '2020-01-01T00:05:00Z' },
 			});
@@ -146,7 +149,7 @@ describe('operations', () => {
 			expect(document.querySelector('#alerts')?.textContent).toContain(
 				'Observador sem atualização'
 			);
-			expect(document.querySelector('#focus')?.textContent).toContain('Falha conhecida');
+			expect(document.querySelector('#focus .pill')?.textContent).toBe('Falha conhecida');
 			expect(document.querySelector('#focus')?.textContent).toContain('Revisar E10');
 			const detail = document.querySelector('details.item') as HTMLDetailsElement;
 			detail.open = true;
@@ -529,6 +532,34 @@ describe('authoritative delivery board', () => {
 				expect((await current()).context).toMatchObject({ failureLabel: expected });
 			}
 			expect((await current()).context.observer).toBeUndefined();
+			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source: 'source.json' }, other]));
+			const expired = '2020-01-01T00:00:00Z';
+			const failedProof = join(dir, 'failed.json');
+			writeFileSync(
+				failedProof,
+				JSON.stringify({ ...delivery, groupId: 'fixture', result: 'failed' })
+			);
+			writeFileSync(
+				source,
+				JSON.stringify([
+					{
+						...manual,
+						observacaoPrumo: { validaAte: expired },
+						delivery: {
+							...delivery,
+							proof: failedProof,
+							id: 'demo',
+							stage: 'technical',
+							failureDisposition: 'known',
+						},
+					},
+				])
+			);
+			expect(await current()).toMatchObject({
+				manualNext: 'E10',
+				next: expect.stringContaining('Falha conhecida'),
+				context: { proof: 'falhou', failureLabel: 'Falha conhecida' },
+			});
 			for (const validUntil of ['2020-01-01T00:05:00Z', '2099-01-01T00:05:00Z']) {
 				const checked = validUntil.replace('00:05', '00:00');
 				writeFileSync(
@@ -541,6 +572,15 @@ describe('authoritative delivery board', () => {
 					})
 				);
 				expect((await current()).context.observer).toEqual({ checked, validUntil });
+				for (const audience of ['desktop', 'cli'] as const) {
+					expect((await centralSummary(board, 'fixture', audience)).summary).toMatchObject({
+						validUntil: expired,
+						observer: { checked, validUntil },
+						proof: 'falhou',
+						failureLabel: 'Falha conhecida',
+						next: 'E10',
+					});
+				}
 			}
 			writeFileSync(source + '.observador.json', '{}');
 			expect((await current()).context.observer).toBeNull();
@@ -677,6 +717,12 @@ describe('authoritative delivery board', () => {
 				writeFileSync(proof, raw);
 				const p = await current();
 				expect(p.context.proof).toBe(status);
+				if (status === 'falhou') {
+					expect.soft(p.context.failureLabel).toBe('Falhou');
+					expect
+						.soft((await centralSummary(board, 'fixture')).summary?.failureLabel)
+						.toBe('Falhou');
+				}
 				expect((await centralSummary(board, 'fixture')).summary?.proof).toBe(status);
 				expect(p.context.acceptedBy).toBeUndefined();
 				expect(p.context.publication).toBeUndefined();

@@ -128,7 +128,8 @@ export async function centralSummary(
 ) {
 	if (!file) return { status: 'unconfigured' } as const;
 	try {
-		let row = await groupRow(file, groupId);
+		let source = file;
+		let row = await groupRow(source, groupId);
 		if (!row) return { status: 'missing' } as const;
 		if (row.source !== undefined) {
 			if (
@@ -139,7 +140,8 @@ export async function centralSummary(
 				row.evidence?.length
 			)
 				throw Error('Invalid source');
-			row = await groupRow(resolve(dirname(file), row.source), groupId);
+			source = resolve(dirname(file), row.source);
+			row = await groupRow(source, groupId);
 		}
 		if (!row || row.source !== undefined || !validBrief(row)) throw Error('Invalid brief');
 		const d = row.delivery;
@@ -181,7 +183,8 @@ export async function centralSummary(
 			accepted: label(d?.acceptedBy),
 			agent: label(d?.agent ?? row.owner),
 			stage: label(d?.stage),
-			failureLabel: failureLabel(d),
+			observer: await readObserver(source),
+			failureLabel: failureLabel(d, proof),
 			blocker: label(d?.blocker),
 			record: label(d?.id),
 			batch: label(d?.batch),

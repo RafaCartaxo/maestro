@@ -437,13 +437,14 @@ export async function operationsSnapshot(path: string, group?: string) {
 			else if (d?.stage === 'technical' || marked || d?.proof) {
 				if (missingEvidence.length) issue = 'Prova ausente';
 				else if (emptyEvidence.length) issue = 'Prova vazia';
+				else if (proof === 'falhou') issue = 'failed';
 				else if (proof !== 'compatível') issue = 'Prova ' + proof;
 			}
 			if (!protectedPlan) {
 				if (issue && (d || live.length))
 					next =
 						(issue === 'failed'
-							? (failureLabel(d) ?? deliveryStageLabel(issue))
+							? (failureLabel(d, proof) ?? deliveryStageLabel(issue))
 							: deliveryStageLabel(issue)) +
 						'. Confira a tentativa e os efeitos persistidos antes de retomar. Não reenvie.';
 				else if (live.some((a) => a.state === 'chat ativo' || a.state === 'Em execução'))
@@ -468,7 +469,7 @@ export async function operationsSnapshot(path: string, group?: string) {
 					: latest.next;
 			const context = {
 				observer: observers[index],
-				failureLabel: failureLabel(d),
+				failureLabel: failureLabel(d, proof),
 				requests,
 				ledgerAvailable: !!ledger,
 				queued,

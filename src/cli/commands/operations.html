@@ -381,9 +381,10 @@
 				'sem registro': 'Sem ficha',
 			};
 			function stage(c) {
+				if (c.failureLabel) return [c.failureLabel, 'gold'];
 				if (c.stage === 'technical' && c.acceptedBy) return ['Aceita', 'good'];
 				return [
-					c.failureLabel || stages[c.stage] || c.stage || 'Sem ficha',
+					stages[c.stage] || c.stage || 'Sem ficha',
 					['running', 'technical'].includes(c.stage) ? 'good' : 'gold',
 				];
 			}

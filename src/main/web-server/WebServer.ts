@@ -697,14 +697,12 @@ export class WebServer {
 
 	async getQuotaRetry(agent: string, tab: string) {
 		const result = await this.callbackRegistry.listQueue(agent);
-		const item =
-			result.success &&
-			result.queues
-				.find((q) => q.sessionId === agent)
-				?.items.find(
-					(i) =>
-						i.tabId === tab && (i.quotaRetryAt || i.retrySchedule?.reason === 'token-exhaustion')
-				);
+		if (!result.success) throw new Error(result.error || 'Queue unavailable');
+		const item = result.queues
+			.find((q) => q.sessionId === agent)
+			?.items.find(
+				(i) => i.tabId === tab && (i.quotaRetryAt || i.retrySchedule?.reason === 'token-exhaustion')
+			);
 		return item ? { at: item.quotaRetryAt ?? item.retrySchedule?.at } : undefined;
 	}
 	/**
