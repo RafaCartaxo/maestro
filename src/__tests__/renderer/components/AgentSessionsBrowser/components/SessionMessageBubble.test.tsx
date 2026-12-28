@@ -31,6 +31,24 @@ function makeMsg(overrides: Partial<SessionMessage> = {}): SessionMessage {
 }
 
 describe('SessionMessageBubble', () => {
+	it('renders opening Markdown without loading external images or revealing the wrapper', () => {
+		const { container } = render(
+			<SessionMessageBubble
+				message={makeMsg({
+					type: 'user',
+					content:
+						'Sistema privado\n\n---\n\n# User Request\n\n# Pedido\n\n**Resumo** ![externa](https://example.invalid/a)',
+				})}
+				index={0}
+				theme={theme}
+			/>
+		);
+		expect(container.querySelector('h1')?.textContent).toBe('Pedido');
+		expect(container.querySelector('strong')?.textContent).toBe('Resumo');
+		expect(container.querySelector('img')).toBeNull();
+		expect(container.textContent).not.toContain('Sistema privado');
+		expect(container.querySelector('details')?.textContent).toContain('remetente não registrado');
+	});
 	it('user messages have justify-end class', () => {
 		const { container } = render(
 			<SessionMessageBubble message={makeMsg({ type: 'user' })} index={0} theme={theme} />

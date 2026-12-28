@@ -3,7 +3,11 @@
 // the same tab on follow-up calls without owning a persistent channel.
 
 import { resolveAgentId, readSettingValue } from '../services/storage';
-import { withMaestroClient, UnsupportedCommandError } from '../services/maestro-client';
+import {
+	CommandTimeoutError,
+	withMaestroClient,
+	UnsupportedCommandError,
+} from '../services/maestro-client';
 import { getSettingDefault } from '../../shared/settingsMetadata';
 import { resolveBackgroundFlag } from '../../shared/focusPlacement';
 import { callerMessageFields, readCallerIdentity } from '../../shared/agentDelegation';
@@ -46,7 +50,7 @@ export interface DispatchOptions {
 	callbackTab?: string;
 	/** Overrides the default callback prompt body ({{DISPATCH_*}} substituted). */
 	callbackPrompt?: string;
-	/** Give up and fire a `timeout` callback after this many seconds. */
+	/** Check callback progress after this many seconds. */
 	callbackTimeout?: string;
 	/**
 	 * Run the message as a shell command in the chat (command mode, `!`) instead
@@ -184,14 +188,16 @@ function buildCallbackFields(
 	};
 }
 
-/** A `command_result` refusal, carrying the desktop's reason and code. */
-class DispatchRefusedError extends Error {
+/** A negative `command_result`, carrying the desktop's reason and code. */
+class DispatchResultError extends Error {
 	constructor(
 		message: string,
-		readonly code: string
+		readonly code: string,
+		readonly callbackId?: string,
+		readonly tabId?: string
 	) {
 		super(message);
-		this.name = 'DispatchRefusedError';
+		this.name = 'DispatchResultError';
 	}
 }
 
@@ -225,8 +231,17 @@ function mapDispatchError(error: unknown, agentId: string): DispatchResponse {
 		return { success: false, error: error.message, code: 'UNSUPPORTED' };
 	}
 	// The desktop's own reason and code, passed through rather than re-sniffed.
-	if (error instanceof DispatchRefusedError) {
-		return { success: false, error: error.message, code: error.code };
+	if (error instanceof DispatchResultError) {
+		return {
+			success: false,
+			error: error.message,
+			code: error.code,
+			...(error.code === 'DISPATCH_UNCERTAIN' && {
+				agentId,
+				tabId: error.tabId,
+				callbackId: error.callbackId,
+			}),
+		};
 	}
 	const msg = error instanceof Error ? error.message : String(error);
 	// Checked before the substring sniffing below: this reason came from the
@@ -451,9 +466,11 @@ export async function runDispatch(
 			// tab mid-turn, tab gone, agent missing). Reporting it as a success told
 			// the caller its prompt was running when nothing had been delivered.
 			if (result.success === false) {
-				throw new DispatchRefusedError(
+				throw new DispatchResultError(
 					result.error || 'Maestro desktop refused the dispatch',
-					result.code || 'DISPATCH_REFUSED'
+					result.code || 'DISPATCH_REFUSED',
+					result.callbackId,
+					result.tabId ?? options.tab
 				);
 			}
 			return { tabId: result.tabId, callbackId: result.callbackId, queued: false };
@@ -478,6 +495,14 @@ export async function runDispatch(
 			...(callback.callerAgentId ? { notifyOnComplete: callback.callerAgentId } : {}),
 		};
 	} catch (error) {
+		if (error instanceof CommandTimeoutError && error.responseType === 'command_result')
+			return {
+				success: false,
+				code: 'DISPATCH_UNCERTAIN',
+				agentId,
+				tabId: options.tab,
+				error: 'Delivery uncertain. Check the target tab history.',
+			};
 		return mapDispatchError(error, agentId);
 	}
 }
@@ -639,6 +664,12 @@ export async function dispatch(
 					success: false,
 					error: result.error ?? 'Unknown error',
 					code: result.code ?? 'UNKNOWN',
+					...(result.code === 'DISPATCH_UNCERTAIN' && {
+						agentId: result.agentId,
+						tabId: result.tabId,
+						callbackId: result.callbackId,
+						next: 'Check maestro-cli session show <tabId> and any callback. Do not resend the prompt.',
+					}),
 					...(result.code === 'CALLBACK_NOT_ARMED' && {
 						agentId: result.agentId,
 						tabId: result.tabId,

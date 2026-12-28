@@ -111,6 +111,8 @@ export interface MessageRunActivity {
 	messageId: string;
 	kind: 'reply' | 'synopsis' | 'tab-naming' | 'consult' | 'continuation';
 	userTextCharacters?: number;
+	requestStart?: number;
+	requestEnd?: number;
 	additions?: Record<string, number>;
 }
 

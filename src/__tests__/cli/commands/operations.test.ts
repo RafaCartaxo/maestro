@@ -133,10 +133,24 @@ describe('operations', () => {
 			await operations({ json: true });
 			const data = JSON.parse(log.mock.calls[1][0]);
 			expect(data.projects[0].context.requests).toEqual(context.requests);
+			Object.assign(data.projects[0].context, {
+				stage: 'technical',
+				acceptedBy: 'Demo',
+				proof: 'falhou',
+				blocker: 'failed',
+				failureLabel: 'Falha conhecida',
+				observer: { checked: '2020-01-01T00:00:00Z', validUntil: '2020-01-01T00:05:00Z' },
+			});
+			data.projects[0].manualNext = 'Revisar E10';
 			const { document } = dom.window;
 			dom.window.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => data });
 			dom.window.eval(document.querySelector('script')!.textContent!);
 			await vi.waitFor(() => expect(document.querySelector('#focus details')).toBeTruthy());
+			expect(document.querySelector('#alerts')?.textContent).toContain(
+				'Observador sem atualização'
+			);
+			expect(document.querySelector('#focus .pill')?.textContent).toBe('Falha conhecida');
+			expect(document.querySelector('#focus')?.textContent).toContain('Revisar E10');
 			const detail = document.querySelector('details.item') as HTMLDetailsElement;
 			detail.open = true;
 			detail.querySelector('button')!.click();
@@ -494,6 +508,82 @@ describe('authoritative delivery board', () => {
 				at: Date.now(),
 				proof,
 			};
+			for (const [failureDisposition, expected] of [
+				['known', 'Falha conhecida'],
+				['accepted-with-reservations', 'Aceita com ressalva'],
+				['new', 'Falha nova'],
+				['unexpected', 'Falhou'],
+				[undefined, 'Falhou'],
+			]) {
+				writeFileSync(
+					source,
+					JSON.stringify([
+						{
+							...manual,
+							note: 'Falha conhecida, aceita com ressalva',
+							delivery: { ...delivery, id: 'demo', stage: 'failed', failureDisposition },
+						},
+					])
+				);
+				expect((await centralSummary(source, 'fixture')).summary).toMatchObject({
+					failureLabel: expected,
+					next: 'E10',
+				});
+				expect((await current()).context).toMatchObject({ failureLabel: expected });
+			}
+			expect((await current()).context.observer).toBeUndefined();
+			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source: 'source.json' }, other]));
+			const expired = '2020-01-01T00:00:00Z';
+			const failedProof = join(dir, 'failed.json');
+			writeFileSync(
+				failedProof,
+				JSON.stringify({ ...delivery, groupId: 'fixture', result: 'failed' })
+			);
+			writeFileSync(
+				source,
+				JSON.stringify([
+					{
+						...manual,
+						observacaoPrumo: { validaAte: expired },
+						delivery: {
+							...delivery,
+							proof: failedProof,
+							id: 'demo',
+							stage: 'technical',
+							failureDisposition: 'known',
+						},
+					},
+				])
+			);
+			expect(await current()).toMatchObject({
+				manualNext: 'E10',
+				next: expect.stringContaining('Falha conhecida'),
+				context: { proof: 'falhou', failureLabel: 'Falha conhecida' },
+			});
+			for (const validUntil of ['2020-01-01T00:05:00Z', '2099-01-01T00:05:00Z']) {
+				const checked = validUntil.replace('00:05', '00:00');
+				writeFileSync(
+					source + '.observador.json',
+					JSON.stringify({
+						versao: 1,
+						conferidoEm: checked,
+						validoAte: validUntil,
+						resultado: 'sem mudança',
+					})
+				);
+				expect((await current()).context.observer).toEqual({ checked, validUntil });
+				for (const audience of ['desktop', 'cli'] as const) {
+					expect((await centralSummary(board, 'fixture', audience)).summary).toMatchObject({
+						validUntil: expired,
+						observer: { checked, validUntil },
+						proof: 'falhou',
+						failureLabel: 'Falha conhecida',
+						next: 'E10',
+					});
+				}
+			}
+			writeFileSync(source + '.observador.json', '{}');
+			expect((await current()).context.observer).toBeNull();
 			expect(await centralSummary(undefined, 'fixture')).toEqual({ status: 'unconfigured' });
 			expect(await centralSummary(board, 'absent')).toEqual({ status: 'missing' });
 			writeFileSync(board, JSON.stringify([{ groupId: 'fixture', source: '../outside.json' }]));
@@ -627,6 +717,12 @@ describe('authoritative delivery board', () => {
 				writeFileSync(proof, raw);
 				const p = await current();
 				expect(p.context.proof).toBe(status);
+				if (status === 'falhou') {
+					expect.soft(p.context.failureLabel).toBe('Falhou');
+					expect
+						.soft((await centralSummary(board, 'fixture')).summary?.failureLabel)
+						.toBe('Falhou');
+				}
 				expect((await centralSummary(board, 'fixture')).summary?.proof).toBe(status);
 				expect(p.context.acceptedBy).toBeUndefined();
 				expect(p.context.publication).toBeUndefined();

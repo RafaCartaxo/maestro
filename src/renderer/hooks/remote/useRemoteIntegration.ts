@@ -1237,6 +1237,8 @@ export function useRemoteIntegration(deps: UseRemoteIntegrationDeps): UseRemoteI
 						state: s.state,
 						items: (s.executionQueue ?? []).map((item) => ({
 							id: item.id,
+							...(item.tabId &&
+								!s.aiTabs?.some((tab) => tab.id === item.tabId) && { targetMissing: true }),
 							timestamp: item.timestamp,
 							tabId: item.tabId,
 							type: item.type,

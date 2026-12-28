@@ -234,6 +234,64 @@ describe('TerminalOutput', () => {
 			expect(screen.getByText('First message')).toBeInTheDocument();
 		});
 
+		it('separates receipt origin from the reconstructed preview on a queued turn', async () => {
+			const logs = [
+				createLogEntry({
+					id: 'a',
+					queuedItemId: 'queue',
+					source: 'user',
+					delegated: true,
+					text: 'Confira o relatório',
+				}),
+				createLogEntry({ id: 'b', source: 'user', dispatchCallback: true, text: 'Conclusão' }),
+				createLogEntry({ id: 'c', source: 'user', text: '[Maestro dispatch callback]' }),
+			];
+			const session = createDefaultSession({
+				tabs: [
+					{ id: 'tab-1', agentSessionId: 'synthetic', logs, isUnread: false, showThinking: 'on' },
+				],
+			});
+			vi.mocked(window.maestro.agentRun.list).mockResolvedValueOnce({
+				success: true,
+				runs: [
+					{
+						id: 'run',
+						createdAt: 1,
+						updatedAt: 1,
+						tabId: 'tab-1',
+						provider: 'codex',
+						status: 'running',
+						artifacts: [],
+						touchedFiles: [],
+						checks: [],
+						reviews: [],
+						prompt: 'Sistema privado',
+						metadata: {
+							messageId: 'queue',
+							activityKind: 'reply',
+							requestStart: 5,
+							requestEnd: 5 + logs[0].text.length,
+							promptCharacters: 60,
+							systemPromptDelivery: 'embedded',
+						},
+					},
+				],
+			});
+			const { container } = render(<TerminalOutput {...createDefaultProps({ session })} />);
+			const preview = await screen.findByText('Prévia reconstruída do processamento');
+			expect(preview.closest('details')?.textContent).toContain('[Complemento oculto]');
+			expect(container.textContent).not.toContain('Sistema privado');
+			expect(container.querySelector('[data-log-id="a"]')?.textContent).toContain(
+				'Delegação recebida'
+			);
+			expect(container.querySelector('[data-log-id="b"]')?.textContent).toContain(
+				'Retorno de delegação'
+			);
+			expect(container.querySelector('[data-log-id="c"]')?.textContent).toContain(
+				'remetente não registrado'
+			);
+		});
+
 		it('shows a running synopsis only on the queued message that triggered it', async () => {
 			const runs = [
 				{

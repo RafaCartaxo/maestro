@@ -1,3 +1,4 @@
+import { processingPreview } from '../../../../shared/messageInspection';
 import { useMemo, useRef } from 'react';
 import { useLiveBlockEnter } from '../../../hooks/ui/useLiveBlockEnter';
 import type { AgentRun, MessageRunActivity } from '../../../../shared/agent-run';
@@ -37,7 +38,18 @@ function describeInput(metadata?: AgentRun['metadata']): string[] {
 	const additions = metadata?.additions;
 	if (additions && typeof additions === 'object') {
 		for (const [label, count] of Object.entries(additions)) {
-			if (typeof count === 'number') description.push(`${label} (${count.toLocaleString()} chars)`);
+			if (
+				[
+					'Nudge',
+					'Image-only instructions',
+					'New session message',
+					'Read-only instructions',
+					'Transferred context',
+					'Consultation instructions',
+				].includes(label) &&
+				typeof count === 'number'
+			)
+				description.push(`${label} (${count.toLocaleString()} chars)`);
 		}
 	}
 	return description;
@@ -64,7 +76,7 @@ function describeUsage(run: AgentRun): string[] {
 	return usage;
 }
 
-export function MessageActivity({ runs }: { runs: AgentRun[] }) {
+export function MessageActivity({ runs, text }: { runs: AgentRun[]; text: string }) {
 	const runsRef = useRef<HTMLUListElement>(null);
 	const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
 	useLiveBlockEnter(runsRef, 'message-activity', runIds);
@@ -72,17 +84,22 @@ export function MessageActivity({ runs }: { runs: AgentRun[] }) {
 	const problems = runs.filter((run) => run.status === 'failed').length;
 
 	return (
-		<details className="mt-2 text-xs select-none">
+		<details className="mt-2 min-w-0 text-xs [overflow-wrap:anywhere]">
 			<summary className="w-fit cursor-pointer opacity-75 hover:opacity-100">
 				Activity ({runs.length}){running > 0 ? ` · ${running} running` : ''}
 				{problems > 0 ? ` · ${problems} with errors` : ''}
 			</summary>
-			<ul ref={runsRef} className="mt-1 grid gap-2 border-l border-current/20 pl-3">
+			<p className="mt-1">
+				O texto acima é o registro do chat. Contexto automático oculto. A atividade descreve o
+				processamento, sem reproduzir o envio integral.
+			</p>
+			<ul ref={runsRef} className="mt-1 grid grid-cols-1 gap-2 border-l border-current/20 pl-3">
 				{runs.map((run) => {
 					const kind = run.metadata?.activityKind as MessageRunActivity['kind'] | undefined;
 					const usage = describeUsage(run);
 					const input = describeInput(run.metadata);
 					const duration = run.metadata?.durationMs;
+					const preview = processingPreview(text, run.metadata);
 					return (
 						<li key={run.id} data-live-block-id={run.id}>
 							<div className="font-medium">
@@ -91,6 +108,14 @@ export function MessageActivity({ runs }: { runs: AgentRun[] }) {
 								{run.model ? ` · ${run.model}` : ''} · {run.status.replace(/_/g, ' ')}
 								{typeof duration === 'number' ? ` · ${formatTurnDuration(duration)}` : ''}
 							</div>
+							{preview ? (
+								<div className="mt-1 whitespace-pre-wrap">
+									<strong>Prévia reconstruída do processamento</strong>
+									<div>{preview}</div>
+								</div>
+							) : (
+								kind === 'reply' && <div>Trecho processado indisponível</div>
+							)}
 							{input.length > 0 && <div className="opacity-75">{input.join(' · ')}</div>}
 							{usage.length > 0 ? (
 								<div className="opacity-75">{usage.join(' · ')}</div>

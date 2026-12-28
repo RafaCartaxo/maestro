@@ -270,13 +270,27 @@ describe('AgentRunDashboardModal', () => {
 			review: i === 0,
 			state: i === 2 ? '' : 'Pendente',
 		}));
-		const summary = { daily: true, cards, name: 'Original' };
+		const summary = {
+			daily: true,
+			cards,
+			name: 'Original',
+			stage: 'technical',
+			accepted: 'Demo',
+			proof: 'falhou',
+			validUntil: '2020-01-01T00:00:00Z',
+			observer: { validUntil: '2099-01-01T00:00:00Z' },
+			failureLabel: 'Falha conhecida',
+			next: 'Revisar E10',
+		};
 		const pending = Promise.withResolvers<unknown>();
 		const centralSummary = vi
 			.fn()
 			.mockResolvedValueOnce({ status: 'ready', summary })
 			.mockReturnValueOnce(pending.promise)
-			.mockResolvedValueOnce({ status: 'ready', summary: { ...summary, name: 'Updated' } })
+			.mockResolvedValueOnce({
+				status: 'ready',
+				summary: { ...summary, observer: { validUntil: '2020-01-01T00:00:00Z' }, name: 'Updated' },
+			})
 			.mockResolvedValue({ status: 'ready', summary: { ...summary, daily: false } });
 		Object.assign(window.maestro.agentRun, { centralSummary });
 		try {
@@ -284,6 +298,10 @@ describe('AgentRunDashboardModal', () => {
 			await act(async () => {
 				await vi.advanceTimersByTimeAsync(0);
 			});
+			expect.soft(screen.queryByText('Falha conhecida')).toBeTruthy();
+			expect.soft(screen.queryByText('Observador ativo')).toBeTruthy();
+			expect.soft(screen.queryByText('Ficha vencida')).toBeTruthy();
+			expect(screen.getByText('Revisar E10')).toBeTruthy();
 			fireEvent.click(screen.getByText('Sem comentário · 1'));
 			expect(screen.getByRole('button', { name: /EX-3/ })).toHaveAttribute('aria-pressed', 'true');
 			fireEvent.click(screen.getByText('Conferir · 1'));
@@ -304,6 +322,7 @@ describe('AgentRunDashboardModal', () => {
 				pending.resolve({ status: 'missing' });
 				await vi.advanceTimersByTimeAsync(0);
 			});
+			expect.soft(screen.queryByText('Observador sem atualização')).toBeTruthy();
 			expect(screen.getByText('Updated')).toBeInTheDocument();
 			expect(screen.getByText('Prioridades · 2')).toHaveAttribute('aria-pressed', 'true');
 			expect(screen.getByLabelText('Buscar cartão')).toHaveValue('EX-');

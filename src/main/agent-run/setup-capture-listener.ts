@@ -95,6 +95,10 @@ export function setupAgentRunCapture(
 					...(config.activity.userTextCharacters !== undefined && {
 						userTextCharacters: config.activity.userTextCharacters,
 					}),
+					...(config.activity.requestStart !== undefined && {
+						requestStart: config.activity.requestStart,
+						requestEnd: config.activity.requestEnd,
+					}),
 					...(config.activity.additions && { additions: config.activity.additions }),
 					...(config.activityInput ?? { promptCharacters: config.prompt?.length ?? 0 }),
 				},

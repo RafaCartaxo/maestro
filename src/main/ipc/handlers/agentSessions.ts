@@ -22,6 +22,7 @@ import fs from 'fs/promises';
 import { logger } from '../../utils/logger';
 import { withIpcErrorLogging } from '../../utils/ipcHandler';
 import { createSafeSend } from '../../utils/safe-send';
+import { inspectTranscriptMessage } from '../../../shared/messageInspection';
 import { getSessionStorage, hasSessionStorage, getAllSessionStorages } from '../../agents';
 import { getSshRemoteById as getSshRemoteByIdFromStore } from '../../stores';
 import { calculateModelCost } from '../../utils/pricing';
@@ -395,7 +396,10 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 				agentId: string,
 				projectPath: string,
 				sessionId: string,
-				options?: Omit<SessionReadOptions, 'configDir'> & { ownerAgentId?: string },
+				options?: Omit<SessionReadOptions, 'configDir'> & {
+					ownerAgentId?: string;
+					inspect?: boolean;
+				},
 				sshRemoteId?: string
 			): Promise<SessionMessagesResult> => {
 				const storage = getSessionStorage(agentId);
@@ -429,6 +433,8 @@ export function registerAgentSessionsHandlers(deps?: AgentSessionsHandlerDepende
 					`Read ${result.messages.length} messages for session ${sessionId} (agent: ${agentId})${sshRemoteId ? ' (remote via SSH)' : ''}`,
 					LOG_CONTEXT
 				);
+				if (options?.inspect)
+					return { ...result, messages: result.messages.map(inspectTranscriptMessage) };
 				return result;
 			}
 		)

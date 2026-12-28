@@ -1813,6 +1813,20 @@ describe('useRemoteIntegration', () => {
 					],
 				})
 			);
+			act(() => {
+				useSessionStore.setState({ sessions: [{ ...session, aiTabs: [] }] });
+				onRemoteListQueueHandler?.('session-1', 'missing-tab');
+			});
+			expect(mockProcess.sendRemoteListQueueResponse).toHaveBeenLastCalledWith(
+				'missing-tab',
+				expect.objectContaining({
+					queues: [
+						expect.objectContaining({
+							items: [expect.objectContaining({ id: 'q1', targetMissing: true })],
+						}),
+					],
+				})
+			);
 		});
 
 		it('refuses a stale retry without removing an ordinary prompt', () => {

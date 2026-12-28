@@ -1,3 +1,4 @@
+import { messageOrigin } from '../../../shared/messageInspection';
 import type { WebServer } from '../WebServer';
 import type { WebServerFactoryDependencies } from '../web-server-factory';
 import type { StoredSession } from '../../stores/types';
@@ -263,6 +264,10 @@ export function registerSessionCallbacks(
 					id: typeof l.id === 'string' ? l.id : `${tab.id}-${tsMs}`,
 					role,
 					source,
+					...(source === 'user' && {
+						origin: messageOrigin(l),
+						activityMessageId: l.activityMessageId ?? l.queuedItemId ?? l.id,
+					}),
 					content: typeof l.text === 'string' ? l.text : '',
 					timestamp: new Date(tsMs).toISOString(),
 				};

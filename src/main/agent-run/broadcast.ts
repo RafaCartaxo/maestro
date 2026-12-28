@@ -14,6 +14,12 @@
 
 import type { AgentRun, AgentRunEvent } from '../../shared/agent-run';
 
+// A captured prompt can contain a system envelope, private attachments or
+// hidden instructions. The browser's message activity only needs metadata.
+export function webActivityRun(run: AgentRun): AgentRun {
+	return run?.metadata?.messageId ? { ...run, prompt: undefined } : run;
+}
+
 export interface AgentRunSink {
 	runUpdated: (run: AgentRun) => void;
 	eventAppended: (event: AgentRunEvent) => void;

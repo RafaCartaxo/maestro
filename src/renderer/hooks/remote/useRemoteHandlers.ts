@@ -10,6 +10,7 @@
  * Event: 'maestro:remoteCommand' custom DOM event
  */
 
+import { requestPosition } from '../../../shared/messageInspection';
 import { useEffect, useMemo, useCallback } from 'react';
 import type { Session, SessionState, LogEntry, CustomAICommand } from '../../types';
 import {
@@ -70,7 +71,7 @@ export interface UseRemoteHandlersDeps {
  * How long the remote AI spawn may run before delivery is acked anyway.
  *
  * Kept comfortably inside the main side's `REMOTE_COMMAND_RECEIPT_TIMEOUT_MS`
- * (3000ms, `src/main/web-server/callbacks/commandCallbacks.ts`) so a slow spawn
+ * (6000ms, `src/main/web-server/callbacks/commandCallbacks.ts`) so a slow spawn
  * is acked as handover rather than timing the caller out, while a spawn that
  * rejects quickly - a missing or misconfigured agent binary, typically inside a
  * few milliseconds - still reports the failure honestly.
@@ -723,10 +724,21 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 
 				try {
 					// Spawn agent with the prompt
+					const processedPrompt =
+						mentionPlan && writeTabId
+							? withMentionTurnNotes(agentPrompt, previewMentionDispatch(mentionPlan))
+							: agentPrompt;
 					await window.maestro.process.spawn({
 						sessionId: targetSessionId,
 						tabId: writeTabId,
-						activity: { messageId, kind: 'reply', userTextCharacters: command.length },
+						activity: {
+							messageId,
+							kind: 'reply',
+							userTextCharacters: command.length,
+							...(!customEvent.detail.dispatchCallback &&
+								!commandMetadata &&
+								requestPosition(processedPrompt, promptToSend)),
+						},
 						toolType: session.toolType,
 						cwd: session.cwd,
 						command: commandToUse,
@@ -736,10 +748,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 						// this turn which, so it waits for the reply or writes an answer
 						// that stands alone. Agent-only: the user bubble above keeps the
 						// plain `promptToSend`.
-						prompt:
-							mentionPlan && writeTabId
-								? withMentionTurnNotes(agentPrompt, previewMentionDispatch(mentionPlan))
-								: agentPrompt,
+						prompt: processedPrompt,
 						images: remoteImages,
 						appendSystemPrompt,
 						agentSessionId: tabAgentSessionId ?? undefined,

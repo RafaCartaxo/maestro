@@ -60,6 +60,10 @@ function appendCapped(existing: string | undefined, text: string): string {
 }
 
 export interface DispatchCallbackRegistryDeps {
+	isActive?: (id: string) => boolean;
+	isQueued?: (agent: string, tab: string, itemId: string) => Promise<boolean>;
+	getQuotaRetry?: (agent: string, tab: string) => Promise<{ at?: number } | undefined>;
+	onProgress?: (entry: DispatchCallbackEntry, message: string) => void;
 	now?: () => number;
 	generateId?: () => string;
 	/**
@@ -95,6 +99,9 @@ function defaultGenerateId(): string {
 
 export class DispatchCallbackRegistry {
 	private entries = new Map<string, DispatchCallbackEntry>();
+	private readonly missingQueueItem = new WeakSet<DispatchCallbackEntry>();
+	private readonly checking = new WeakSet<DispatchCallbackEntry>();
+	private readonly missingRetry = new WeakSet<DispatchCallbackEntry>();
 	private graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	/** processSessionId -> last observed spawn time (see SPAWN_LOOKBACK_MS). */
 	private recentSpawns = new Map<string, number>();
@@ -187,14 +194,27 @@ export class DispatchCallbackRegistry {
 	 * A process started. Flips the matching pending entry to `armed` so the next
 	 * exit of that tab is recognised as ours.
 	 */
-	noteSpawn(processSessionId: string): void {
+	noteSpawn(processSessionId: string, messageId?: string): void {
 		const now = this.now();
 		this.recentSpawns.set(processSessionId, now);
 		this.recentOutput.delete(processSessionId);
 		this.prunePendingSpawns(now);
 		for (const entry of this.entries.values()) {
 			if (entry.processSessionId !== processSessionId) continue;
-			if (entry.state !== 'pending') continue;
+			if (
+				entry.state === 'quota' ||
+				(entry.state === 'grace' && !this.graceTimers.has(entry.callbackId))
+			) {
+				this.missingRetry.delete(entry);
+				entry.expiresAt = now + entry.timeoutMs;
+				entry.output = undefined;
+				entry.exitCode = undefined;
+				entry.durationMs = undefined;
+			} else if (entry.state !== 'pending') continue;
+			if (entry.state === 'pending' && entry.queueItemId) {
+				if (messageId !== entry.queueItemId) continue;
+				entry.expiresAt = now + entry.timeoutMs;
+			}
 			entry.state = 'armed';
 			entry.startedAt = now;
 		}
@@ -277,10 +297,56 @@ export class DispatchCallbackRegistry {
 					current.state = 'awaiting-autorun';
 					return;
 				}
+				if (this.deps.getQuotaRetry) {
+					void this.checkRetry(current);
+					return;
+				}
 				this.fire(current, current.exitCode === 0 ? 'completed' : 'failed');
 			}, this.graceMs);
 			this.graceTimers.set(entry.callbackId, handle);
 		}
+	}
+
+	private async checkRetry(entry: DispatchCallbackEntry) {
+		if (this.checking.has(entry)) return;
+		this.checking.add(entry);
+		const waiting = entry.state === 'quota';
+		const startedAt = entry.startedAt;
+		const retry = await this.deps
+			.getQuotaRetry?.(entry.targetAgentId, entry.targetTabId)
+			.catch(() => null);
+		this.checking.delete(entry);
+		// A new attempt, cancellation or disposal can race the renderer reply.
+		if (
+			this.entries.get(entry.callbackId) !== entry ||
+			entry.startedAt !== startedAt ||
+			entry.state !== (waiting ? 'quota' : 'grace') ||
+			this.graceTimers.has(entry.callbackId)
+		)
+			return;
+		if (retry === null) {
+			this.missingRetry.delete(entry);
+			return;
+		}
+		// Dequeue precedes spawn. Confirm absence on the next sweep.
+		if (waiting && !retry && !this.missingRetry.has(entry)) {
+			this.missingRetry.add(entry);
+			return;
+		}
+		this.missingRetry.delete(entry);
+		if (!retry) {
+			this.fire(entry, waiting ? 'timeout' : entry.exitCode === 0 ? 'completed' : 'failed');
+			return;
+		}
+		entry.state = 'quota';
+		if (!waiting)
+			this.deps.onProgress?.(
+				entry,
+				'aguarda limite' +
+					(retry.at && Number.isFinite(new Date(retry.at).getTime())
+						? ' até ' + new Date(retry.at).toISOString()
+						: '')
+			);
 	}
 
 	/**
@@ -298,12 +364,63 @@ export class DispatchCallbackRegistry {
 		}
 	}
 
+	private async checkQueue(entry: DispatchCallbackEntry, itemId: string) {
+		if (this.checking.has(entry)) return;
+		this.checking.add(entry);
+		try {
+			const queued = await this.deps
+				.isQueued?.(entry.targetAgentId, entry.targetTabId, itemId)
+				.catch(() => undefined);
+			if (
+				this.entries.get(entry.callbackId) !== entry ||
+				entry.state !== 'pending' ||
+				queued === undefined
+			)
+				return;
+			if (!queued) {
+				// The renderer removes an item before its spawn reaches main.
+				if (this.missingQueueItem.has(entry)) this.fire(entry, 'timeout');
+				else this.missingQueueItem.add(entry);
+				return;
+			}
+			this.missingQueueItem.delete(entry);
+			if (!entry.queueProgressSent) {
+				entry.queueProgressSent = true;
+				this.deps.onProgress?.(entry, 'aguarda na fila');
+			}
+		} finally {
+			this.checking.delete(entry);
+		}
+	}
+
 	/** Fire `timeout` callbacks for everything past its deadline. */
 	sweepExpired(): void {
 		const now = this.now();
 		for (const entry of [...this.entries.values()]) {
 			if (this.isTerminal(entry)) continue;
+			if (entry.state === 'grace' && this.deps.getQuotaRetry) {
+				if (!this.graceTimers.has(entry.callbackId)) void this.checkRetry(entry);
+				continue;
+			}
 			if (entry.expiresAt > now) continue;
+			if (entry.state === 'pending' && entry.queueItemId && this.deps.isQueued) {
+				void this.checkQueue(entry, entry.queueItemId);
+				continue;
+			}
+			if (entry.state === 'quota') {
+				void this.checkRetry(entry);
+				continue;
+			}
+			if (
+				(entry.state === 'armed' && this.deps.isActive?.(entry.processSessionId)) ||
+				(entry.state === 'awaiting-autorun' && this.shouldAwaitAutoRun(entry))
+			) {
+				if (!entry.progressSent) {
+					entry.progressSent = true;
+					this.deps.onProgress?.(entry, 'continua trabalhando');
+				}
+				continue;
+			}
 			this.deps.logger?.warn(
 				`[DispatchCallback] ${entry.callbackId} timed out after ${entry.timeoutMs}ms`
 			);

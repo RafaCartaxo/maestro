@@ -19,7 +19,7 @@ vi.mock('../../../cli/services/maestro-client', () => ({
 	withMaestroClient: vi.fn(),
 }));
 
-import { sessionList, sessionShow } from '../../../cli/commands/session';
+import { sessionList, sessionShow, sessionTranscript } from '../../../cli/commands/session';
 import { withMaestroClient } from '../../../cli/services/maestro-client';
 
 describe('session list command', () => {
@@ -410,6 +410,69 @@ describe('session show command', () => {
 		vi.clearAllMocks();
 		consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 		processExitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+	});
+
+	it('joins the queued request by id and never copies a ledger prompt', async () => {
+		const sendCommand = vi
+			.fn()
+			.mockResolvedValueOnce({
+				success: true,
+				messages: [{ id: 'm', source: 'user', content: 'Pedido', activityMessageId: 'q' }],
+			})
+			.mockResolvedValueOnce({
+				ok: true,
+				result: {
+					success: true,
+					runs: [
+						{
+							id: 'r',
+							tabId: 'tab',
+							prompt: 'privado',
+							metadata: {
+								messageId: 'q',
+								activityKind: 'reply',
+								requestStart: 0,
+								requestEnd: 6,
+								promptCharacters: 8,
+							},
+						},
+					],
+				},
+			});
+		vi.mocked(withMaestroClient).mockImplementation(async (action) =>
+			action({ sendCommand } as never)
+		);
+		await sessionShow('tab', { inspect: true });
+		const output = consoleSpy.mock.calls[0][0];
+		expect(JSON.parse(output).messages[0].activity[0].reconstructedPreview).toBe(
+			'Pedido\n[Complemento oculto]'
+		);
+		expect(output).not.toContain('privado');
+	});
+
+	it('reads a filtered page from the same provider handler as Agent Sessions', async () => {
+		const sendCommand = vi
+			.fn()
+			.mockResolvedValue({ ok: true, result: { messages: [], hasMore: false } });
+		vi.mocked(withMaestroClient).mockImplementation(async (action) =>
+			action({ sendCommand } as never)
+		);
+		await sessionTranscript('codex', '/project', 'id', { offset: '20', owner: 'agent' });
+		expect(sendCommand).toHaveBeenCalledWith(
+			{
+				type: 'bridge.invoke',
+				channel: 'agentSessions:read',
+				args: [
+					'codex',
+					'/project',
+					'id',
+					{ offset: 20, limit: 20, ownerAgentId: 'agent', inspect: true },
+					undefined,
+				],
+			},
+			'bridge.response'
+		);
+		expect(JSON.parse(consoleSpy.mock.calls[0][0])).toEqual({ messages: [], hasMore: false });
 	});
 
 	it('sends get_session_history with the tab id and prints JSON when --json is set', async () => {

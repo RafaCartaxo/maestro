@@ -20,17 +20,150 @@ import {
 
 const KEY = buildProcessSessionId('target', 'tab-1');
 
-function armOne() {
+function armOne(timeoutMs = 60_000) {
 	return getDispatchCallbackRegistry()!.register({
 		targetAgentId: 'target',
 		targetTabId: 'tab-1',
 		callerAgentId: 'caller',
-		timeoutMs: 60_000,
+		timeoutMs,
 		prompt: 'go',
 	});
 }
 
 describe('dispatch callback service', () => {
+	it('waits without inventing a reset time and expires after the retry disappears', async () => {
+		const getQuotaRetry = vi.fn().mockResolvedValueOnce({}).mockResolvedValue(undefined);
+		const registry = initDispatchCallbacks({ enqueue, getQuotaRetry });
+		armOne();
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 1);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue.mock.calls[0][1]).toContain('aguarda limite.');
+		await vi.advanceTimersByTimeAsync(90000);
+		expect(enqueue.mock.calls[1][1]).toContain('timeout');
+		expect(registry.list()).toHaveLength(0);
+	});
+	it.each([true, false])(
+		'M9 waits once for the exact queued message, then completes=%s',
+		async (starts) => {
+			const isQueued = vi.fn().mockResolvedValue(true);
+			const registry = initDispatchCallbacks({ enqueue, isQueued, isActive: () => true });
+			const entry = armOne(1000);
+			entry.queueItemId = 'item-1';
+			registry.noteSpawn(KEY, 'other');
+			registry.noteExit(KEY, 0);
+			await vi.advanceTimersByTimeAsync(120000);
+			expect(enqueue).toHaveBeenCalledTimes(1);
+			expect(enqueue.mock.calls[0][1]).toContain('aguarda na fila');
+			expect(isQueued).toHaveBeenCalledWith('target', 'tab-1', 'item-1');
+			isQueued.mockResolvedValue(false);
+			if (starts) {
+				registry.noteSpawn(KEY, 'item-1');
+				registry.noteExit(KEY, 0);
+			}
+			await vi.advanceTimersByTimeAsync(120000);
+			expect(enqueue).toHaveBeenCalledTimes(2);
+			expect(enqueue.mock.calls[1][1]).toContain(starts ? 'completed' : 'timeout');
+			expect(registry.list()).toHaveLength(0);
+		}
+	);
+	it('M9 tolerates a failed read and dequeue before spawn', async () => {
+		const isQueued = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(false);
+		const registry = initDispatchCallbacks({ enqueue, isQueued });
+		armOne(1000).queueItemId = 'q';
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(enqueue).not.toHaveBeenCalled();
+		registry.noteSpawn(KEY, 'q');
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		expect(enqueue.mock.calls[0][1]).toContain('completed');
+	});
+
+	it('times out an absent target even if another process is active', async () => {
+		initDispatchCallbacks({ enqueue, isActive: () => true });
+		armOne(3600000);
+		await vi.advanceTimersByTimeAsync(3600000);
+		expect(enqueue.mock.calls[0][1]).toContain('timeout');
+	});
+	it('rechecks an unavailable queue after exit', async () => {
+		const getQuotaRetry = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
+		const registry = initDispatchCallbacks({ enqueue, getQuotaRetry });
+		armOne();
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 1);
+		await vi.advanceTimersByTimeAsync(31000);
+		expect(enqueue.mock.calls[0][1]).toContain('aguarda limite');
+	});
+
+	it('reports a real failure when no retry is scheduled', async () => {
+		const registry = initDispatchCallbacks({ enqueue, getQuotaRetry: async () => undefined });
+		armOne();
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 1);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue.mock.calls[0][1]).toContain('failed');
+		expect(registry.list()).toHaveLength(0);
+	});
+	it.each([true, false])('checks live process at 3600s (%s)', async (active) => {
+		const registry = initDispatchCallbacks({
+			enqueue,
+			isActive: (id: string) => active && id === KEY,
+		});
+		armOne(3600000);
+		registry.noteSpawn(KEY);
+		await vi.advanceTimersByTimeAsync(3630000);
+		expect(enqueue.mock.calls[0][1]).toContain(active ? 'continua trabalhando' : 'timeout');
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue).toHaveBeenCalledTimes(active ? 2 : 1);
+	});
+	it('preserves a live dispatch past a configured short deadline', async () => {
+		const registry = initDispatchCallbacks({ enqueue, isActive: () => true });
+		armOne(10000);
+		registry.noteSpawn(KEY);
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		expect(enqueue.mock.calls[0][1]).toContain('continua trabalhando');
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue.mock.calls[1][1]).toContain('completed');
+	});
+
+	it.each(['dequeued', 'unavailable'])('keeps a retry during handoff (%s)', async (reason) => {
+		const getQuotaRetry = vi.fn().mockResolvedValueOnce({}).mockResolvedValue(undefined);
+		if (reason === 'unavailable')
+			getQuotaRetry
+				.mockRejectedValueOnce(new Error('offline'))
+				.mockRejectedValueOnce(new Error('offline'));
+		const registry = initDispatchCallbacks({ enqueue, getQuotaRetry });
+		armOne();
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 1);
+		await vi.advanceTimersByTimeAsync(reason === 'unavailable' ? 91000 : 61000);
+		expect(enqueue).toHaveBeenCalledTimes(1);
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(enqueue.mock.calls[1][1]).toContain('completed');
+	});
+
+	it('preserves completion through scheduled quota recovery', async () => {
+		const getQuotaRetry = vi.fn().mockResolvedValue({ at: Date.UTC(2026, 11, 28, 15) });
+		const registry = initDispatchCallbacks({ enqueue, getQuotaRetry });
+		armOne();
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 1);
+		await vi.advanceTimersByTimeAsync(90000);
+		expect(enqueue.mock.calls[0][1]).toContain('aguarda limite');
+		expect(enqueue.mock.calls[0][1]).toContain('15:00');
+		getQuotaRetry.mockResolvedValue(undefined);
+		registry.noteSpawn(KEY);
+		registry.noteExit(KEY, 0);
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(enqueue).toHaveBeenCalledTimes(2);
+		expect(enqueue.mock.calls[1][1]).toContain('completed');
+	});
 	let enqueue: ReturnType<typeof vi.fn>;
 
 	beforeEach(() => {

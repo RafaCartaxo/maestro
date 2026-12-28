@@ -5,6 +5,7 @@ import { atomicWriteFileSync, withFileLockSync } from '../../shared/crossProcess
 import { resolveCliPath } from '../utils/parse';
 
 interface Delivery {
+	failureDisposition?: 'new' | 'known' | 'accepted-with-reservations';
 	id: string;
 	batch: string;
 	task: string;
@@ -28,6 +29,19 @@ interface Delivery {
 	at: number;
 }
 
+export function failureLabel(d?: Delivery, proof?: string) {
+	if (!d || (d.stage !== 'failed' && proof !== 'falhou')) return undefined;
+	switch (d.failureDisposition) {
+		case 'new':
+			return 'Falha nova';
+		case 'known':
+			return 'Falha conhecida';
+		case 'accepted-with-reservations':
+			return 'Aceita com ressalva';
+		default:
+			return 'Falhou';
+	}
+}
 interface ProjectBrief {
 	name: string;
 	groupId: string;
@@ -78,6 +92,7 @@ function validDelivery(d: Delivery) {
 				'blocker',
 				'proof',
 				'acceptedBy',
+				'failureDisposition',
 				'publication',
 				'at',
 			].includes(key)
@@ -224,6 +239,7 @@ export function readBoard(path: string, group?: string) {
 			evidence,
 			delivery,
 			conflict,
+			observerSource: conflict ? undefined : source,
 			version: version(row),
 			records: previous?.map((p) => p.delivery?.id).filter(Boolean) ?? [],
 		};

@@ -835,7 +835,10 @@ describe('useRemoteHandlers', () => {
 				await dispatchHello();
 
 				expect(window.maestro.process.spawn).toHaveBeenCalledWith(
-					expect.objectContaining({ prompt: 'Always check linting\n\n---\n\nhello' })
+					expect.objectContaining({
+						prompt: 'Always check linting\n\n---\n\nhello',
+						activity: expect.objectContaining({ requestStart: 27, requestEnd: 32 }),
+					})
 				);
 			});
 
@@ -843,7 +846,10 @@ describe('useRemoteHandlers', () => {
 				await dispatchHello('existing-session-123');
 
 				expect(window.maestro.process.spawn).toHaveBeenCalledWith(
-					expect.objectContaining({ prompt: 'hello' })
+					expect.objectContaining({
+						prompt: 'hello',
+						activity: expect.objectContaining({ requestStart: 0, requestEnd: 5 }),
+					})
 				);
 			});
 		});
