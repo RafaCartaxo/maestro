@@ -71,6 +71,29 @@ beforeEach(() => {
 });
 
 describe('handleBridgeInvoke', () => {
+	it('removes private activity prompts from snapshots and live browser updates', async () => {
+		const run = { prompt: 'contexto privado', metadata: { messageId: 'm', requestStart: 4 } };
+		for (const channel of ['agentRun:list', 'agentRun:show']) {
+			invokeHandlers.set(channel, () => (channel === 'agentRun:list' ? { runs: [run] } : { run }));
+			const send = vi.fn();
+			await handleBridgeInvoke(
+				makeClient(),
+				{ type: 'bridge.invoke', channel, requestId: 1 },
+				send
+			);
+			expect(JSON.stringify(send.mock.calls[0][1])).not.toContain('contexto privado');
+			expect(JSON.stringify(send.mock.calls[0][1])).toContain('requestStart');
+		}
+		const broadcastToAll = vi.fn();
+		installWebContentsBridgeHook({ broadcastToAll } as never);
+		try {
+			broadcastBridgeEvent('agentRun:updated', [run]);
+			expect(JSON.stringify(broadcastToAll.mock.calls)).not.toContain('contexto privado');
+			expect(run.prompt).toBe('contexto privado');
+		} finally {
+			uninstallWebContentsBridgeHook();
+		}
+	});
 	it('rejects empty/non-string channel without touching ipcMain', async () => {
 		const send = vi.fn();
 		const client = makeClient();

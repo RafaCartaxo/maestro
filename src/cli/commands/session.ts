@@ -13,6 +13,8 @@
 // CLI fails loudly with `MAESTRO_NOT_RUNNING` so callers can react rather than
 // silently get back stale data.
 
+import { indexMessageRuns, processingPreview } from '../../shared/messageInspection';
+import type { AgentRun } from '../../shared/agent-run';
 import { withMaestroClient } from '../services/maestro-client';
 import { formatRelativeTime } from '../../shared/formatters';
 import type {
@@ -34,12 +36,15 @@ export interface SessionListOptions {
 }
 
 export interface SessionShowOptions {
+	inspect?: boolean;
 	since?: string;
 	tail?: string;
 	json?: boolean;
 }
 
 interface SessionMessage {
+	origin?: string;
+	activityMessageId?: string;
 	id: string;
 	role: string;
 	source: string;
@@ -345,7 +350,29 @@ export async function sessionShow(tabId: string, options: SessionShowOptions): P
 			messages: result.messages ?? [],
 		};
 
-		if (options.json) {
+		if (options.inspect) {
+			const reply = await withMaestroClient((client) =>
+				client.sendCommand<{ ok: boolean; result?: { success: boolean; runs?: AgentRun[] } }>(
+					{ type: 'bridge.invoke', channel: 'agentRun:list', args: [{ tabId }] },
+					'bridge.response'
+				)
+			);
+			if (!reply.ok || !reply.result?.success) throw new Error('Message activity unavailable');
+			const runs = indexMessageRuns(reply.result.runs ?? [], tabId);
+			payload.messages = payload.messages.map((message) => {
+				if (message.source !== 'user') return message;
+				const attempts = runs.get(message.activityMessageId ?? message.id) ?? [];
+				return {
+					...message,
+					activity: attempts.map((run) => ({
+						id: run.id,
+						kind: run.metadata?.activityKind,
+						reconstructedPreview: processingPreview(message.content, run.metadata),
+					})),
+				};
+			});
+		}
+		if (options.json || options.inspect) {
 			console.log(JSON.stringify(payload, null, 2));
 			return;
 		}
@@ -379,5 +406,55 @@ export async function sessionShow(tabId: string, options: SessionShowOptions): P
 			emitErrorJson(`Failed to show session: ${msg}`, 'COMMAND_FAILED');
 		}
 		process.exit(1);
+	}
+}
+
+export async function sessionTranscript(
+	provider: string,
+	project: string,
+	sessionId: string,
+	options: { owner?: string; ssh?: string; offset: string }
+) {
+	const offset = Number(options.offset);
+	if (!Number.isSafeInteger(offset) || offset < 0) {
+		emitErrorJson('Invalid offset', 'INVALID_OPTION');
+		process.exitCode = 1;
+		return;
+	}
+	try {
+		const reply = await withMaestroClient((client) =>
+			client.sendCommand<{
+				ok: boolean;
+				result?: { messages: { type: string; role?: string; inspection?: unknown }[] };
+				error?: string;
+			}>(
+				{
+					type: 'bridge.invoke',
+					channel: 'agentSessions:read',
+					args: [
+						provider,
+						project,
+						sessionId,
+						{ offset, limit: 20, ownerAgentId: options.owner, inspect: true },
+						options.ssh,
+					],
+				},
+				'bridge.response'
+			)
+		);
+		if (
+			!reply.ok ||
+			!reply.result ||
+			reply.result.messages.some((m) => (m.type === 'user' || m.role === 'user') && !m.inspection)
+		)
+			throw new Error(reply.error ?? 'Filtered transcript unavailable');
+		console.log(JSON.stringify(reply.result, null, 2));
+	} catch (error) {
+		const mapped = mapTransportError(error);
+		emitErrorJson(
+			mapped?.error ?? 'Filtered transcript unavailable',
+			mapped?.code ?? 'READ_FAILED'
+		);
+		process.exitCode = 1;
 	}
 }

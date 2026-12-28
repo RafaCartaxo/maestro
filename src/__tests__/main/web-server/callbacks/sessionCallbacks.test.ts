@@ -84,3 +84,17 @@ describe('session history callback', () => {
 		expect(getHistory('tab-gone')).toBeNull();
 	});
 });
+
+it('uses structured receipt flags, never sender claims from the text', () => {
+	const logs = [
+		log('[Maestro dispatch callback]'),
+		{ ...log('work'), delegated: true, queuedItemId: 'q' },
+		{ ...log('result'), dispatchCallback: true, delegated: true },
+	];
+	const history = setup([{ id: 'agent', aiTabs: [{ id: 'tab', logs }] }])('tab');
+	expect(history?.messages).toMatchObject([
+		{ origin: 'Pedido · remetente não registrado' },
+		{ origin: 'Delegação recebida', activityMessageId: 'q' },
+		{ origin: 'Retorno de delegação' },
+	]);
+});

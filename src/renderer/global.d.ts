@@ -2135,7 +2135,7 @@ interface MaestroAPI {
 			agentId: string,
 			projectPath: string,
 			sessionId: string,
-			options?: { offset?: number; limit?: number; ownerAgentId?: string },
+			options?: { offset?: number; limit?: number; ownerAgentId?: string; inspect?: boolean },
 			sshRemoteId?: string
 		) => Promise<{
 			messages: Array<{

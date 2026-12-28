@@ -215,6 +215,21 @@ describe('agentSessions IPC handlers', () => {
 	});
 
 	describe('agentSessions:read', () => {
+		it('filters the inspection response before transport without mutating stored turns', async () => {
+			const content = 'Privado\n\n---\n\n# User Request\n\nPedido';
+			const page = { messages: [{ type: 'user', content }], total: 1, hasMore: false };
+			vi.mocked(agentSessionStorage.getSessionStorage).mockReturnValue({
+				readSessionMessages: vi.fn().mockResolvedValue(page),
+			} as unknown as agentSessionStorage.AgentSessionStorage);
+			const read = handlers.get('agentSessions:read')!;
+			const result = await read({} as any, 'codex', '/test', 'id', { inspect: true });
+			expect(result.messages[0]).toMatchObject({
+				content: 'Pedido',
+				inspection: { embedded: true },
+			});
+			expect(JSON.stringify(result)).not.toContain('Privado');
+			expect(page.messages[0].content).toBe(content);
+		});
 		it('should return session messages from storage', async () => {
 			const mockResult = {
 				messages: [{ type: 'user', content: 'Hello' }],

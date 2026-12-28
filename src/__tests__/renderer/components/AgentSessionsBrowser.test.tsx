@@ -2264,7 +2264,7 @@ describe('AgentSessionsBrowser', () => {
 			'claude-code',
 			'/path/to/project',
 			'conversation-a',
-			{ offset: 0, limit: 20, ownerAgentId: 'session-1' },
+			{ offset: 0, limit: 20, ownerAgentId: 'session-1', inspect: true },
 			undefined
 		);
 

@@ -14,6 +14,8 @@
  * out to all WS clients as bridge.event. Clients filter via their own ipcRenderer.on.
  */
 
+import { webActivityRun } from '../../agent-run/broadcast';
+import type { AgentRun } from '../../../shared/agent-run';
 import { ipcMain } from 'electron';
 import { logger } from '../../utils/logger';
 import type { WebClient } from '../types';
@@ -98,7 +100,10 @@ export function uninstallWebContentsBridgeHook(): void {
 export function broadcastBridgeEvent(channel: string, args: unknown[]): void {
 	if (!broadcastSink) return;
 	try {
-		broadcastSink(channel, args);
+		broadcastSink(
+			channel,
+			channel === 'agentRun:updated' ? args.map((run) => webActivityRun(run as AgentRun)) : args
+		);
 	} catch (err) {
 		logger.warn(`bridge fanout failed: ${(err as Error).message}`, LOG_CONTEXT);
 	}
@@ -192,7 +197,12 @@ export async function handleBridgeInvoke(
 		// handler performs still reads the same account from `getActingUser()`.
 		// `client.user` is undefined for maestro-cli (admitted by its secret) and
 		// for every client when the gate is off, which reads as "the desktop".
-		const result = await runAsActingUser(client.user, () => handler(FAKE_EVENT, ...args));
+		let result = await runAsActingUser(client.user, () => handler(FAKE_EVENT, ...args));
+		if (channel === 'agentRun:list' || channel === 'agentRun:show') {
+			const response = result as { runs?: AgentRun[]; run?: AgentRun };
+			if (response?.runs) result = { ...response, runs: response.runs.map(webActivityRun) };
+			else if (response?.run) result = { ...response, run: webActivityRun(response.run) };
+		}
 		send(client, {
 			type: 'bridge.response',
 			requestId,

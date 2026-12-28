@@ -30,7 +30,7 @@ import {
 import { draftsDelete, draftsEdit, draftsList, draftsSend } from './commands/drafts';
 import { accountList, accountSwitch } from './commands/account';
 import { windowList, windowMoveAgent, windowMoveGroup } from './commands/window';
-import { sessionList, sessionShow } from './commands/session';
+import { sessionList, sessionShow, sessionTranscript } from './commands/session';
 import { listSessions } from './commands/list-sessions';
 import { openFile } from './commands/open-file';
 import { openVisualization } from './commands/open-visualization';
@@ -856,8 +856,17 @@ session
 	.action(sessionList);
 
 session
+	.command('transcript <provider> <project> <session-id>')
+	.description('Read the filtered provider transcript used by Agent Sessions (JSON)')
+	.option('--owner <id>', 'Maestro agent account')
+	.option('--ssh <id>', 'SSH remote')
+	.option('--offset <count>', 'Skip newer messages', '0')
+	.action(sessionTranscript);
+
+session
 	.command('show <tab-id>')
 	.description('Print conversation history for a desktop tab')
+	.option('--inspect', 'Include reconstructed previews from correlated activity (JSON)')
 	.option(
 		'--since <timestamp>',
 		'Only return messages after this timestamp (ISO-8601 or epoch ms/sec)'

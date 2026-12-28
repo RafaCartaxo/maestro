@@ -703,7 +703,9 @@ export const TerminalOutput = memo(
 									key={log.id}
 									log={log}
 									messageRuns={
-										log.source === 'user' ? messageRuns.get(log.queuedItemId ?? log.id) : undefined
+										log.source === 'user'
+											? messageRuns.get(log.activityMessageId ?? log.queuedItemId ?? log.id)
+											: undefined
 									}
 									index={index}
 									isTerminal={isTerminal}

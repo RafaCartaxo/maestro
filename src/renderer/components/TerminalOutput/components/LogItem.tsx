@@ -1,3 +1,4 @@
+import { messageOrigin } from '../../../../shared/messageInspection';
 import React, { useRef, useCallback, memo } from 'react';
 import {
 	ChevronDown,
@@ -1219,8 +1220,14 @@ export const LogItem = memo(
 							</span>
 						)}
 					</div>
+					{isAIMode && isUserMessage && (
+						<div className="mt-2 text-xs [overflow-wrap:anywhere]">
+							{messageOrigin(log)}
+							{!messageRuns?.length && ' · Processamento não registrado'}
+						</div>
+					)}
 					{isAIMode && isUserMessage && messageRuns?.length ? (
-						<MessageActivity runs={messageRuns} />
+						<MessageActivity runs={messageRuns} text={log.text} />
 					) : null}
 				</div>
 			</div>
@@ -1233,6 +1240,8 @@ export const LogItem = memo(
 			prevProps.log.id === nextProps.log.id &&
 			prevProps.messageRuns === nextProps.messageRuns &&
 			prevProps.log.text === nextProps.log.text &&
+			prevProps.log.delegated === nextProps.log.delegated &&
+			prevProps.log.dispatchCallback === nextProps.log.dispatchCallback &&
 			prevProps.log.delivered === nextProps.log.delivered &&
 			prevProps.log.readOnly === nextProps.log.readOnly &&
 			prevProps.log.forceParallel === nextProps.log.forceParallel &&

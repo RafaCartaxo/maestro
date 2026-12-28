@@ -10,6 +10,7 @@
  * Event: 'maestro:remoteCommand' custom DOM event
  */
 
+import { requestPosition } from '../../../shared/messageInspection';
 import { useEffect, useMemo, useCallback } from 'react';
 import type { Session, SessionState, LogEntry, CustomAICommand } from '../../types';
 import {
@@ -723,10 +724,21 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 
 				try {
 					// Spawn agent with the prompt
+					const processedPrompt =
+						mentionPlan && writeTabId
+							? withMentionTurnNotes(agentPrompt, previewMentionDispatch(mentionPlan))
+							: agentPrompt;
 					await window.maestro.process.spawn({
 						sessionId: targetSessionId,
 						tabId: writeTabId,
-						activity: { messageId, kind: 'reply', userTextCharacters: command.length },
+						activity: {
+							messageId,
+							kind: 'reply',
+							userTextCharacters: command.length,
+							...(!customEvent.detail.dispatchCallback &&
+								!commandMetadata &&
+								requestPosition(processedPrompt, promptToSend)),
+						},
 						toolType: session.toolType,
 						cwd: session.cwd,
 						command: commandToUse,
@@ -736,10 +748,7 @@ export function useRemoteHandlers(deps: UseRemoteHandlersDeps): UseRemoteHandler
 						// this turn which, so it waits for the reply or writes an answer
 						// that stands alone. Agent-only: the user bubble above keeps the
 						// plain `promptToSend`.
-						prompt:
-							mentionPlan && writeTabId
-								? withMentionTurnNotes(agentPrompt, previewMentionDispatch(mentionPlan))
-								: agentPrompt,
+						prompt: processedPrompt,
 						images: remoteImages,
 						appendSystemPrompt,
 						agentSessionId: tabAgentSessionId ?? undefined,

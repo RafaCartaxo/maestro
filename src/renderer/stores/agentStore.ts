@@ -14,6 +14,7 @@
  * Can be used outside React via useAgentStore.getState().
  */
 
+import { requestPosition } from '../../shared/messageInspection';
 import { create } from 'zustand';
 import type {
 	Session,
@@ -575,7 +576,12 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 						activity: {
 							messageId: item.activityMessageId ?? item.id,
 							kind: item.activityMessageId ? 'continuation' : 'reply',
-							...(!item.agentContext && { userTextCharacters: item.text?.length ?? 0 }),
+							...(!item.agentContext && {
+								userTextCharacters: item.text?.length ?? 0,
+								...(!item.dispatchCallback &&
+									!item.activityMessageId &&
+									requestPosition(effectivePrompt, item.text)),
+							}),
 						},
 					}),
 					toolType: session.toolType,

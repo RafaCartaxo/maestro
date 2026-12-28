@@ -199,7 +199,7 @@ import { WindowRegistry } from './window-registry';
 import { planWindowRestore, pickFocusWindowSpec } from './window-state-persistence';
 import type { WindowState as SharedWindowState } from '../shared/window-types';
 import { setupAgentRunCapture } from './agent-run/setup-capture-listener';
-import { setAgentRunSink } from './agent-run/broadcast';
+import { setAgentRunSink, webActivityRun } from './agent-run/broadcast';
 import { configureSshReachability } from './ssh-reachability';
 import { sshRemoteManager } from './ssh-remote-manager';
 import { getSshRemoteById } from './stores/getters';
@@ -3134,7 +3134,7 @@ app
 				setAgentRunSink({
 					runUpdated: (run) => {
 						safeSend('agentRun:updated', run);
-						webServer?.broadcastToAll({ type: 'agentRun:updated', run });
+						webServer?.broadcastToAll({ type: 'agentRun:updated', run: webActivityRun(run) });
 					},
 					eventAppended: (event) => {
 						if (isWebContentsAvailable(mainWindow)) {

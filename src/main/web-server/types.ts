@@ -1079,6 +1079,8 @@ export type DesktopSessionEntry = DesktopTabEntry;
  * can still discriminate.
  */
 export interface SessionHistoryMessage {
+	origin?: string;
+	activityMessageId?: string;
 	id: string;
 	role: 'user' | 'assistant' | 'system' | 'tool' | 'thinking' | 'error' | 'unknown';
 	source: string;

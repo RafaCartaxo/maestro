@@ -7,6 +7,7 @@ import { logger } from '../../utils/logger';
  */
 export interface SessionMessage {
 	type: string;
+	inspection?: { embedded: boolean; mixed: boolean; origin: string };
 	role?: string;
 	content: string;
 	timestamp: string;
@@ -150,7 +151,7 @@ export function useSessionViewer({
 					agentId,
 					cwd,
 					session.sessionId,
-					{ offset, limit: 20, ownerAgentId },
+					{ offset, limit: 20, ownerAgentId, inspect: true },
 					sshRemoteId
 				);
 

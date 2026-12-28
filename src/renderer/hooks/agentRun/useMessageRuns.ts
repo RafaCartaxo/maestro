@@ -1,3 +1,4 @@
+import { indexMessageRuns } from '../../../shared/messageInspection';
 import { useEffect, useMemo, useState } from 'react';
 import type { AgentRun } from '../../../shared/agent-run';
 import { agentRunService } from '../../services/agentRun';
@@ -36,15 +37,5 @@ export function useMessageRuns(tabId?: string): ReadonlyMap<string, AgentRun[]> 
 		};
 	}, [tabId]);
 
-	return useMemo(() => {
-		const byMessage = new Map<string, AgentRun[]>();
-		for (const run of [...runs].sort((a, b) => a.createdAt - b.createdAt)) {
-			const messageId = run.metadata?.messageId;
-			if (run.tabId !== tabId || typeof messageId !== 'string') continue;
-			const entries = byMessage.get(messageId) ?? [];
-			entries.push(run);
-			byMessage.set(messageId, entries);
-		}
-		return byMessage;
-	}, [runs, tabId]);
+	return useMemo(() => indexMessageRuns(runs, tabId), [runs, tabId]);
 }
