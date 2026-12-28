@@ -12,7 +12,10 @@
  */
 
 import { getAutoRunStateTracker } from '../autorun/autorun-state-tracker';
-import { DispatchCallbackRegistry } from './dispatch-callback-registry';
+import {
+	DispatchCallbackRegistry,
+	type DispatchCallbackRegistryDeps,
+} from './dispatch-callback-registry';
 import { renderCallbackPrompt } from './dispatch-callback-prompt';
 import type { DispatchCallbackFire } from './types';
 import type { HistoryEntry } from '../../shared/types';
@@ -50,6 +53,8 @@ export function selectDispatchTargetOutput(
 }
 
 export interface DispatchCallbackServiceDeps {
+	isActive?: (id: string) => boolean;
+	getQuotaRetry?: DispatchCallbackRegistryDeps['getQuotaRetry'];
 	onTimeout?: (entry: DispatchCallbackFire['entry']) => void;
 	/**
 	 * Enqueue a prompt into a caller agent's tab. Resolves the same shape the
@@ -95,6 +100,15 @@ export function initDispatchCallbacks(deps: DispatchCallbackServiceDeps): Dispat
 	const tracker = getAutoRunStateTracker();
 
 	registry = new DispatchCallbackRegistry({
+		isActive: deps.isActive,
+		getQuotaRetry: deps.getQuotaRetry,
+		onProgress: (entry, message) => {
+			void enqueueCallback(
+				entry,
+				`[Dispatch ${entry.callbackId}] ${entry.targetName || entry.targetAgentId} ${message}. A conclusão será enviada separadamente.`,
+				deps
+			);
+		},
 		autoRunRunningSince: (agentId) => tracker.getRunningSince(agentId),
 		onFire: (fire) => {
 			void deliverCallback(fire, deps);
@@ -162,6 +176,13 @@ async function deliverCallback(
 
 	const prompt = renderCallbackPrompt({ fire, output });
 
+	await enqueueCallback(entry, prompt, deps);
+}
+async function enqueueCallback(
+	entry: DispatchCallbackFire['entry'],
+	prompt: string,
+	deps: DispatchCallbackServiceDeps
+) {
 	try {
 		let result = await deps.enqueue(entry.callerAgentId, prompt, entry.callerTabId);
 
@@ -187,7 +208,7 @@ async function deliverCallback(
 			return;
 		}
 		deps.logger?.info(
-			`Callback ${entry.callbackId} delivered to ${entry.callerAgentId} (status=${fire.status})`,
+			`Callback ${entry.callbackId} delivered to ${entry.callerAgentId}`,
 			LOG_CONTEXT
 		);
 	} catch (error) {

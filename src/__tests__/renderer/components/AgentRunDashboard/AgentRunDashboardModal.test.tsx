@@ -270,7 +270,14 @@ describe('AgentRunDashboardModal', () => {
 			review: i === 0,
 			state: i === 2 ? '' : 'Pendente',
 		}));
-		const summary = { daily: true, cards, name: 'Original' };
+		const summary = {
+			daily: true,
+			cards,
+			name: 'Original',
+			stage: 'failed',
+			failureLabel: 'Falha conhecida',
+			next: 'Revisar E10',
+		};
 		const pending = Promise.withResolvers<unknown>();
 		const centralSummary = vi
 			.fn()
@@ -284,6 +291,8 @@ describe('AgentRunDashboardModal', () => {
 			await act(async () => {
 				await vi.advanceTimersByTimeAsync(0);
 			});
+			expect(screen.getByText('Falha conhecida')).toBeTruthy();
+			expect(screen.getByText('Revisar E10')).toBeTruthy();
 			fireEvent.click(screen.getByText('Sem comentário · 1'));
 			expect(screen.getByRole('button', { name: /EX-3/ })).toHaveAttribute('aria-pressed', 'true');
 			fireEvent.click(screen.getByText('Conferir · 1'));

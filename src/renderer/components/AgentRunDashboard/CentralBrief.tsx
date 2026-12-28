@@ -72,7 +72,9 @@ export function CentralBrief({
 				{busy > 0 && <Pill theme={theme}>{busy} em atividade</Pill>}
 				{b?.stage && (
 					<Pill theme={theme}>
-						{b.stage === 'technical' && b.accepted ? 'Aceita' : deliveryStageLabel(b.stage)}
+						{b.stage === 'technical' && b.accepted
+							? 'Aceita'
+							: (b.failureLabel ?? deliveryStageLabel(b.stage))}
 					</Pill>
 				)}
 				{b && Number.isFinite(expiry) && (

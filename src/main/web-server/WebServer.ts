@@ -695,6 +695,18 @@ export class WebServer {
 		this.callbackRegistry.setEnqueueCommandCallback(callback);
 	}
 
+	async getQuotaRetry(agent: string, tab: string) {
+		const result = await this.callbackRegistry.listQueue(agent);
+		const item =
+			result.success &&
+			result.queues
+				.find((q) => q.sessionId === agent)
+				?.items.find(
+					(i) =>
+						i.tabId === tab && (i.quotaRetryAt || i.retrySchedule?.reason === 'token-exhaustion')
+				);
+		return item ? { at: item.quotaRetryAt ?? item.retrySchedule?.at } : undefined;
+	}
 	/**
 	 * Enqueue a prompt into a session's execution queue from inside the main
 	 * process (not from a web client). Used by dispatch callbacks to deliver a

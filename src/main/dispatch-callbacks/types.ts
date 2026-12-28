@@ -30,6 +30,7 @@ export type DispatchCallbackState =
 	| 'pending'
 	| 'armed'
 	| 'grace'
+	| 'quota'
 	| 'awaiting-autorun'
 	| 'fired'
 	| 'cancelled';
@@ -73,6 +74,7 @@ export interface DispatchCallbackEntry extends DispatchCallbackRegistration {
 	processSessionId: string;
 	createdAt: number;
 	expiresAt: number;
+	progressSent?: boolean;
 	state: DispatchCallbackState;
 	/** Wall-clock ms when the dispatched process started (set on spawn). */
 	startedAt?: number;

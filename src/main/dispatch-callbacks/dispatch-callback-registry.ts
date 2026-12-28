@@ -60,6 +60,9 @@ function appendCapped(existing: string | undefined, text: string): string {
 }
 
 export interface DispatchCallbackRegistryDeps {
+	isActive?: (id: string) => boolean;
+	getQuotaRetry?: (agent: string, tab: string) => Promise<{ at?: number } | undefined>;
+	onProgress?: (entry: DispatchCallbackEntry, message: string) => void;
 	now?: () => number;
 	generateId?: () => string;
 	/**
@@ -194,7 +197,15 @@ export class DispatchCallbackRegistry {
 		this.prunePendingSpawns(now);
 		for (const entry of this.entries.values()) {
 			if (entry.processSessionId !== processSessionId) continue;
-			if (entry.state !== 'pending') continue;
+			if (
+				entry.state === 'quota' ||
+				(entry.state === 'grace' && !this.graceTimers.has(entry.callbackId))
+			) {
+				entry.expiresAt = now + entry.timeoutMs;
+				entry.output = undefined;
+				entry.exitCode = undefined;
+				entry.durationMs = undefined;
+			} else if (entry.state !== 'pending') continue;
 			entry.state = 'armed';
 			entry.startedAt = now;
 		}
@@ -277,10 +288,43 @@ export class DispatchCallbackRegistry {
 					current.state = 'awaiting-autorun';
 					return;
 				}
+				if (this.deps.getQuotaRetry) {
+					void this.checkRetry(current);
+					return;
+				}
 				this.fire(current, current.exitCode === 0 ? 'completed' : 'failed');
 			}, this.graceMs);
 			this.graceTimers.set(entry.callbackId, handle);
 		}
+	}
+
+	private async checkRetry(entry: DispatchCallbackEntry) {
+		const waiting = entry.state === 'quota';
+		const startedAt = entry.startedAt;
+		const retry = await this.deps
+			.getQuotaRetry?.(entry.targetAgentId, entry.targetTabId)
+			.catch(() => undefined);
+		// A new attempt, cancellation or disposal can race the renderer reply.
+		if (
+			this.entries.get(entry.callbackId) !== entry ||
+			entry.startedAt !== startedAt ||
+			entry.state !== (waiting ? 'quota' : 'grace') ||
+			this.graceTimers.has(entry.callbackId)
+		)
+			return;
+		if (!retry) {
+			this.fire(entry, waiting ? 'timeout' : entry.exitCode === 0 ? 'completed' : 'failed');
+			return;
+		}
+		entry.state = 'quota';
+		if (!waiting)
+			this.deps.onProgress?.(
+				entry,
+				'aguarda limite' +
+					(retry.at && Number.isFinite(new Date(retry.at).getTime())
+						? ' até ' + new Date(retry.at).toISOString()
+						: '')
+			);
 	}
 
 	/**
@@ -303,7 +347,22 @@ export class DispatchCallbackRegistry {
 		const now = this.now();
 		for (const entry of [...this.entries.values()]) {
 			if (this.isTerminal(entry)) continue;
-			if (entry.expiresAt > now) continue;
+			if (entry.expiresAt > now || (entry.state === 'grace' && this.deps.getQuotaRetry)) continue;
+			if (entry.state === 'quota') {
+				void this.checkRetry(entry);
+				continue;
+			}
+			if (
+				entry.timeoutMs === DEFAULT_CALLBACK_TIMEOUT_MS &&
+				((entry.state === 'armed' && this.deps.isActive?.(entry.processSessionId)) ||
+					(entry.state === 'awaiting-autorun' && this.shouldAwaitAutoRun(entry)))
+			) {
+				if (!entry.progressSent) {
+					entry.progressSent = true;
+					this.deps.onProgress?.(entry, 'continua trabalhando');
+				}
+				continue;
+			}
 			this.deps.logger?.warn(
 				`[DispatchCallback] ${entry.callbackId} timed out after ${entry.timeoutMs}ms`
 			);

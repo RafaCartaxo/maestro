@@ -383,7 +383,7 @@
 			function stage(c) {
 				if (c.stage === 'technical' && c.acceptedBy) return ['Aceita', 'good'];
 				return [
-					stages[c.stage] || c.stage || 'Sem ficha',
+					c.failureLabel || stages[c.stage] || c.stage || 'Sem ficha',
 					['running', 'technical'].includes(c.stage) ? 'good' : 'gold',
 				];
 			}
@@ -474,6 +474,15 @@
 					'small',
 					'Atualizada em ' + (typeof c.at === 'number' ? date(c.at) : c.at) + ' por ' + c.agent
 				);
+				if (c.observer)
+					add(
+						focus,
+						'p',
+						'Observador conferido em ' +
+							date(Date.parse(c.observer.checked)) +
+							' · válido até ' +
+							date(Date.parse(c.observer.validUntil))
+					);
 				const written = p.manualNext && p.manualNext !== p.next;
 				if (c.blocker || written) {
 					const warn = add(
@@ -483,7 +492,11 @@
 						c.blocker && c.blocker !== 'human' ? 'warn gold' : 'warn dim'
 					);
 					if (c.blocker && c.blocker !== 'human')
-						add(warn, 'strong', stages[c.blocker] || c.blocker);
+						add(
+							warn,
+							'strong',
+							(c.blocker === 'failed' && c.failureLabel) || stages[c.blocker] || c.blocker
+						);
 					if (written) add(warn, 'p', 'Aviso automático: ' + p.next);
 				}
 				const box = add(focus, 'div', null, 'action');
@@ -996,7 +1009,14 @@
 					const existing = new Map([...alerts.children].map((node) => [node.dataset.group, node]));
 					for (const { groupId, name, context: c } of data.projects) {
 						const issue = [
-							c.blocker === 'human' ? '' : stages[c.blocker] || c.blocker,
+							c.blocker === 'human'
+								? ''
+								: (c.blocker === 'failed' && c.failureLabel) || stages[c.blocker] || c.blocker,
+							c.observer === null
+								? 'Observador inválido'
+								: c.observer && Date.parse(c.observer.validUntil) <= data.now
+									? 'Observador sem atualização'
+									: '',
 							c.offline ? 'Desktop indisponível' : '',
 						]
 							.filter(Boolean)

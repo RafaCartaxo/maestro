@@ -348,3 +348,29 @@ describe('WebServer origin policy', () => {
 		expect(res.statusCode).toBe(200);
 	});
 });
+
+it('reads quota retries only for the dispatched tab', async () => {
+	const server = new WebServer(0);
+	server.setListQueueCallback(async () => ({
+		success: true,
+		queues: [
+			{
+				sessionId: 'a',
+				name: 'A',
+				state: 'idle',
+				items: [
+					{
+						id: 'q',
+						timestamp: 1,
+						type: 'message',
+						tabId: 't',
+						retrySchedule: { reason: 'token-exhaustion', at: 123 },
+					},
+				],
+			},
+		],
+	}));
+	expect(await server.getQuotaRetry('a', 't')).toEqual({ at: 123 });
+	expect(await server.getQuotaRetry('a', 'other')).toBeUndefined();
+	expect(await server.getQuotaRetry('other', 't')).toBeUndefined();
+});

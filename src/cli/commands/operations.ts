@@ -1,4 +1,4 @@
-import { centralSummary } from '../services/central-summary';
+import { centralSummary, readObserver } from '../services/central-summary';
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
@@ -42,7 +42,12 @@ import {
 	readCentralEndpoint,
 	startCentral,
 } from '../services/central-launcher';
-import { readBoard, inspectProof, recordDelivery } from '../services/operations-board';
+import {
+	readBoard,
+	inspectProof,
+	recordDelivery,
+	failureLabel,
+} from '../services/operations-board';
 
 export function boardTasks(content: string) {
 	const tasks: { done: boolean; text: string; line: number }[] = [];
@@ -212,11 +217,15 @@ export async function operationsSnapshot(path: string, group?: string) {
 					document: undefined,
 					delivery: undefined,
 					conflict: '',
+					observerSource: undefined,
 					version: 'observed',
 				}));
 	if (!board.length) throw Error('Nenhum grupo com agentes encontrado.');
 	const start = cpuTimes();
 	const temperature = cpuTemperature();
+	const observers = await Promise.all(
+		board.map((p) => (p.observerSource ? readObserver(p.observerSource) : undefined))
+	);
 	const agents = sessions.filter((a) => board.some((p) => p.groupId === a.groupId));
 	const resourceSample = agents.length ? sampleOperationsResources() : undefined;
 	const runs = new Map<string, AutoRunStatusState | null>();
@@ -294,7 +303,7 @@ export async function operationsSnapshot(path: string, group?: string) {
 			totalMemoryBytes: totalmem(),
 		},
 		quotas: quotas?.map(({ sampledAt, stale, windows }) => ({ sampledAt, stale, windows })),
-		projects: board.map((p) => {
+		projects: board.map(({ observerSource: _source, ...p }, index) => {
 			const members: (SessionInfo & DeliveryMember)[] = agents.filter(
 				(a) => a.groupId === p.groupId
 			);
@@ -433,7 +442,9 @@ export async function operationsSnapshot(path: string, group?: string) {
 			if (!protectedPlan) {
 				if (issue && (d || live.length))
 					next =
-						deliveryStageLabel(issue) +
+						(issue === 'failed'
+							? (failureLabel(d) ?? deliveryStageLabel(issue))
+							: deliveryStageLabel(issue)) +
 						'. Confira a tentativa e os efeitos persistidos antes de retomar. Não reenvie.';
 				else if (live.some((a) => a.state === 'chat ativo' || a.state === 'Em execução'))
 					next =
@@ -456,6 +467,8 @@ export async function operationsSnapshot(path: string, group?: string) {
 					? 'Conferir a fila do grupo antes de agir. Não reenviar.'
 					: latest.next;
 			const context = {
+				observer: observers[index],
+				failureLabel: failureLabel(d),
 				requests,
 				ledgerAvailable: !!ledger,
 				queued,

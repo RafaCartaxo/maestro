@@ -3,7 +3,7 @@ import { open, lstat } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { expandTilde } from '../../shared/pathUtils';
 import { redactOperationValue } from '../../shared/deliveryFlow';
-import { compareProof, validBrief } from './operations-board';
+import { compareProof, validBrief, failureLabel } from './operations-board';
 
 // Open only regular files. Bound reads even if the file grows after stat.
 async function readLocal(file: string, limit: number) {
@@ -35,6 +35,24 @@ async function readLocal(file: string, limit: number) {
 		return buffer.toString('utf8', 0, offset).trim();
 	} finally {
 		await handle.close();
+	}
+}
+
+export async function readObserver(source: string) {
+	try {
+		const data = JSON.parse(await readLocal(source + '.observador.json', 64000));
+		const checked = data.conferidoEm,
+			validUntil = data.validoAte;
+		if (
+			data.versao !== 1 ||
+			typeof checked !== 'string' ||
+			typeof validUntil !== 'string' ||
+			!(Date.parse(checked) < Date.parse(validUntil))
+		)
+			return null;
+		return { checked, validUntil };
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : null;
 	}
 }
 
@@ -163,6 +181,7 @@ export async function centralSummary(
 			accepted: label(d?.acceptedBy),
 			agent: label(d?.agent ?? row.owner),
 			stage: label(d?.stage),
+			failureLabel: failureLabel(d),
 			blocker: label(d?.blocker),
 			record: label(d?.id),
 			batch: label(d?.batch),

@@ -1177,6 +1177,8 @@ app
 		// delivered as a real turn in the caller's live tab via the renderer's
 		// execution queue, not as a fresh headless process.
 		initDispatchCallbacks({
+			isActive: (id) => !!processManager?.get(id),
+			getQuotaRetry: async (agent, tab) => webServer?.getQuotaRetry(agent, tab),
 			onTimeout: (entry) =>
 				webServer?.reportDelegation({
 					kind: 'dispatch',
