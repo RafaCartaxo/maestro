@@ -329,6 +329,22 @@ describe('TerminalOutput', () => {
 			expect(screen.getByText(/History synopsis.*running/)).toBeInTheDocument();
 		});
 
+		it('keeps user hashes visible while masking assigned credentials', () => {
+			const visible = 'ab12'.repeat(10) + ' Token: renovado em 21/12';
+			const logs = [
+				createLogEntry({ source: 'user', text: visible + ' token=' + 'fe98'.repeat(10) }),
+			];
+			const session = createDefaultSession({
+				tabs: [
+					{ id: 'tab-1', agentSessionId: 'claude-123', logs, isUnread: false, showThinking: 'on' },
+				],
+				activeTabId: 'tab-1',
+			});
+			const { container } = render(<TerminalOutput {...createDefaultProps({ session })} />);
+			expect(container.textContent).toContain(visible + ' [redacted]');
+			expect(container.textContent).not.toContain('fe98');
+		});
+
 		it('displays user messages with different styling', () => {
 			const logs: LogEntry[] = [createLogEntry({ text: 'User input here', source: 'user' })];
 

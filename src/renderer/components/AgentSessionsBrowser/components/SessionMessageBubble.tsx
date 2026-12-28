@@ -1,5 +1,5 @@
 import { inspectTranscriptMessage } from '../../../../shared/messageInspection';
-import { PromptSections } from '../../PromptSections';
+import { PromptMarkdown, PromptSections } from '../../PromptSections';
 import React from 'react';
 import type { Theme } from '../../../types';
 import type { SessionMessage } from '../../../hooks/agent/useSessionViewer';
@@ -40,9 +40,11 @@ export const SessionMessageBubble = React.memo(function SessionMessageBubble({
 						color: isUser ? (theme.mode === 'light' ? '#fff' : '#000') : theme.colors.textMain,
 					}}
 				>
-					<div className="whitespace-pre-wrap break-words [&_pre]:overflow-x-auto [&_li]:ml-4 [&_ul]:list-disc [&_ol]:list-decimal [&_h1]:font-bold [&_h2]:font-bold [&_p+p]:mt-2">
-						{view.content || '[No content]'}
-					</div>
+					{isUser && view.content ? (
+						<PromptMarkdown text={view.content} />
+					) : (
+						<div className="whitespace-pre-wrap break-words">{view.content || '[No content]'}</div>
+					)}
 					<PromptSections inspection={view.inspection} />
 					<div
 						className="text-2xs mt-2 opacity-60"

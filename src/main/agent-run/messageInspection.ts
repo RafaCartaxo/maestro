@@ -37,7 +37,25 @@ function file(id: string) {
 function read(id: string, requestOnly = false): RecordData | undefined {
 	try {
 		const data: RecordData = JSON.parse(readFileSync(file(id), 'utf8'));
-		if (data.owner === (getActingUser()?.id ?? null)) return data;
+		if (data.owner === (getActingUser()?.id ?? null)) {
+			// Only remove the exact join inserted by the composer, once, on the
+			// recorded side. Offsets still describe the original provider prompt.
+			const joiner = '\n\n---\n\n';
+			for (const section of data.inspection.sections) {
+				switch (section.label) {
+					case 'Transferred context':
+					case 'New session message':
+					case 'Agent context':
+						if (section.text.endsWith(joiner)) section.text = section.text.slice(0, -joiner.length);
+						break;
+					case 'Nudge':
+					case 'Read-only instructions':
+					case 'Consultation instructions':
+						if (section.text.startsWith(joiner)) section.text = section.text.slice(joiner.length);
+				}
+			}
+			return data;
+		}
 		if (requestOnly) return { ...data, inspection: { sections: [], restricted: true } };
 	} catch {
 		// Older or incomplete records have no reliable boundaries.

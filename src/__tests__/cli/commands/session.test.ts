@@ -417,7 +417,14 @@ describe('session show command', () => {
 			.fn()
 			.mockResolvedValueOnce({
 				success: true,
-				messages: [{ id: 'm', source: 'user', content: 'Pedido', activityMessageId: 'q' }],
+				messages: [
+					{
+						id: 'm',
+						source: 'user',
+						content: 'abcd'.repeat(10) + ' Token: renovado em 21/12 token=' + 'ff'.repeat(20),
+						activityMessageId: 'q',
+					},
+				],
 			})
 			.mockResolvedValueOnce({
 				ok: true,
@@ -449,6 +456,9 @@ describe('session show command', () => {
 			'Check facts'
 		);
 		expect(output).not.toContain('privado');
+		expect(JSON.parse(output).messages[0].content).toBe(
+			'abcd'.repeat(10) + ' Token: renovado em 21/12 [redacted]'
+		);
 	});
 
 	it('reads a filtered page from the same provider handler as Agent Sessions', async () => {
